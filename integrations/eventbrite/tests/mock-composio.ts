@@ -10,6 +10,7 @@ export type Scenario = {
   errorMessage?: string;
   redirectUrl?: string;
   actionHttpStatus?: number;
+  actionHttpStatusBySlug?: Record<string, number>;
   actionError?: string;
   actionData?: Record<string, unknown>;
   actionDataBySlug?: Record<string, Record<string, unknown>>;
@@ -91,7 +92,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       const organizationPage = slug === "EVENTBRITE_LIST_USER_ORGANIZATIONS"
         ? config.organizationPages?.[body?.arguments?.continuation]
         : undefined;
-      return config.actionHttpStatus ? fail(config.actionHttpStatus)
+      const httpStatus = config.actionHttpStatusBySlug?.[slug] ?? config.actionHttpStatus;
+      return httpStatus ? fail(httpStatus)
         : respond({
           successful: !config.actionError,
           error: config.actionError ?? null,

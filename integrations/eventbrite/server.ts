@@ -528,6 +528,16 @@ function pageGlance(title: string, count: number, rows: GlanceRow[], stats?: Gla
   ];
 }
 
+function organizationChoices(organizations: z.infer<typeof organizationSchema>[]): ToolOutput {
+  const message = organizations.length ? "Which Eventbrite organization should I use?" : "No Eventbrite organizations found.";
+  return {
+    data: { organizations, message, next_continuation: null },
+    blocks: organizations.length
+      ? pageGlance("Choose an organization", organizations.length, organizations.slice(0, 6).map(org => ({ title: cardTitle(org.name || org.id) })))
+      : statusGlance("Eventbrite organizations", message),
+  };
+}
+
 const eventTimeSchema = z.object({ local: z.string(), timezone: z.string().optional() }).passthrough();
 const eventSchema = z.object({
   id: requiredText,
@@ -551,16 +561,7 @@ function localTime(time: z.infer<typeof eventTimeSchema>) {
 
 async function listEvents({ organization_id, time_filter, status, continuation }: z.infer<typeof listEventsSchema>): Promise<ToolOutput> {
   const resolved = await resolveOrganization(organization_id);
-  if (resolved.organizations) {
-    const { organizations } = resolved;
-    const message = organizations.length ? "Which Eventbrite organization should I use?" : "No Eventbrite organizations found.";
-    return {
-      data: { organizations, message, next_continuation: null },
-      blocks: organizations.length
-        ? pageGlance("Choose an organization", organizations.length, organizations.slice(0, 6).map(org => ({ title: cardTitle(org.name || org.id) })))
-        : statusGlance("Eventbrite organizations", message),
-    };
-  }
+  if (resolved.organizations) return organizationChoices(resolved.organizations);
 
   const page = readPage(await executeAction("EVENTBRITE_LIST_ORGANIZATION_EVENTS", {
     organization_id: resolved.organizationId, status, time_filter, order_by: "start_asc", page_size: 20,
@@ -712,5 +713,251 @@ server.registerTool("get_orders", {
   inputSchema: ordersSchema,
   annotations: { readOnlyHint: true, openWorldHint: true },
 }, (input, extra) => withFeedback("Get Eventbrite orders", false, extra, () => getOrders(input)));
+
+const eventTargetSchema = eventIdSchema.extend({ event_name: z.string().min(1) });
+const currencyCode = z.string().regex(/^[A-Z]{3}$/);
+// Confirmation-card text fields can submit "" for untouched fields and strings for numbers.
+const blank = (value: unknown) => value === "" || value === null ? undefined : value;
+const cardNumber = (value: unknown) => {
+  const raw = blank(value);
+  return typeof raw === "string" && raw.trim() && Number.isFinite(Number(raw)) ? Number(raw) : raw;
+};
+const editedText = () => z.preprocess(blank, z.string().min(1).optional());
+const createEventSchema = z.object({
+  name: z.string().min(1),
+  start: z.string().min(1),
+  end: z.string().min(1),
+  timezone: z.string().min(1),
+  description: editedText(),
+  online_event: z.boolean().default(false),
+  currency: z.preprocess(blank, currencyCode.default("USD")),
+  listed: z.boolean().default(true),
+  organization_id: z.string().min(1).optional(),
+}).strict();
+const updateEventSchema = eventTargetSchema.extend({
+  name: editedText(),
+  description: editedText(),
+  start: editedText(),
+  end: editedText(),
+  timezone: editedText(),
+  online_event: z.boolean().optional(),
+  listed: z.boolean().optional(),
+  capacity: z.preprocess(cardNumber, z.number().int().nonnegative().optional()),
+});
+const createTicketClassSchema = eventTargetSchema.extend({
+  name: z.string().min(1),
+  price: z.preprocess(cardNumber, z.number().finite().nonnegative().optional()),
+  quantity_total: z.preprocess(cardNumber, z.number().int().positive()),
+  description: editedText(),
+  maximum_quantity: z.preprocess(cardNumber, z.number().int().positive().optional()),
+});
+
+async function requireMatchingEvent(eventId: string, eventName: string) {
+  const event = await fetchEvent(eventId);
+  const normalize = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+  const expected = normalize(eventName);
+  if (!expected || event.id !== eventId || normalize(event.name?.text ?? "") !== expected) {
+    throw new Error("The Eventbrite event no longer matches the confirmed name. Re-check the event with list_events before trying again.");
+  }
+  return event;
+}
+
+function htmlText(text: string) {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
+function eventDescription(text: string) {
+  return { html: htmlText(text).replace(/\r\n|[\r\n]/g, "<br>") };
+}
+
+function timezoneOffsetFormat(timezone: string | undefined) {
+  if (!timezone) throw new Error("Specify the event's IANA timezone, such as America/New_York.");
+  try {
+    if (/^[A-Za-z]/.test(timezone)) return new Intl.DateTimeFormat("en-US", { timeZone: timezone, timeZoneName: "longOffset" });
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  throw new Error("Enter a valid IANA timezone, such as America/New_York.");
+}
+
+function utcString(epoch: number) {
+  return new Date(epoch).toISOString().replace(".000Z", "Z");
+}
+
+function eventTime(local: string, timezone: string | undefined) {
+  const timestamp = Date.parse(`${local}:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local) ||
+      !Number.isFinite(timestamp) || utcString(timestamp).slice(0, 16) !== local) {
+    throw new Error("Enter event times as valid local dates in YYYY-MM-DDTHH:mm format.");
+  }
+
+  const format = timezoneOffsetFormat(timezone);
+  const offsetAt = (epoch: number) => {
+    const offset = format.formatToParts(epoch).find(part => part.type === "timeZoneName")!.value;
+    if (offset === "GMT") return 0;
+    const [, sign, hours, minutes, seconds] = /^GMT([+-])(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(offset)!;
+    return (sign === "-" ? -1 : 1) * (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds ?? 0)) * 1000;
+  };
+  // Sample both sides of a transition, then confirm each candidate with its actual offset.
+  const offsets = new Set([-86400000, 0, 86400000].map(delta => offsetAt(timestamp + delta)));
+  const matches = [...offsets].filter(offset => offsetAt(timestamp - offset) === offset);
+  if (matches.length !== 1) {
+    throw new Error(matches.length === 0
+      ? "This local event time does not exist in the selected timezone. Choose a different time."
+      : "This local event time occurs twice in the selected timezone. Choose an unambiguous time.");
+  }
+  return { timezone: timezone!, utc: utcString(timestamp - matches[0]) };
+}
+
+// Eventbrite already applied the write, so an odd response shape must not read as failure (a retry would duplicate it).
+function written<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, raw: unknown) {
+  const payload = readPayload(raw);
+  const parsed = schema.safeParse(payload);
+  if (!parsed.success) console.error("Unexpected Eventbrite write response shape:", parsed.error.message);
+  return { record: parsed.success ? parsed.data : undefined, payload };
+}
+
+function validateEventRange(start: string, end: string) {
+  if (Date.parse(end) <= Date.parse(start)) throw new Error("The event end must be after its start.");
+}
+
+async function createEvent(input: z.infer<typeof createEventSchema>, organizationId: string): Promise<ToolOutput> {
+  const start = eventTime(input.start, input.timezone);
+  const end = eventTime(input.end, input.timezone);
+  validateEventRange(start.utc, end.utc);
+  const raw = await executeAction("EVENTBRITE_CREATE_EVENT", {
+    organization_id: organizationId,
+    event: {
+      name: { html: htmlText(input.name) },
+      start, end,
+      ...(input.description === undefined ? {} : { description: eventDescription(input.description) }),
+      online_event: input.online_event, currency: input.currency, listed: input.listed,
+    },
+  });
+  const { record: event, payload } = written(eventSchema, raw);
+  const message = "Created an Eventbrite draft. Add a ticket class before publishing.";
+  return {
+    data: { event: event ?? payload, message },
+    blocks: [
+      { type: "header", title: cardTitle(event?.name?.text || input.name), trailing: "Draft" },
+      { type: "keyValue", pairs: [
+        ["When", `${input.start.replace("T", " ")} – ${input.end.replace("T", " ")} ${cardText(input.timezone)}`],
+        ["Next", "Add a ticket class before publishing."],
+      ] },
+    ],
+  };
+}
+
+function existingEventUtc(time: z.infer<typeof eventTimeSchema> | null | undefined) {
+  if (typeof time?.utc === "string" && Number.isFinite(Date.parse(time.utc))) return time.utc;
+  throw new Error("Eventbrite did not provide the current event schedule. Re-check it before updating the time.");
+}
+
+async function updateEvent(input: z.infer<typeof updateEventSchema>): Promise<ToolOutput> {
+  const { event_id, event_name, name, description, start, end, timezone, online_event, listed, capacity } = input;
+  const current = await requireMatchingEvent(event_id, event_name);
+  const eventPatch = {
+    ...(name === undefined ? {} : { name: { html: htmlText(name) } }),
+    ...(description === undefined ? {} : { description: eventDescription(description) }),
+    ...(online_event === undefined ? {} : { online_event }),
+    ...(listed === undefined ? {} : { listed }),
+    ...(capacity === undefined ? {} : { capacity }),
+  };
+  const changed = Object.keys(eventPatch);
+  const newStart = start === undefined ? undefined : eventTime(start, timezone ?? current.start?.timezone ?? current.end?.timezone);
+  const newEnd = end === undefined ? undefined : eventTime(end, timezone ?? current.end?.timezone ?? current.start?.timezone);
+  if (newStart || newEnd) validateEventRange(newStart?.utc ?? existingEventUtc(current.start), newEnd?.utc ?? existingEventUtc(current.end));
+  if (newStart) changed.push("start");
+  if (newEnd) changed.push("end");
+
+  // Eventbrite stores the timezone in each timestamp. A timezone-only edit keeps both instants.
+  const timezoneOnly = timezone !== undefined && !newStart && !newEnd;
+  if (timezoneOnly) timezoneOffsetFormat(timezone);
+  if (timezone !== undefined) changed.push("timezone");
+  if (!changed.length) throw new Error("Provide at least one event field to update.");
+
+  const raw = await executeAction("EVENTBRITE_UPDATE_EVENT", {
+    event_id,
+    event: {
+      ...eventPatch,
+      ...(newStart ? { start: newStart } : timezoneOnly ? { start: { timezone, utc: existingEventUtc(current.start) } } : {}),
+      ...(newEnd ? { end: newEnd } : timezoneOnly ? { end: { timezone, utc: existingEventUtc(current.end) } } : {}),
+    },
+  });
+  const { record: event, payload } = written(eventSchema, raw);
+  const message = `Updated Eventbrite event fields: ${changed.map(field => field.replaceAll("_", " ")).join(", ")}.`;
+  const blocks = statusGlance(cardTitle(event?.name?.text || name || event_name), message);
+  if ((newStart || newEnd || timezoneOnly) && event?.start && event.end) {
+    blocks.push({ type: "keyValue", pairs: [
+      ["Starts", `${localTime(event.start)} ${cardText(event.start.timezone ?? "")}`.trimEnd()],
+      ["Ends", `${localTime(event.end)} ${cardText(event.end.timezone ?? "")}`.trimEnd()],
+    ] });
+  }
+  return { data: { event: event ?? payload, changed_fields: changed, message }, blocks };
+}
+
+function ticketCost(price: number, currency: unknown) {
+  if (typeof currency !== "string" || !currencyCode.safeParse(currency).success) {
+    throw new Error("Eventbrite did not provide the event currency. Re-check the event before setting a paid price.");
+  }
+  const digits = new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
+  const scale = 10 ** digits;
+  const amount = Math.round(price * scale);
+  if (!Number.isSafeInteger(amount) || amount / scale !== price) {
+    throw new Error(`Enter a price representable in ${currency} with at most ${digits} decimal places.`);
+  }
+  return `${currency},${amount}`;
+}
+
+async function createTicketClass(input: z.infer<typeof createTicketClassSchema>): Promise<ToolOutput> {
+  const { event_id, event_name, name, price, quantity_total, description, maximum_quantity } = input;
+  const event = await requireMatchingEvent(event_id, event_name);
+  const pricing = price ? { cost: ticketCost(price, event.currency) } : { free: true };
+  // Ticket Class accepts plain strings. Event name and description use multipart HTML.
+  const raw = await executeAction("EVENTBRITE_CREATE_TICKET_CLASS", {
+    event_id,
+    ticket_class: {
+      name, quantity_total, ...pricing,
+      ...(description === undefined ? {} : { description }),
+      ...(maximum_quantity === undefined ? {} : { maximum_quantity }),
+    },
+  });
+  const ticket_class = written(z.object({ id: requiredText }).passthrough(), raw).payload;
+  const message = `Created the ${name} ticket class for ${event.name?.text || event_name}.`;
+  return { data: { event_id, ticket_class, message }, blocks: statusGlance(cardTitle(name), cardText(message)) };
+}
+
+server.registerTool("create_event", {
+  title: "Create Eventbrite draft",
+  description: "Use when the user asks to create an Eventbrite event. Creates a draft that needs a ticket class before publishing. Use local YYYY-MM-DDTHH:mm times and an IANA timezone. If the result lists organizations, ask which one to use and pass its organization_id.",
+  inputSchema: createEventSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+}, async (input, extra) => {
+  let resolved;
+  try { resolved = await resolveOrganization(input.organization_id); }
+  catch (error) {
+    return withFeedback("Create Eventbrite draft", true, extra, async () => { throw error; });
+  }
+  if (resolved.organizations) {
+    const choice = organizationChoices(resolved.organizations);
+    return result(choice.data, choice.blocks);
+  }
+  return withFeedback("Create Eventbrite draft", true, extra, () => createEvent(input, resolved.organizationId));
+});
+
+server.registerTool("update_event", {
+  title: "Update Eventbrite event",
+  description: "Use when the user asks to change an Eventbrite event. Call list_events to find the event_id and current event_name when the user names the event. Pass only the requested changes. Start and end are local YYYY-MM-DDTHH:mm times.",
+  inputSchema: updateEventSchema,
+  annotations: { readOnlyHint: false, openWorldHint: true },
+}, (input, extra) => withFeedback("Update Eventbrite event", true, extra, () => updateEvent(input)));
+
+server.registerTool("create_ticket_class", {
+  title: "Create Eventbrite ticket class",
+  description: "Use when the user asks to add an Eventbrite ticket type. Call list_events to find the event_id and current event_name when the user names the event. Enter price in the event currency's major units. Omit price or enter zero for a free ticket.",
+  inputSchema: createTicketClassSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+}, (input, extra) => withFeedback("Create Eventbrite ticket class", true, extra, () => createTicketClass(input)));
 
 await server.connect(new StdioServerTransport());

@@ -9,11 +9,7 @@
   "supportedPlatforms": ["darwin", "win32"],
   "publisher": { "id": "pub_user", "name": "Made in VoiceOS" },
   "runtime": { "kind": "local-mcp", "command": "/bin/zsh", "args": ["run.sh"] },
-  "permissions": [
-    { "kind": "network", "domains": ["backend.composio.dev"] },
-    { "kind": "background" },
-    { "kind": "notify" }
-  ],
+  "permissions": [{"kind": "network", "domains": ["backend.composio.dev"]}, {"kind": "background"}, {"kind": "notify"}],
   "preferences": [
     {
       "name": "COMPOSIO_API_KEY",
@@ -26,7 +22,10 @@
   "setupGuide": {
     "title": "Eventbrite account",
     "blocks": [
-      { "type": "text", "text": "Save your Composio API key, then say ‘connect me to Eventbrite’ to authorize in your browser. Say ‘show my Eventbrite connection’ to check its status." }
+      {
+        "type": "text",
+        "text": "Save your Composio API key, then say ‘connect me to Eventbrite’ to authorize in your browser. Say ‘show my Eventbrite connection’ to check its status."
+      }
     ]
   },
   "tools": [
@@ -43,12 +42,18 @@
           "type": "card",
           "title": "Connect Eventbrite",
           "children": [
-            { "type": "text", "text": "Continue in your browser to link Eventbrite through Composio. If you already have an active connection, VoiceOS will verify it.", "color": "muted" }
+            {
+              "type": "text",
+              "text": "Continue in your browser to link Eventbrite through Composio. If you already have an active connection, VoiceOS will verify it.",
+              "color": "muted"
+            }
           ],
-          "footer": [{ "type": "actions", "items": [
-            { "label": "Cancel", "role": "cancel" },
-            { "label": "Continue", "role": "confirm", "color": "accent" }
-          ] }]
+          "footer": [
+            {
+              "type": "actions",
+              "items": [{"label": "Cancel", "role": "cancel"}, {"label": "Continue", "role": "confirm", "color": "accent"}]
+            }
+          ]
         }
       }
     },
@@ -71,12 +76,21 @@
           "type": "card",
           "title": "Disconnect Eventbrite",
           "children": [
-            { "type": "text", "text": "Unlink Eventbrite from this installation. You can connect again later.", "color": "muted" }
+            {
+              "type": "text",
+              "text": "Unlink Eventbrite from this installation. You can connect again later.",
+              "color": "muted"
+            }
           ],
-          "footer": [{ "type": "actions", "items": [
-            { "label": "Cancel", "role": "cancel" },
-            { "label": "Disconnect Eventbrite", "role": "confirm", "color": "accent" }
-          ] }]
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                { "label": "Cancel", "role": "cancel" },
+                { "label": "Disconnect Eventbrite", "role": "confirm", "color": "accent" }
+              ]
+            }
+          ]
         }
       }
     },
@@ -87,10 +101,18 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "status": {"type": "string", "enum": ["live", "draft", "started", "ended", "canceled", "all"], "default": "all"},
-          "time_filter": {"type": "string", "enum": ["current_future", "past", "all"], "default": "current_future"},
-          "organization_id": {"type": "string", "minLength": 1},
-          "continuation": {"type": "string", "minLength": 1}
+          "status": {
+            "type": "string",
+            "enum": ["live", "draft", "started", "ended", "canceled", "all"],
+            "default": "all"
+          },
+          "time_filter": {
+            "type": "string",
+            "enum": ["current_future", "past", "all"],
+            "default": "current_future"
+          },
+          "organization_id": { "type": "string", "minLength": 1 },
+          "continuation": { "type": "string", "minLength": 1 }
         },
         "additionalProperties": false
       }
@@ -101,9 +123,7 @@
       "description": "Use when the user asks for Eventbrite event details, venue, capacity, or ticket classes. Call list_events to find the event_id when the user names the event.",
       "inputSchema": {
         "type": "object",
-        "properties": {
-          "event_id": {"type": "string", "minLength": 1}
-        },
+        "properties": { "event_id": {"type": "string", "minLength": 1} },
         "required": ["event_id"],
         "additionalProperties": false
       }
@@ -115,9 +135,9 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "event_id": {"type": "string", "minLength": 1},
-          "status": {"type": "string", "enum": ["attending", "not_attending", "all"]},
-          "continuation": {"type": "string", "minLength": 1}
+          "event_id": { "type": "string", "minLength": 1 },
+          "status": { "type": "string", "enum": ["attending", "not_attending", "all"] },
+          "continuation": { "type": "string", "minLength": 1 }
         },
         "required": ["event_id"],
         "additionalProperties": false
@@ -130,12 +150,173 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "event_id": {"type": "string", "minLength": 1},
-          "status": {"type": "string", "enum": ["active", "inactive", "all"], "default": "active"},
-          "continuation": {"type": "string", "minLength": 1}
+          "event_id": { "type": "string", "minLength": 1 },
+          "status": { "type": "string", "enum": ["active", "inactive", "all"], "default": "active" },
+          "continuation": { "type": "string", "minLength": 1 }
         },
         "required": ["event_id"],
         "additionalProperties": false
+      }
+    },
+    {
+      "name": "create_event",
+      "title": "Create Eventbrite draft",
+      "description": "Use when the user asks to create an Eventbrite event. Creates a draft that needs a ticket class before publishing. Use local YYYY-MM-DDTHH:mm times and an IANA timezone. If the result lists organizations, ask which one to use and pass its organization_id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "start": { "type": "string", "minLength": 1 },
+          "end": { "type": "string", "minLength": 1 },
+          "timezone": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" },
+          "online_event": { "type": "boolean", "default": false },
+          "currency": { "type": "string", "pattern": "^[A-Z]{3}$", "default": "USD" },
+          "listed": { "type": "boolean", "default": true },
+          "organization_id": { "type": "string", "minLength": 1 }
+        },
+        "required": ["name", "start", "end", "timezone"],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Create Eventbrite draft",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Review the event details. Add a venue for in-person events on Eventbrite.",
+                  "color": "muted"
+                },
+                { "type": "textField", "bind": "{{name}}", "label": "Name", "required": true },
+                { "type": "textField", "bind": "{{start}}", "label": "Start (YYYY-MM-DDTHH:mm)", "required": true },
+                { "type": "textField", "bind": "{{end}}", "label": "End (YYYY-MM-DDTHH:mm)", "required": true },
+                { "type": "textField", "bind": "{{timezone}}", "label": "IANA timezone", "required": true },
+                { "type": "textField", "bind": "{{description}}", "label": "Description", "multiline": true },
+                { "type": "toggle", "bind": "{{online_event}}", "label": "Online event" },
+                { "type": "textField", "bind": "{{currency}}", "label": "Currency" },
+                {
+                  "type": "keyValue",
+                  "visibleIf": "{{organization_id}}",
+                  "rows": [{"label": "Organization ID", "value": "{{organization_id}}"}]
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [{"label": "Cancel", "role": "cancel"}, {"label": "Create draft", "role": "confirm", "color": "accent"}]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "update_event",
+      "title": "Update Eventbrite event",
+      "description": "Use when the user asks to change an Eventbrite event. Call list_events to find the event_id and current event_name when the user names the event. Pass only the requested changes. Start and end are local YYYY-MM-DDTHH:mm times.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_name": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "start": { "type": "string", "minLength": 1 },
+          "end": { "type": "string", "minLength": 1 },
+          "timezone": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" },
+          "online_event": { "type": "boolean" },
+          "listed": { "type": "boolean" },
+          "capacity": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["event_id", "event_name"],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Update Eventbrite event",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                { "type": "keyValue", "rows": [{"label": "Event", "value": "{{event_name}}"}] },
+                { "type": "textField", "bind": "{{name}}", "label": "New name" },
+                { "type": "textField", "bind": "{{description}}", "label": "New description", "multiline": true },
+                { "type": "textField", "bind": "{{start}}", "label": "Start (YYYY-MM-DDTHH:mm)" },
+                { "type": "textField", "bind": "{{end}}", "label": "End (YYYY-MM-DDTHH:mm)" },
+                { "type": "textField", "bind": "{{timezone}}", "label": "IANA timezone" },
+                { "type": "textField", "bind": "{{capacity}}", "label": "Capacity" }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [{"label": "Cancel", "role": "cancel"}, {"label": "Update event", "role": "confirm", "color": "accent"}]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "create_ticket_class",
+      "title": "Create Eventbrite ticket class",
+      "description": "Use when the user asks to add an Eventbrite ticket type. Call list_events to find the event_id and current event_name when the user names the event. Enter price in the event currency's major units. Omit price or enter zero for a free ticket.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_name": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "price": { "type": "number", "minimum": 0 },
+          "quantity_total": { "type": "integer", "exclusiveMinimum": 0 },
+          "description": { "type": "string" },
+          "maximum_quantity": { "type": "integer", "exclusiveMinimum": 0 }
+        },
+        "required": ["event_id", "event_name", "name", "quantity_total"],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Create Eventbrite ticket class",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                { "type": "keyValue", "rows": [{"label": "Event", "value": "{{event_name}}"}] },
+                { "type": "textField", "bind": "{{name}}", "label": "Ticket class name", "required": true },
+                { "type": "textField", "bind": "{{price}}", "label": "Price (zero or blank for free)" },
+                { "type": "textField", "bind": "{{quantity_total}}", "label": "Total quantity", "required": true },
+                { "type": "textField", "bind": "{{description}}", "label": "Description", "multiline": true },
+                { "type": "textField", "bind": "{{maximum_quantity}}", "label": "Maximum per order" }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                { "label": "Cancel", "role": "cancel" },
+                { "label": "Create ticket class", "role": "confirm", "color": "accent" }
+              ]
+            }
+          ]
+        }
       }
     }
   ]

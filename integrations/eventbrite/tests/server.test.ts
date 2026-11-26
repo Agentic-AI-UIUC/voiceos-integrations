@@ -27,7 +27,8 @@ const identity = { userId: "voiceos-eventbrite-test" };
 const active = { ...identity, accountId: "ca_saved" };
 const expired = "Eventbrite connection expired. Say 'connect me to Eventbrite' to reconnect.";
 const readNames = ["list_events", "get_event", "get_attendees", "get_orders"];
-const names = ["connect_account", "connection_status", "disconnect_account", ...readNames].sort();
+const writeNames = ["create_event", "update_event", "create_ticket_class"];
+const names = ["connect_account", "connection_status", "disconnect_account", ...readNames, ...writeNames].sort();
 let client: Client;
 let notifications: string[];
 
@@ -80,7 +81,7 @@ afterEach(async () => {
 });
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
-test("manifest and server expose exactly the account and read tools with matching inputs and confirmations", async () => {
+test("manifest and server tools have matching inputs and confirmations", async () => {
   const { tools } = await client.listTools();
   expect(tools.map(tool => tool.name).sort()).toEqual(names);
   expect(manifest.tools.map(tool => tool.name).sort()).toEqual(names);
@@ -88,7 +89,7 @@ test("manifest and server expose exactly the account and read tools with matchin
     const registered = tools.find(actual => actual.name === tool.name)!;
     expect(registered.description).toBe(tool.description);
     expect(registered.inputSchema).toMatchObject(tool.inputSchema);
-    if (!readNames.includes(tool.name)) expect(tool.uiCallable).toBe(true);
+    if (!readNames.includes(tool.name) && !writeNames.includes(tool.name)) expect(tool.uiCallable).toBe(true);
     const readOnly = tool.name === "connection_status" || readNames.includes(tool.name);
     expect(registered.annotations?.readOnlyHint).toBe(readOnly);
     if (readOnly) {
@@ -458,4 +459,230 @@ test("a read maps Eventbrite 401 to reconnect guidance and sends no notification
   expect(await invoke("get_event", undefined, { event_id: exampleEvent.id }))
     .toMatchObject({ isError: true, body: { error: expired } });
   expect(notifications).toEqual([]);
+});
+
+const draftInput = {
+  name: 'Jazz & <Print> "Night"',
+  start: "2026-11-01T00:30",
+  end: "2026-11-01T02:30",
+  timezone: "America/New_York",
+};
+const targetInput = { event_id: exampleEvent.id, event_name: "Printmaking workshop" };
+const draftEvent = {
+  ...exampleEvent, status: "draft", name: { text: draftInput.name },
+  start: { local: draftInput.start + ":00", utc: "2026-11-01T04:30:00Z", timezone: draftInput.timezone },
+  end: { local: draftInput.end + ":00", utc: "2026-11-01T07:30:00Z", timezone: draftInput.timezone },
+};
+const exampleTicket = { id: "93714211", name: "General admission", quantity_total: 30 };
+
+test("create_event resolves the organization and creates only a draft, with DST-aware timestamps and escaped text", async () => {
+  save();
+  scenario({ actionDataBySlug: {
+    EVENTBRITE_LIST_USER_ORGANIZATIONS: wrappedPage("organizations", [organization]),
+    EVENTBRITE_CREATE_EVENT: { data: { raw_response: draftEvent } },
+  } });
+  const progress: number[] = [];
+  const response = await invoke("create_event", event => progress.push(event.progress), {
+    ...draftInput, description: "<Welcome> & enjoy\r\nBring 'ink'.",
+  });
+  expect(response).toMatchObject({ isError: false, body: {
+    event: draftEvent, message: "Created an Eventbrite draft. Add a ticket class before publishing.", notificationQueued: true,
+  } });
+  expect(response.body._voiceos_glance.blocks[1].pairs[0]).toEqual([
+    "When", "2026-11-01 00:30 – 2026-11-01 02:30 America/New_York",
+  ]);
+  expect(actionCalls()).toEqual([
+    ["EVENTBRITE_LIST_USER_ORGANIZATIONS", {}],
+    ["EVENTBRITE_CREATE_EVENT", { organization_id: organization.id, event: {
+      name: { html: "Jazz &amp; &lt;Print&gt; &quot;Night&quot;" },
+      description: { html: "&lt;Welcome&gt; &amp; enjoy<br>Bring &#39;ink&#39;." },
+      start: { timezone: draftInput.timezone, utc: draftEvent.start.utc },
+      end: { timezone: draftInput.timezone, utc: draftEvent.end.utc },
+      currency: "USD", online_event: false, listed: true,
+    } }],
+  ]);
+  expect(progress).toEqual([0, 100]);
+  expect(notifications).toEqual(["Eventbrite — Create Eventbrite draft: Created an Eventbrite draft. Add a ticket class before publishing."]);
+});
+
+test("multi-org create returns the organization choice without write feedback or event creation", async () => {
+  save();
+  const other = { id: "17384592862", name: "River Arts" };
+  scenario({ actionDataBySlug: {
+    EVENTBRITE_LIST_USER_ORGANIZATIONS: wrappedPage("organizations", [organization, other]),
+  } });
+  const progress: number[] = [];
+  expect(await invoke("create_event", event => progress.push(event.progress), draftInput)).toMatchObject({ isError: false, body: {
+    organizations: [{ id: organization.id, name: organization.name }, other],
+    message: "Which Eventbrite organization should I use?",
+  } });
+  expect(actionCalls()).toEqual([["EVENTBRITE_LIST_USER_ORGANIZATIONS", {}]]);
+  expect(progress).toEqual([]);
+  expect(notifications).toEqual([]);
+});
+
+test.each([
+  [{ timezone: "Not/A_Zone" }, "valid IANA timezone"],
+  [{ timezone: "+05:30" }, "valid IANA timezone"],
+  [{ start: "2026-02-30T00:30" }, "valid local dates"],
+  [{ start: "2026-11-01 00:30" }, "valid local dates"],
+  [{ start: "2027-03-14T02:30", end: "2027-03-14T03:30" }, "does not exist"],
+  [{ start: "2026-11-01T01:30" }, "occurs twice"],
+  [{ end: draftInput.start }, "end must be after"],
+])("rejects invalid create_event times %j before writing", async (invalid, detail) => {
+  save();
+  const response = await invoke("create_event", undefined, { ...draftInput, organization_id: organization.id, ...invalid });
+  expect(response.isError).toBe(true);
+  expect(response.body.message).toContain(detail);
+  expect(actionCalls()).toEqual([]);
+  expect(notifications).toHaveLength(1);
+  expect(notifications[0]).toContain(detail);
+});
+
+test("update_event verifies the normalized name and sends exactly the partial patch", async () => {
+  save();
+  const updated = { ...exampleEvent, description: { text: "New & updated." }, online_event: false, capacity: 30 };
+  scenario({ actionDataBySlug: {
+    EVENTBRITE_GET_EVENT: { raw_response: exampleEvent },
+    EVENTBRITE_UPDATE_EVENT: { data: updated },
+  } });
+  expect(await invoke("update_event", undefined, {
+    ...targetInput, event_name: "  PRINTMAKING \t workshop\n", description: "New & updated.\nBring ink.", online_event: false, capacity: 30,
+  })).toMatchObject({ isError: false, body: { changed_fields: ["description", "online_event", "capacity"], notificationQueued: true } });
+  expect(actionCalls()).toEqual([
+    ["EVENTBRITE_GET_EVENT", { event_id: exampleEvent.id, expand: "venue,ticket_classes" }],
+    ["EVENTBRITE_UPDATE_EVENT", {
+      event_id: exampleEvent.id,
+      event: { description: { html: "New &amp; updated.<br>Bring ink." }, online_event: false, capacity: 30 },
+    }],
+  ]);
+  expect(notifications).toHaveLength(1);
+  expect(notifications[0]).toContain("description, online event, capacity");
+});
+
+test("update_event uses the existing timezone across spring DST and sends only supplied times", async () => {
+  save();
+  const current = {
+    ...exampleEvent,
+    start: { local: "2027-03-14T01:00:00", utc: "2027-03-14T06:00:00Z", timezone: "America/New_York" },
+    end: { local: "2027-03-14T04:30:00", utc: "2027-03-14T08:30:00Z", timezone: "America/New_York" },
+  };
+  const newStart = { local: "2027-03-14T03:30:00", utc: "2027-03-14T07:30:00Z", timezone: "America/New_York" };
+  scenario({ actionDataBySlug: {
+    EVENTBRITE_GET_EVENT: current,
+    EVENTBRITE_UPDATE_EVENT: { ...current, start: newStart },
+  } });
+  const response = await invoke("update_event", undefined, { ...targetInput, start: "2027-03-14T03:30" });
+  expect(response).toMatchObject({ isError: false, body: { changed_fields: ["start"] } });
+  expect(response.body._voiceos_glance.blocks[2].pairs[0]).toEqual(["Starts", "2027-03-14 03:30 America/New_York"]);
+  expect(actionCalls()[1]).toEqual(["EVENTBRITE_UPDATE_EVENT", {
+    event_id: exampleEvent.id, event: { start: { timezone: newStart.timezone, utc: newStart.utc } },
+  }]);
+  const invalid = await invoke("update_event", undefined, { ...targetInput, start: "2027-03-14T05:00" });
+  expect(invalid).toMatchObject({ isError: true, body: { message: "The event end must be after its start." } });
+  expect(actionCalls().filter(([slug]) => slug === "EVENTBRITE_UPDATE_EVENT")).toHaveLength(1);
+});
+
+test("a timezone-only update preserves the existing UTC instants", async () => {
+  save();
+  scenario({ actionData: exampleEvent });
+  const timezone = "America/Los_Angeles";
+  expect(await invoke("update_event", undefined, { ...targetInput, timezone }))
+    .toMatchObject({ isError: false, body: { changed_fields: ["timezone"] } });
+  expect(actionCalls()[1]).toEqual(["EVENTBRITE_UPDATE_EVENT", {
+    event_id: exampleEvent.id, event: {
+      start: { timezone, utc: exampleEvent.start.utc },
+      end: { timezone, utc: exampleEvent.end.utc },
+    },
+  }]);
+});
+
+test.each([
+  ["update_event", { name: "New name" }],
+  ["create_ticket_class", { name: "VIP", quantity_total: 5 }],
+] as const)("%s refuses a renamed target and directs the caller to list_events", async (tool, args) => {
+  save();
+  scenario({ actionData: exampleEvent });
+  const response = await invoke(tool, undefined, { ...targetInput, ...args, event_name: "Renamed event" });
+  expect(response.isError).toBe(true);
+  expect(response.body.message).toContain("list_events");
+  expect(actionCalls()).toEqual([["EVENTBRITE_GET_EVENT", { event_id: exampleEvent.id, expand: "venue,ticket_classes" }]]);
+  expect(notifications).toHaveLength(1);
+  expect(notifications[0]).toContain("no longer matches");
+});
+
+test.each([
+  ["USD", 12.34, { cost: "USD,1234" }],
+  ["JPY", 2500, { cost: "JPY,2500" }],
+  ["USD", undefined, { free: true }],
+  ["USD", 0, { free: true }],
+] as const)("create_ticket_class sends %s %s as the provider's ticket price", async (currency, price, pricing) => {
+  save();
+  scenario({ actionDataBySlug: {
+    EVENTBRITE_GET_EVENT: { ...exampleEvent, currency },
+    EVENTBRITE_CREATE_TICKET_CLASS: { data: { raw_response: exampleTicket } },
+  } });
+  const input = { ...targetInput, name: "General admission", quantity_total: 30, description: "Ink & paper included", maximum_quantity: 3 };
+  expect(await invoke("create_ticket_class", undefined, { ...input, ...(price === undefined ? {} : { price }) }))
+    .toMatchObject({ isError: false, body: { ticket_class: exampleTicket, notificationQueued: true } });
+  expect(actionCalls()).toEqual([
+    ["EVENTBRITE_GET_EVENT", { event_id: exampleEvent.id, expand: "venue,ticket_classes" }],
+    ["EVENTBRITE_CREATE_TICKET_CLASS", { event_id: exampleEvent.id, ticket_class: {
+      name: input.name, quantity_total: input.quantity_total, description: input.description,
+      maximum_quantity: input.maximum_quantity, ...pricing,
+    } }],
+  ]);
+  expect(notifications).toHaveLength(1);
+  expect(notifications[0]).toContain("Created the General admission ticket class");
+});
+
+test("card-edited strings: numbers are parsed and blank fields count as unchanged", async () => {
+  save();
+  scenario({ actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent, EVENTBRITE_CREATE_TICKET_CLASS: { id: "tc-1" },
+    EVENTBRITE_UPDATE_EVENT: exampleEvent } });
+  expect(await invoke("create_ticket_class", undefined, {
+    ...targetInput, name: "VIP", quantity_total: "5", price: "", description: "", maximum_quantity: "",
+  })).toMatchObject({ isError: false });
+  expect(await invoke("update_event", undefined, { ...targetInput, name: "", description: "", capacity: "40" }))
+    .toMatchObject({ isError: false, body: { changed_fields: ["capacity"] } });
+  expect(actionCalls().filter(([slug]) => slug !== "EVENTBRITE_GET_EVENT")).toEqual([
+    ["EVENTBRITE_CREATE_TICKET_CLASS", { event_id: exampleEvent.id, ticket_class: { name: "VIP", quantity_total: 5, free: true } }],
+    ["EVENTBRITE_UPDATE_EVENT", { event_id: exampleEvent.id, event: { capacity: 40 } }],
+  ]);
+});
+
+test("an accepted write with an unexpected response shape still reports success", async () => {
+  save();
+  scenario({ actionDataBySlug: {
+    EVENTBRITE_LIST_USER_ORGANIZATIONS: wrappedPage("organizations", [organization]),
+    EVENTBRITE_CREATE_EVENT: { id: "new-1" },
+  } });
+  expect(await invoke("create_event", undefined, draftInput)).toMatchObject({
+    isError: false, body: { event: { id: "new-1" }, message: "Created an Eventbrite draft. Add a ticket class before publishing." },
+  });
+});
+
+test("create_ticket_class rejects a price with more precision than the event currency", async () => {
+  save();
+  scenario({ actionData: { ...exampleEvent, currency: "JPY" } });
+  expect(await invoke("create_ticket_class", undefined, { ...targetInput, name: "VIP", quantity_total: 5, price: 100.5 }))
+    .toMatchObject({ isError: true, body: { message: "Enter a price representable in JPY with at most 0 decimal places." } });
+  expect(actionCalls()).toEqual([["EVENTBRITE_GET_EVENT", { event_id: exampleEvent.id, expand: "venue,ticket_classes" }]]);
+});
+
+test.each([
+  ["create_event", "EVENTBRITE_CREATE_EVENT", { ...draftInput, organization_id: organization.id }],
+  ["update_event", "EVENTBRITE_UPDATE_EVENT", { ...targetInput, listed: false }],
+  ["create_ticket_class", "EVENTBRITE_CREATE_TICKET_CLASS", { ...targetInput, name: "VIP", quantity_total: 5 }],
+] as const)("%s sends a timed-out write once and reports the uncertainty", async (tool, slug, args) => {
+  save();
+  scenario({ actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent }, actionHttpStatusBySlug: { [slug]: 504 } });
+  const progress: number[] = [];
+  expect(await invoke(tool, event => progress.push(event.progress), args)).toMatchObject({
+    isError: true, body: { error: "Eventbrite took too long to respond. Check Eventbrite before retrying a change.", notificationQueued: true },
+  });
+  expect(actionCalls().filter(([action]) => action === slug)).toHaveLength(1);
+  expect(progress).toEqual([0, 100]);
+  expect(notifications).toHaveLength(1);
+  expect(notifications[0]).toContain("Check Eventbrite before retrying");
 });
