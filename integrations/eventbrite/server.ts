@@ -542,7 +542,7 @@ function organizationChoices(organizations: z.infer<typeof organizationSchema>[]
   };
 }
 
-const eventTimeSchema = z.object({ local: z.string(), timezone: z.string().optional() }).passthrough();
+const eventTimeSchema = z.object({ local: z.string(), timezone: z.string().optional(), utc: z.string().optional() }).passthrough();
 const eventSchema = z.object({
   id: requiredText,
   name: z.object({ text: z.string().nullish() }).passthrough().nullish(),
@@ -563,6 +563,17 @@ function localTime(time: z.infer<typeof eventTimeSchema>) {
   return cardText(time.local).replace("T", " ").slice(0, 16);
 }
 
+// Same wording as the create/update cards, e.g. "Thu, Dec 10, 6:00 – 7:00 PM CST".
+function eventWhen(start?: z.infer<typeof eventTimeSchema> | null, end?: z.infer<typeof eventTimeSchema> | null) {
+  const timezone = start?.timezone ?? end?.timezone;
+  const from = start?.utc ?? end?.utc;
+  if (timezone && from) {
+    try { return cardText(timePreview(from, end?.utc ?? from, timezone)); } catch { /* fall back to Eventbrite's local text */ }
+  }
+  const [a, b] = [start && localTime(start), end && localTime(end)];
+  return [a && b ? `${a} – ${b}` : a ?? b, timezone].filter(Boolean).join(" ") || undefined;
+}
+
 async function listEvents({ organization_id, time_filter, status, continuation }: z.infer<typeof listEventsSchema>): Promise<ToolOutput> {
   const resolved = await resolveOrganization(organization_id);
   if (resolved.organizations) return organizationChoices(resolved.organizations);
@@ -581,7 +592,7 @@ async function listEvents({ organization_id, time_filter, status, continuation }
     blocks: events.length
       ? pageGlance("Eventbrite events", events.length, page.records.slice(0, 6).map(event => ({
         title: cardTitle(event.name?.text || "Untitled event"),
-        subtitle: event.start ? localTime(event.start) : undefined,
+        subtitle: eventWhen(event.start, event.end),
         badge: { text: cardText(event.status) },
       })))
       : statusGlance("Eventbrite events", message),
@@ -597,10 +608,7 @@ async function fetchEvent(eventId: string) {
 async function getEvent(eventId: string): Promise<ToolOutput> {
   const event = await fetchEvent(eventId);
   const title = event.name?.text || "Eventbrite event";
-  const start = event.start ? localTime(event.start) : undefined;
-  const end = event.end ? localTime(event.end) : undefined;
-  const when = [start && end ? `${start} – ${end}` : start ?? end, event.start?.timezone ?? event.end?.timezone]
-    .filter(Boolean).join(" ");
+  const when = eventWhen(event.start, event.end);
   const venue = [event.venue?.name, event.venue?.address?.localized_address_display].filter(Boolean).join(" · ");
   const classCount = event.ticket_classes?.length;
   const tickets = [
@@ -612,7 +620,7 @@ async function getEvent(eventId: string): Promise<ToolOutput> {
     blocks: [
       { type: "header", title: cardTitle(title), trailing: cardText(event.status) },
       { type: "keyValue", pairs: [
-        ["When", cardText(when) || "Time unavailable"],
+        ["When", when ?? "Time unavailable"],
         ["Where", event.online_event ? "Online" : cardText(venue) || "Venue unavailable"],
         ["Tickets", tickets || "Ticket details unavailable"],
         ...(event.url ? [["URL", cardText(event.url)]] : []),
@@ -1029,8 +1037,7 @@ async function updateEvent(input: z.infer<typeof updateEventSchema>): Promise<To
   const blocks = statusGlance(cardTitle(event?.name?.text || name || event_name), message);
   if (timeFields.length && event?.start && event.end) {
     blocks.push({ type: "keyValue", pairs: [
-      ["Starts", `${localTime(event.start)} ${cardText(event.start.timezone ?? "")}`.trimEnd()],
-      ["Ends", `${localTime(event.end)} ${cardText(event.end.timezone ?? "")}`.trimEnd()],
+      ["When", eventWhen(event.start, event.end) ?? "Time unavailable"],
     ] });
   }
   return { data: { event: event ?? payload, changed_fields: changed, message }, blocks };

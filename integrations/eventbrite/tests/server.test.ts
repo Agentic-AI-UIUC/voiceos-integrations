@@ -328,7 +328,7 @@ test("list_events resolves and caches one organization, sends defaults, and pass
   const blocks = first.body._voiceos_glance.blocks;
   expect(blocks[0].trailing).toBe("+2 more");
   expect(blocks[1].rows).toHaveLength(6);
-  expect(blocks[1].rows[0]).toMatchObject({ subtitle: "2026-12-05 18:30", badge: { text: "live" } });
+  expect(blocks[1].rows[0]).toMatchObject({ subtitle: "Sat, Dec 5, 6:30 – 8:00 PM CST", badge: { text: "live" } });
   expect(blocks[1].rows[0].title.length).toBeLessThanOrEqual(60);
 
   scenario({ actionDataBySlug: { EVENTBRITE_LIST_ORGANIZATION_EVENTS: wrappedPage("events", []) } });
@@ -388,7 +388,7 @@ test("get_event returns the full expanded event and shows timing in the event's 
   expect(body._voiceos_glance.blocks).toEqual([
     { type: "header", title: "Printmaking workshop", trailing: "live" },
     { type: "keyValue", pairs: [
-      ["When", "2026-12-05 18:30 – 2026-12-05 20:00 America/Chicago"],
+      ["When", "Sat, Dec 5, 6:30 – 8:00 PM CST"],
       ["Where", "North Loop Arts Studio · 210 Main St, Minneapolis, MN"],
       ["Tickets", "1 ticket class · Capacity 25"],
       ["URL", exampleEvent.url],
@@ -610,7 +610,7 @@ test("update_event uses the existing timezone across spring DST and sends only s
   expect(draft.preview.when).toMatch(/Sun, Mar 14.*3:30.*4:30 AM EDT/);
   const response = await invoke("update_event", undefined, draft);
   expect(response).toMatchObject({ isError: false, body: { changed_fields: ["start"] } });
-  expect(response.body._voiceos_glance.blocks[2].pairs[0]).toEqual(["Starts", "2027-03-14 03:30 America/New_York"]);
+  expect(response.body._voiceos_glance.blocks[2].pairs).toEqual([["When", "Sun, Mar 14, 2027, 3:30 – 4:30 AM EDT"]]);
   expect(actionCalls()[2]).toEqual(["EVENTBRITE_UPDATE_EVENT", {
     event_id: exampleEvent.id, event: { start: { timezone: newStart.timezone, utc: newStart.utc } },
   }]);
