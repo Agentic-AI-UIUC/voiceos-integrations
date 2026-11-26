@@ -109,6 +109,9 @@ test("connect opens browser OAuth, saves private state, and returns pending befo
   const progress: number[] = [];
   const result = await invoke("connect_account", value => progress.push(value.progress));
   expect(result).toMatchObject({ isError: false, body: { connected: false, status: "Authorization pending" } });
+  const [card] = result.body._voiceos_glance.blocks;
+  expect(card).toMatchObject({ type: "widget", label: "Eventbrite connection status" });
+  expect(card.html).toContain("voiceos:invokeTool");
   expect(saved()).toEqual({ userId: expect.stringMatching(/^voiceos-eventbrite-/), pending: { id: "ca_pending" } });
   expect(statSync(statePath).mode & 0o777).toBe(0o600);
   expect(progress).toEqual([0, 100]);
@@ -153,8 +156,10 @@ test.each([
   expect(isError).toBe(false);
   expect(body).toMatchObject({ connected: status === "Connected", status });
   if (status !== "Connected") expect(body.message).toBe(expired);
-  const [widget] = body._voiceos_glance.blocks;
-  expect(widget.html).toContain("voiceos:invokeTool");
+  expect(body._voiceos_glance.blocks).toEqual([
+    { type: "header", title: "Eventbrite", trailing: status },
+    { type: "keyValue", pairs: [["Status", body.message]] },
+  ]);
   expect(progress).toEqual([]);
   expect(notifications).toEqual([]);
   expect(events().map(event => event.method)).toEqual(["GET"]);

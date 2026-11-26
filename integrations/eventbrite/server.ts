@@ -247,42 +247,38 @@ async function withFeedback(title: string, write: boolean, extra: ProgressContex
   return result(output.data, output.blocks, isError);
 }
 
-function accountGlance(data: AccountResult) {
-  const initial = JSON.stringify(data).replace(/</g, "\\u003c");
-  // This small result widget is needed for account controls. It never touches
-  // credentials: calls go through VoiceOS's uiCallable tool bridge.
+function accountGlance(data: AccountResult): GlanceBlock[] {
+  if (data.status !== "Authorization pending") return [
+    { type: "header", title: "Eventbrite", trailing: data.status },
+    { type: "keyValue", pairs: [["Status", data.message]] },
+  ];
+  // Pending card polls connection_status where VoiceOS offers uiCallable tools; otherwise it asks for a voice check.
   const html = `<!doctype html><html><meta charset="utf-8"><style>
-    *{box-sizing:border-box;scrollbar-width:none}::-webkit-scrollbar{display:none}
-    :root{--k-radius:26px;--ink:#fff;--muted:#b5b5b5;--line:#ffffff26}
-    html[data-theme=light]{--ink:#171717;--muted:#555;--line:#0002}
-    body{margin:0;padding:20px;color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;background:transparent}
-    h3{margin:0 0 8px;font-size:18px}p{margin:0 0 18px;color:var(--muted)}
-    .buttons{display:flex;gap:12px;flex-wrap:wrap}button{min-height:44px;border:1px solid var(--line);border-radius:12px;padding:10px 18px;background:transparent;color:var(--ink);font:inherit;cursor:pointer}
-    button.primary{background:#c6380e;border-color:#c6380e;color:white}button:disabled{opacity:.5;cursor:default}
-    [aria-busy=true] #status:before{content:"";display:inline-block;width:10px;height:10px;border:2px solid var(--line);border-top-color:#c6380e;border-radius:50%;animation:spin .8s linear infinite;margin-right:7px}
-    @keyframes spin{to{transform:rotate(360deg)}}
-    </style><body><h3>Eventbrite account</h3><p id="status" role="status" aria-live="polite"></p>
-    <div class="buttons"><button id="account" class="primary" disabled></button><button id="refresh" disabled>Refresh</button></div>
-    <script>(()=>{
-      let data=${initial},capable=false,pending=null;
-      const account=document.getElementById('account'),refresh=document.getElementById('refresh'),status=document.getElementById('status');
-      function paint(){status.textContent=data.message;account.textContent=data.connected?'Disconnect':'Connect';account.disabled=refresh.disabled=!capable||!!pending;document.body.setAttribute('aria-busy',String(!!pending));resize()}
-      function resize(){if(!document.hidden&&document.documentElement.offsetWidth){const height=Math.ceil(document.documentElement.getBoundingClientRect().height);if(height>=8)parent.postMessage({type:'voiceos:resize',height},'*')}}
-      function call(name){if(!capable||pending)return;const bytes=new Uint32Array(4);crypto.getRandomValues(bytes);const id=Array.from(bytes,n=>n.toString(16)).join('_');
-        const timer=setTimeout(()=>{if(pending&&pending.id===id){pending=null;data.message='No final response received. Refresh status before trying again.';paint()}},210000);
-        pending={id,timer};data.message=name==='connect_account'?'Waiting for browser authorization…':name==='disconnect_account'?'Disconnecting Eventbrite…':'Checking connection…';paint();
-        parent.postMessage({type:'voiceos:invokeTool',name,args:{},requestId:id},'*')}
-      addEventListener('message',event=>{if(event.source!==parent||!event.data)return;const m=event.data;
-        if(m.type==='voiceos:init'){capable=!!(m.capabilities&&m.capabilities.invokeTool);document.documentElement.dataset.theme=m.theme&&m.theme.mode||'dark';if(typeof m.radius==='number')document.documentElement.style.setProperty('--k-radius',Math.max(0,Math.min(48,m.radius))+'px');if(!capable)data.message+=' Use voice commands to connect or disconnect on this VoiceOS version.';paint()}
-        if(m.type==='voiceos:toolResult'&&pending&&m.requestId===pending.id&&['completed','failed','cancelled','unknown'].includes(m.status)){
-          clearTimeout(pending.timer);pending=null;let payload;try{const block=m.result&&m.result.content&&m.result.content.find(x=>x.type==='text');if(block)payload=JSON.parse(block.text)}catch{}
-          if(payload&&typeof payload.connected==='boolean')data=payload;
-          else data.message=payload&&payload.error||m.error||(m.status==='cancelled'?'Cancelled.':m.status==='completed'?'Request finished. Refresh to verify connection status.':'Could not verify the outcome. Refresh status before retrying.');paint()}
-      });
-      account.onclick=()=>call(data.connected?'disconnect_account':'connect_account');refresh.onclick=()=>call('connection_status');
-      if(window.ResizeObserver)new ResizeObserver(resize).observe(document.documentElement);paint();
-    })()</script></body></html>`;
-  return [{ type: "widget", html, height: 210, label: "Eventbrite account controls", data }];
+    :root{color-scheme:dark;--ink:#fff;--muted:#bbb}:root[data-theme=light]{color-scheme:light;--ink:#161616;--muted:#515151}
+    *{box-sizing:border-box}body{margin:0;padding:14px;color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    header{display:flex;justify-content:space-between;gap:12px;font-weight:600}p{margin:8px 0;color:var(--muted)}
+  </style><header><span>Eventbrite</span><span id="status">Authorization pending</span></header>
+  <p id="message" role="status" aria-live="polite">Finish authorizing Eventbrite in your browser.</p>
+  <script>(()=>{
+    const status=document.getElementById("status"),message=document.getElementById("message"),deadline=Date.now()+180000;
+    let canInvoke=false,requestId,requestTimeout,timer,finished=false;
+    function check(){clearTimeout(timer);if(!canInvoke||finished||document.hidden||requestId)return;
+      if(Date.now()>=deadline){message.textContent="Ask VoiceOS to check your Eventbrite connection.";return}
+      requestId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join("_");
+      requestTimeout=setTimeout(()=>{requestId=undefined;check()},15000);
+      parent.postMessage({type:"voiceos:invokeTool",name:"connection_status",args:{},requestId},"*")}
+    document.addEventListener("visibilitychange",check);addEventListener("focus",check);
+    addEventListener("message",({source,data})=>{if(source!==parent||!data)return;
+      if(data.type==="voiceos:init"){canInvoke=!!data.capabilities?.invokeTool;document.documentElement.dataset.theme=data.theme?.mode??"dark";
+        if(canInvoke)check();else message.textContent="After approving in your browser, VoiceOS will notify you. You can also ask it to check your Eventbrite connection.";return}
+      if(!requestId||data.type!=="voiceos:toolResult"||data.requestId!==requestId||!["completed","failed","cancelled","unknown"].includes(data.status))return;
+      clearTimeout(requestTimeout);requestId=undefined;let result;
+      try{const block=data.result?.content?.find(item=>item.type==="text");if(block)result=JSON.parse(block.text)}catch{}
+      if(typeof result?.connected==="boolean"&&typeof result.status==="string"&&result.status!=="Authorization pending"){finished=true;status.textContent=result.status;message.textContent=result.message}
+      if(!finished)timer=setTimeout(check,5000)});
+    new ResizeObserver(()=>{if(!document.hidden&&document.documentElement.offsetWidth)parent.postMessage({type:"voiceos:resize",height:Math.ceil(document.documentElement.getBoundingClientRect().height)},"*")}).observe(document.documentElement);
+  })()</script></html>`;
+  return [{ type: "widget", html, height: 100, label: "Eventbrite connection status" }];
 }
 
 function accountOutput(data: AccountResult): ToolOutput {
@@ -428,7 +424,7 @@ server.registerTool("connect_account", {
 
 server.registerTool("connection_status", {
   title: "Eventbrite account",
-  description: "Show Eventbrite connection status with Connect, Disconnect, and Refresh controls. Use when asked about the saved account, connection status, or browser approval.",
+  description: "Show whether Eventbrite is connected. Use when asked about the saved account, connection status, or browser approval.",
   inputSchema: z.object({}).strict(),
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
 }, async (_input, extra) => withFeedback("Check Eventbrite connection", false, extra, connectionStatus));

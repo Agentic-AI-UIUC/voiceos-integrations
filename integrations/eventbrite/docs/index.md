@@ -24,8 +24,8 @@ the refresh procedure, see [AGENTS.md](../AGENTS.md).
    `COMPOSIO_API_KEY` field.
 4. **Connect.** Say "connect me to Eventbrite", approve the card, and finish
    signing in on the Eventbrite page that opens. VoiceOS sends a notification
-   when the connection is ready. Say "show my Eventbrite connection" to see
-   its status, with Connect and Disconnect buttons.
+   when the connection is ready. Say "show my Eventbrite connection" to check
+   its status.
 
 The integration saves its Composio user ID and connection ID in
 `~/.voiceos/eventbrite-composio-user.json`. That file lives outside the install

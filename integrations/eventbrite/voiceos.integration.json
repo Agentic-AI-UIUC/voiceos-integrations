@@ -55,7 +55,7 @@
     {
       "name": "connection_status",
       "title": "Eventbrite account",
-      "description": "Show Eventbrite connection status with Connect, Disconnect, and Refresh controls. Use when asked about the saved account, connection status, or browser approval.",
+      "description": "Show whether Eventbrite is connected. Use when asked about the saved account, connection status, or browser approval.",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
       "uiCallable": true
     },
