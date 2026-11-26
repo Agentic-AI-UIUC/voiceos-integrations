@@ -131,7 +131,11 @@ function actionError(error: unknown, signal: AbortSignal) {
         /^(?:expired|revoked|inactive|disabled)$/i.test(message))) {
     return new Error(reconnectMessage);
   }
-  return new Error(message);
+  // The SDK replaces HTTP failures with a generic message; surface Eventbrite's own explanation.
+  const body = (error as { cause?: { error?: { error_description?: unknown; message?: unknown; error?: { message?: unknown } } } })?.cause?.error;
+  const detail = body?.error_description ?? body?.error?.message ?? body?.message;
+  if (typeof detail === "string" && detail.trim()) return new Error(detail, { cause: (error as Error).cause });
+  return error instanceof Error ? error : new Error(message);
 }
 
 export async function executeAction(slug: string, args: Record<string, unknown>) {
@@ -159,11 +163,14 @@ export async function executeAction(slug: string, args: Record<string, unknown>)
     const response = await api().tools.execute(slug, {
       userId: state.userId, connectedAccountId: id, arguments: args, version: eventbriteVersion,
     }, { signal });
-    const data = response.data as { raw_response?: unknown } | null;
-    const provider = (data?.raw_response ?? data) as { status_code?: number; error_description?: string } | null;
+    const provider = readPayload(response.data) as {
+      status_code?: number; error?: unknown; error_description?: string;
+    } | null;
     if (provider?.status_code === 401) throw new Error(reconnectMessage);
-    if (!response.successful || response.error || provider?.error_description) {
-      throw new Error(provider?.error_description || response.error || "Composio could not complete the Eventbrite action.");
+    if (!response.successful || response.error || provider?.error_description || (provider?.status_code ?? 0) >= 400) {
+      const code = typeof provider?.error === "string" ? provider.error : undefined;
+      throw new Error(provider?.error_description || response.error || code || "Composio could not complete the Eventbrite action.",
+        { cause: provider });
     }
     return response.data;
   } catch (error) {
@@ -959,5 +966,63 @@ server.registerTool("create_ticket_class", {
   inputSchema: createTicketClassSchema,
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 }, (input, extra) => withFeedback("Create Eventbrite ticket class", true, extra, () => createTicketClass(input)));
+
+const publishRequirements: [RegExp, string][] = [
+  [/\b(?:NO_TICKETS?|NO_TICKET_CLASS(?:ES)?|TICKET_CLASS_REQUIRED)\b|\b(?:no|missing|at least one) ticket\b|\bticket[ _]class(?:es)?\W+(?:this field )?(?:is )?(?:required|missing)\b/i,
+    "Add at least one ticket class before publishing."],
+  [/\b(?:NO_VENUE|VENUE_REQUIRED)\b|\b(?:no|missing) (?:event )?venue\b|\bvenue(?:_id)?\W+(?:this field )?(?:is )?(?:required|missing)\b|\b(?:must|required to) (?:have|specify|provide) a venue\b/i,
+    "Add a venue on eventbrite.com or mark the event online before publishing."],
+  [/\b(?:NO_DESCRIPTION|DESCRIPTION_REQUIRED)\b|\b(?:no|missing|needs?|must have) (?:an? )?(?:event )?description\b|\bdescription\W+(?:this field )?(?:is )?(?:required|missing)\b/i,
+    "Add an event description before publishing."],
+];
+
+function eventRejection(action: "publish" | "cancel", error: unknown) {
+  if (!(error instanceof Error)) return error;
+  // The SDK message may be generic while its cause holds the Eventbrite response.
+  const cause = error.cause as { message?: string; error?: unknown; errors?: unknown } | null;
+  const detail = [error.message, cause?.message, JSON.stringify(cause?.error), JSON.stringify(cause?.errors)].join(" ");
+  if (action === "publish") {
+    const guidance = publishRequirements.filter(([pattern]) => pattern.test(detail)).map(([, message]) => message);
+    if (guidance.length) return new Error(guidance.join(" "));
+  } else if (/\b(?:pending|completed|existing|active) (?:orders|sales)\b|\bhas (?:orders|sold tickets)\b|\b(?:orders|sales) (?:must be|are) refunded\b/i.test(detail)) {
+    return new Error("Refund the event’s orders on eventbrite.com before canceling.");
+  }
+  return error;
+}
+
+async function changeEventStatus({ event_id, event_name }: z.infer<typeof eventTargetSchema>, action: "publish" | "cancel"): Promise<ToolOutput> {
+  const event = await requireMatchingEvent(event_id, event_name);
+  const name = event.name?.text || event_name;
+  const publishing = action === "publish";
+  const status = publishing ? "published" : "canceled";
+  const slug = publishing ? "EVENTBRITE_PUBLISH_EVENT" : "EVENTBRITE_CANCEL_EVENT";
+  let raw;
+  try { raw = await executeAction(slug, { event_id }); }
+  catch (error) { throw eventRejection(action, error); }
+  const { record, payload } = written(z.object({ [status]: z.boolean() }), raw);
+  const confirmed = record?.[status];
+  if (confirmed === false) throw new Error(`Eventbrite reported that it could not ${action} this event.`);
+  const message = confirmed
+    ? `${publishing ? "Published" : "Canceled"} ${name}.`
+    : `Eventbrite accepted the request to ${action} ${name}. Check the event status before retrying.`;
+  return {
+    data: { event_id, event_name: name, [status]: confirmed, response: payload, message },
+    blocks: statusGlance(cardTitle(name), cardText(message)),
+  };
+}
+
+server.registerTool("publish_event", {
+  title: "Publish Eventbrite event",
+  description: "Use when the user asks to publish an Eventbrite event or put it live for ticket sales. Call list_events to find the event_id and current event_name when the user names the event.",
+  inputSchema: eventTargetSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+}, (input, extra) => withFeedback("Publish Eventbrite event", true, extra, () => changeEventStatus(input, "publish")));
+
+server.registerTool("cancel_event", {
+  title: "Cancel Eventbrite event",
+  description: "Use when the user explicitly asks to cancel an Eventbrite event. Call list_events to find the event_id and current event_name when the user names the event. Canceling cannot be undone.",
+  inputSchema: eventTargetSchema,
+  annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+}, (input, extra) => withFeedback("Cancel Eventbrite event", true, extra, () => changeEventStatus(input, "cancel")));
 
 await server.connect(new StdioServerTransport());

@@ -11,6 +11,7 @@ export type Scenario = {
   redirectUrl?: string;
   actionHttpStatus?: number;
   actionHttpStatusBySlug?: Record<string, number>;
+  actionHttpError?: Record<string, unknown>;
   actionError?: string;
   actionData?: Record<string, unknown>;
   actionDataBySlug?: Record<string, Record<string, unknown>>;
@@ -56,7 +57,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const body = rawBody ? JSON.parse(rawBody) : undefined;
   const config: Scenario = JSON.parse(readFileSync(scenarioPath, "utf8"));
   const respond = (data: unknown, status = 200) => Response.json(data, { status });
-  const fail = (status: number) => respond({ message: config.errorMessage ?? "Test request failed" }, status);
+  const fail = (status: number, body?: Record<string, unknown>) =>
+    respond(body ?? { message: config.errorMessage ?? "Test request failed" }, status);
   record({ kind: "request", path, method, body });
   if (url.origin === "https://backend.composio.dev") {
     const account = path.match(/^\/api\/v3\.1\/connected_accounts\/(ca_saved|ca_pending)$/);
@@ -93,7 +95,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
         ? config.organizationPages?.[body?.arguments?.continuation]
         : undefined;
       const httpStatus = config.actionHttpStatusBySlug?.[slug] ?? config.actionHttpStatus;
-      return httpStatus ? fail(httpStatus)
+      return httpStatus ? fail(httpStatus, config.actionHttpError)
         : respond({
           successful: !config.actionError,
           error: config.actionError ?? null,

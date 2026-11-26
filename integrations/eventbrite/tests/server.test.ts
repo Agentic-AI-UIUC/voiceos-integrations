@@ -27,7 +27,7 @@ const identity = { userId: "voiceos-eventbrite-test" };
 const active = { ...identity, accountId: "ca_saved" };
 const expired = "Eventbrite connection expired. Say 'connect me to Eventbrite' to reconnect.";
 const readNames = ["list_events", "get_event", "get_attendees", "get_orders"];
-const writeNames = ["create_event", "update_event", "create_ticket_class"];
+const writeNames = ["create_event", "update_event", "create_ticket_class", "publish_event", "cancel_event"];
 const names = ["connect_account", "connection_status", "disconnect_account", ...readNames, ...writeNames].sort();
 let client: Client;
 let notifications: string[];
@@ -682,6 +682,153 @@ test.each([
     isError: true, body: { error: "Eventbrite took too long to respond. Check Eventbrite before retrying a change.", notificationQueued: true },
   });
   expect(actionCalls().filter(([action]) => action === slug)).toHaveLength(1);
+  expect(progress).toEqual([0, 100]);
+  expect(notifications).toHaveLength(1);
+  expect(notifications[0]).toContain("Check Eventbrite before retrying");
+});
+
+const lifecycleWrites = [
+  ["publish_event", "EVENTBRITE_PUBLISH_EVENT", "published", "Published"],
+  ["cancel_event", "EVENTBRITE_CANCEL_EVENT", "canceled", "Canceled"],
+] as const;
+const eventLookup = ["EVENTBRITE_GET_EVENT", { event_id: exampleEvent.id, expand: "venue,ticket_classes" }];
+
+test("publish and cancel cards show the confirmed event name and explicit warnings", () => {
+  const publish = manifest.tools.find(tool => tool.name === "publish_event")!.confirmation!.root;
+  const cancel = manifest.tools.find(tool => tool.name === "cancel_event")!.confirmation!.root;
+  const target = { type: "keyValue", rows: [{ label: "Event", value: "{{event_name}}" }] };
+  expect(publish.children).toContainEqual(target);
+  expect(publish.children).toContainEqual(expect.objectContaining({
+    color: "warning", text: expect.stringMatching(/go live publicly.*buy tickets/),
+  }));
+  expect(publish.footer).toEqual([{ type: "actions", items: [
+    { label: "Cancel", role: "cancel" }, { label: "Publish", role: "confirm", color: "accent" },
+  ] }]);
+  expect(cancel.children).toContainEqual(target);
+  expect(cancel.children).toContainEqual({ type: "text", text: "This cancels the event and can't be undone", color: "danger" });
+  expect(cancel.footer).toEqual([{ type: "actions", items: [
+    { label: "Keep event", role: "cancel" }, { label: "Cancel event", role: "confirm", color: "danger" },
+  ] }]);
+});
+
+test.each(lifecycleWrites)("%s checks the name once, writes only the ID, and notifies success", async (tool, slug, status, label) => {
+  save();
+  scenario({ actionDataBySlug: {
+    EVENTBRITE_GET_EVENT: exampleEvent,
+    [slug]: { raw_response: { data: { [status]: true } } },
+  } });
+  const progress: number[] = [];
+  const message = `${label} Printmaking workshop.`;
+  const response = await invoke(tool, event => progress.push(event.progress), {
+    ...targetInput, event_name: "  PRINTMAKING \t workshop ",
+  });
+  expect(response).toMatchObject({ isError: false, body: {
+    event_id: exampleEvent.id, [status]: true, message, notificationQueued: true,
+  } });
+  expect(actionCalls()).toEqual([eventLookup, [slug, { event_id: exampleEvent.id }]]);
+  expect(progress).toEqual([0, 100]);
+  expect(notifications).toEqual([`Eventbrite — ${tool === "publish_event" ? "Publish" : "Cancel"} Eventbrite event: ${message}`]);
+});
+
+test.each(lifecycleWrites)("%s sends no write when the confirmed name is stale", async tool => {
+  save();
+  scenario({ actionData: exampleEvent });
+  expect(await invoke(tool, undefined, { ...targetInput, event_name: "Old event name" }))
+    .toMatchObject({ isError: true, body: { message: expect.stringContaining("list_events") } });
+  expect(actionCalls()).toEqual([eventLookup]);
+  expect(notifications).toHaveLength(1);
+  expect(notifications[0]).toContain("no longer matches");
+});
+
+test.each(lifecycleWrites)("%s keeps an accepted write successful when the response shape changes", async (tool, slug, status) => {
+  save();
+  const response = { raw_response: { request_accepted: true } };
+  scenario({ actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent, [slug]: response } });
+  const output = await invoke(tool, undefined, targetInput);
+  expect(output).toMatchObject({ isError: false, body: {
+    response: response.raw_response, notificationQueued: true,
+    message: expect.stringContaining("Check the event status before retrying."),
+  } });
+  expect(output.body[status]).toBeUndefined();
+  expect(actionCalls()).toEqual([eventLookup, [slug, { event_id: exampleEvent.id }]]);
+  expect(notifications).toHaveLength(1);
+  expect(notifications[0]).toContain("accepted the request");
+});
+
+test.each(lifecycleWrites)("%s treats an explicit false result as a provider refusal", async (tool, slug, status) => {
+  save();
+  scenario({ actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent, [slug]: { [status]: false } } });
+  expect(await invoke(tool, undefined, targetInput)).toMatchObject({
+    isError: true, body: { message: expect.stringContaining("could not"), notificationQueued: true },
+  });
+  expect(actionCalls()).toEqual([eventLookup, [slug, { event_id: exampleEvent.id }]]);
+  expect(notifications).toHaveLength(1);
+});
+
+test.each([
+  ["NO_VENUE", "Event is not ready.", "Add a venue on eventbrite.com or mark the event online before publishing."],
+  ["ARGUMENTS_ERROR", "At least one ticket class is required.", "Add at least one ticket class before publishing."],
+  ["ARGUMENTS_ERROR", "Event description is missing.", "Add an event description before publishing."],
+] as const)("publish_event maps Eventbrite’s %s validation error to actionable guidance", async (code, error_description, message) => {
+  save();
+  scenario({ actionDataBySlug: {
+    EVENTBRITE_GET_EVENT: exampleEvent,
+    EVENTBRITE_PUBLISH_EVENT: { data: { raw_response: { status_code: 400, error: code, error_description } } },
+  } });
+  expect(await invoke("publish_event", undefined, targetInput)).toMatchObject({ isError: true, body: { message, notificationQueued: true } });
+  expect(actionCalls()).toEqual([eventLookup, ["EVENTBRITE_PUBLISH_EVENT", { event_id: exampleEvent.id }]]);
+  expect(notifications).toEqual([`Eventbrite — Publish Eventbrite event: ${message}`]);
+});
+
+test("publish_event reports multiple missing fields from Eventbrite validation details", async () => {
+  save();
+  scenario({
+    actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent },
+    actionHttpStatusBySlug: { EVENTBRITE_PUBLISH_EVENT: 400 },
+    actionHttpError: {
+      error: "ARGUMENTS_ERROR", error_description: "There are errors with your arguments.",
+      errors: { "event.description": ["This field is required."], "event.venue_id": ["This field is required."] },
+    },
+  });
+  expect(await invoke("publish_event", undefined, targetInput)).toMatchObject({ isError: true, body: {
+    message: "Add a venue on eventbrite.com or mark the event online before publishing. Add an event description before publishing.",
+    notificationQueued: true,
+  } });
+  expect(actionCalls()).toEqual([eventLookup, ["EVENTBRITE_PUBLISH_EVENT", { event_id: exampleEvent.id }]]);
+});
+
+test("cancel_event passes through a CANNOT_CANCEL that doesn't mention orders", async () => {
+  save();
+  scenario({
+    actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent },
+    actionHttpStatusBySlug: { EVENTBRITE_CANCEL_EVENT: 400 },
+    actionHttpError: { status_code: 400, error: "CANNOT_CANCEL", error_description: "Series occurrences are not in a valid state." },
+  });
+  expect(await invoke("cancel_event", undefined, targetInput))
+    .toMatchObject({ isError: true, body: { message: expect.stringContaining("Series occurrences") } });
+});
+
+test("cancel_event recognizes an orders refusal through an SDK HTTP error and tells the user where to refund", async () => {
+  save();
+  scenario({
+    actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent },
+    actionHttpStatusBySlug: { EVENTBRITE_CANCEL_EVENT: 400 },
+    actionHttpError: { status_code: 400, error: "CANNOT_CANCEL", error_description: "This event has orders and cannot be canceled." },
+  });
+  const message = "Refund the event’s orders on eventbrite.com before canceling.";
+  expect(await invoke("cancel_event", undefined, targetInput)).toMatchObject({ isError: true, body: { message, notificationQueued: true } });
+  expect(actionCalls()).toEqual([eventLookup, ["EVENTBRITE_CANCEL_EVENT", { event_id: exampleEvent.id }]]);
+  expect(notifications).toEqual([`Eventbrite — Cancel Eventbrite event: ${message}`]);
+});
+
+test.each(lifecycleWrites)("%s sends a timed-out write once and reports an uncertain outcome", async (tool, slug) => {
+  save();
+  scenario({ actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent }, actionHttpStatusBySlug: { [slug]: 504 } });
+  const progress: number[] = [];
+  expect(await invoke(tool, event => progress.push(event.progress), targetInput)).toMatchObject({
+    isError: true, body: { message: "Eventbrite took too long to respond. Check Eventbrite before retrying a change.", notificationQueued: true },
+  });
+  expect(actionCalls()).toEqual([eventLookup, [slug, { event_id: exampleEvent.id }]]);
   expect(progress).toEqual([0, 100]);
   expect(notifications).toHaveLength(1);
   expect(notifications[0]).toContain("Check Eventbrite before retrying");

@@ -9,7 +9,11 @@
   "supportedPlatforms": ["darwin", "win32"],
   "publisher": { "id": "pub_user", "name": "Made in VoiceOS" },
   "runtime": { "kind": "local-mcp", "command": "/bin/zsh", "args": ["run.sh"] },
-  "permissions": [{"kind": "network", "domains": ["backend.composio.dev"]}, {"kind": "background"}, {"kind": "notify"}],
+  "permissions": [
+    { "kind": "network", "domains": ["backend.composio.dev"] },
+    { "kind": "background" },
+    { "kind": "notify" }
+  ],
   "preferences": [
     {
       "name": "COMPOSIO_API_KEY",
@@ -22,10 +26,7 @@
   "setupGuide": {
     "title": "Eventbrite account",
     "blocks": [
-      {
-        "type": "text",
-        "text": "Save your Composio API key, then say ‘connect me to Eventbrite’ to authorize in your browser. Say ‘show my Eventbrite connection’ to check its status."
-      }
+      { "type": "text", "text": "Save your Composio API key, then say ‘connect me to Eventbrite’ to authorize in your browser. Say ‘show my Eventbrite connection’ to check its status." }
     ]
   },
   "tools": [
@@ -42,18 +43,12 @@
           "type": "card",
           "title": "Connect Eventbrite",
           "children": [
-            {
-              "type": "text",
-              "text": "Continue in your browser to link Eventbrite through Composio. If you already have an active connection, VoiceOS will verify it.",
-              "color": "muted"
-            }
+            { "type": "text", "text": "Continue in your browser to link Eventbrite through Composio. If you already have an active connection, VoiceOS will verify it.", "color": "muted" }
           ],
-          "footer": [
-            {
-              "type": "actions",
-              "items": [{"label": "Cancel", "role": "cancel"}, {"label": "Continue", "role": "confirm", "color": "accent"}]
-            }
-          ]
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Continue", "role": "confirm", "color": "accent" }
+          ] }]
         }
       }
     },
@@ -76,21 +71,12 @@
           "type": "card",
           "title": "Disconnect Eventbrite",
           "children": [
-            {
-              "type": "text",
-              "text": "Unlink Eventbrite from this installation. You can connect again later.",
-              "color": "muted"
-            }
+            { "type": "text", "text": "Unlink Eventbrite from this installation. You can connect again later.", "color": "muted" }
           ],
-          "footer": [
-            {
-              "type": "actions",
-              "items": [
-                { "label": "Cancel", "role": "cancel" },
-                { "label": "Disconnect Eventbrite", "role": "confirm", "color": "accent" }
-              ]
-            }
-          ]
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Disconnect Eventbrite", "role": "confirm", "color": "accent" }
+          ] }]
         }
       }
     },
@@ -101,16 +87,8 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "status": {
-            "type": "string",
-            "enum": ["live", "draft", "started", "ended", "canceled", "all"],
-            "default": "all"
-          },
-          "time_filter": {
-            "type": "string",
-            "enum": ["current_future", "past", "all"],
-            "default": "current_future"
-          },
+          "status": { "type": "string", "enum": ["live", "draft", "started", "ended", "canceled", "all"], "default": "all" },
+          "time_filter": { "type": "string", "enum": ["current_future", "past", "all"], "default": "current_future" },
           "organization_id": { "type": "string", "minLength": 1 },
           "continuation": { "type": "string", "minLength": 1 }
         },
@@ -123,7 +101,9 @@
       "description": "Use when the user asks for Eventbrite event details, venue, capacity, or ticket classes. Call list_events to find the event_id when the user names the event.",
       "inputSchema": {
         "type": "object",
-        "properties": { "event_id": {"type": "string", "minLength": 1} },
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 }
+        },
         "required": ["event_id"],
         "additionalProperties": false
       }
@@ -189,11 +169,7 @@
               "direction": "vertical",
               "gap": "md",
               "children": [
-                {
-                  "type": "text",
-                  "text": "Review the event details. Add a venue for in-person events on Eventbrite.",
-                  "color": "muted"
-                },
+                { "type": "text", "text": "Review the event details. Add a venue for in-person events on Eventbrite.", "color": "muted" },
                 { "type": "textField", "bind": "{{name}}", "label": "Name", "required": true },
                 { "type": "textField", "bind": "{{start}}", "label": "Start (YYYY-MM-DDTHH:mm)", "required": true },
                 { "type": "textField", "bind": "{{end}}", "label": "End (YYYY-MM-DDTHH:mm)", "required": true },
@@ -201,20 +177,14 @@
                 { "type": "textField", "bind": "{{description}}", "label": "Description", "multiline": true },
                 { "type": "toggle", "bind": "{{online_event}}", "label": "Online event" },
                 { "type": "textField", "bind": "{{currency}}", "label": "Currency" },
-                {
-                  "type": "keyValue",
-                  "visibleIf": "{{organization_id}}",
-                  "rows": [{"label": "Organization ID", "value": "{{organization_id}}"}]
-                }
+                { "type": "keyValue", "visibleIf": "{{organization_id}}", "rows": [{ "label": "Organization ID", "value": "{{organization_id}}" }] }
               ]
             }
           ],
-          "footer": [
-            {
-              "type": "actions",
-              "items": [{"label": "Cancel", "role": "cancel"}, {"label": "Create draft", "role": "confirm", "color": "accent"}]
-            }
-          ]
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Create draft", "role": "confirm", "color": "accent" }
+          ] }]
         }
       }
     },
@@ -250,7 +220,7 @@
               "direction": "vertical",
               "gap": "md",
               "children": [
-                { "type": "keyValue", "rows": [{"label": "Event", "value": "{{event_name}}"}] },
+                { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{event_name}}" }] },
                 { "type": "textField", "bind": "{{name}}", "label": "New name" },
                 { "type": "textField", "bind": "{{description}}", "label": "New description", "multiline": true },
                 { "type": "textField", "bind": "{{start}}", "label": "Start (YYYY-MM-DDTHH:mm)" },
@@ -260,12 +230,10 @@
               ]
             }
           ],
-          "footer": [
-            {
-              "type": "actions",
-              "items": [{"label": "Cancel", "role": "cancel"}, {"label": "Update event", "role": "confirm", "color": "accent"}]
-            }
-          ]
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Update event", "role": "confirm", "color": "accent" }
+          ] }]
         }
       }
     },
@@ -298,7 +266,7 @@
               "direction": "vertical",
               "gap": "md",
               "children": [
-                { "type": "keyValue", "rows": [{"label": "Event", "value": "{{event_name}}"}] },
+                { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{event_name}}" }] },
                 { "type": "textField", "bind": "{{name}}", "label": "Ticket class name", "required": true },
                 { "type": "textField", "bind": "{{price}}", "label": "Price (zero or blank for free)" },
                 { "type": "textField", "bind": "{{quantity_total}}", "label": "Total quantity", "required": true },
@@ -307,15 +275,68 @@
               ]
             }
           ],
-          "footer": [
-            {
-              "type": "actions",
-              "items": [
-                { "label": "Cancel", "role": "cancel" },
-                { "label": "Create ticket class", "role": "confirm", "color": "accent" }
-              ]
-            }
-          ]
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Create ticket class", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "publish_event",
+      "title": "Publish Eventbrite event",
+      "description": "Use when the user asks to publish an Eventbrite event or put it live for ticket sales. Call list_events to find the event_id and current event_name when the user names the event.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_name": { "type": "string", "minLength": 1 }
+        },
+        "required": ["event_id", "event_name"],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Publish Eventbrite event",
+          "children": [
+            { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{event_name}}" }] },
+            { "type": "text", "text": "This event will go live publicly, and attendees will be able to buy tickets.", "color": "warning" }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Publish", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "cancel_event",
+      "title": "Cancel Eventbrite event",
+      "description": "Use when the user explicitly asks to cancel an Eventbrite event. Call list_events to find the event_id and current event_name when the user names the event. Canceling cannot be undone.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_name": { "type": "string", "minLength": 1 }
+        },
+        "required": ["event_id", "event_name"],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Cancel Eventbrite event",
+          "children": [
+            { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{event_name}}" }] },
+            { "type": "text", "text": "This cancels the event and can't be undone", "color": "danger" }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Keep event", "role": "cancel" },
+            { "label": "Cancel event", "role": "confirm", "color": "danger" }
+          ] }]
         }
       }
     }
