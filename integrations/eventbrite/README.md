@@ -1,5 +1,7 @@
 # Eventbrite integration — 1.0.0
 
+Full setup, usage, troubleshooting, and testing guide: [docs/index.md](docs/index.md).
+
 ## Platform and setup
 
 The manifest targets macOS and Windows with `run.sh` and `run.cmd`. Live VoiceOS verification is pending.
