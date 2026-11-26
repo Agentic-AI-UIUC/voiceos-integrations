@@ -12,6 +12,8 @@ export type Scenario = {
   actionHttpStatus?: number;
   actionError?: string;
   actionData?: Record<string, unknown>;
+  actionDataBySlug?: Record<string, Record<string, unknown>>;
+  organizationPages?: Record<string, Record<string, unknown>>;
 };
 
 export type Event = {
@@ -86,8 +88,15 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       });
     }
     if (actions.has(slug) && path === `/api/v3.1/tools/execute/${slug}` && method === "POST") {
+      const organizationPage = slug === "EVENTBRITE_LIST_USER_ORGANIZATIONS"
+        ? config.organizationPages?.[body?.arguments?.continuation]
+        : undefined;
       return config.actionHttpStatus ? fail(config.actionHttpStatus)
-        : respond({ successful: !config.actionError, error: config.actionError ?? null, data: config.actionData ?? { id: "123" } });
+        : respond({
+          successful: !config.actionError,
+          error: config.actionError ?? null,
+          data: organizationPage ?? config.actionDataBySlug?.[slug] ?? config.actionData ?? { id: "123" },
+        });
     }
   }
   record({ kind: "unexpected", path, method });

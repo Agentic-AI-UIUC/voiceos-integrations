@@ -79,6 +79,64 @@
           ] }]
         }
       }
+    },
+    {
+      "name": "list_events",
+      "title": "List Eventbrite events",
+      "description": "Use when the user asks to browse Eventbrite events or find an event_id by name. If the result lists organizations, ask which one to use and pass its organization_id. For the next page, reuse the filters and organization_id with next_continuation as continuation.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {"type": "string", "enum": ["live", "draft", "started", "ended", "canceled", "all"], "default": "all"},
+          "time_filter": {"type": "string", "enum": ["current_future", "past", "all"], "default": "current_future"},
+          "organization_id": {"type": "string", "minLength": 1},
+          "continuation": {"type": "string", "minLength": 1}
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_event",
+      "title": "Get Eventbrite event",
+      "description": "Use when the user asks for Eventbrite event details, venue, capacity, or ticket classes. Call list_events to find the event_id when the user names the event.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": {"type": "string", "minLength": 1}
+        },
+        "required": ["event_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_attendees",
+      "title": "Get Eventbrite attendees",
+      "description": "Use when the user asks for the attendee list or check-ins for an Eventbrite event. Call list_events to find the event_id when the user names the event. For the next page, reuse the filters with next_continuation as continuation.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": {"type": "string", "minLength": 1},
+          "status": {"type": "string", "enum": ["attending", "not_attending", "all"]},
+          "continuation": {"type": "string", "minLength": 1}
+        },
+        "required": ["event_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_orders",
+      "title": "Get Eventbrite orders",
+      "description": "Use when the user asks for ticket orders or order totals for an Eventbrite event. Call list_events to find the event_id when the user names the event. For the next page, reuse the filters with next_continuation as continuation.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": {"type": "string", "minLength": 1},
+          "status": {"type": "string", "enum": ["active", "inactive", "all"], "default": "active"},
+          "continuation": {"type": "string", "minLength": 1}
+        },
+        "required": ["event_id"],
+        "additionalProperties": false
+      }
     }
   ]
 }

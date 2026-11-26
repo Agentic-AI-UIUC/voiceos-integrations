@@ -433,4 +433,284 @@ server.registerTool("disconnect_account", {
   annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
 }, async (_input, extra) => withFeedback("Disconnect Eventbrite", true, extra, () => changeAccount(disconnect)));
 
+const requiredText = z.string().min(1);
+const continuationInput = z.string().min(1).optional();
+const eventIdSchema = z.object({ event_id: requiredText }).strict();
+const listEventsSchema = z.object({
+  status: z.enum(["live", "draft", "started", "ended", "canceled", "all"]).default("all"),
+  time_filter: z.enum(["current_future", "past", "all"]).default("current_future"),
+  organization_id: requiredText.optional(),
+  continuation: continuationInput,
+}).strict();
+const attendeesSchema = eventIdSchema.extend({
+  status: z.enum(["attending", "not_attending", "all"]).optional(),
+  continuation: continuationInput,
+});
+const ordersSchema = eventIdSchema.extend({
+  status: z.enum(["active", "inactive", "all"]).default("active"),
+  continuation: continuationInput,
+});
+
+const paginationSchema = z.object({
+  continuation: requiredText.nullish(),
+  has_more_items: z.boolean().optional(),
+  object_count: z.number().int().nonnegative().optional(),
+}).optional();
+
+// Composio can wrap the Eventbrite body in raw_response and/or data, possibly nested (seen in monday).
+function readPayload(data: unknown): unknown {
+  const layer = data as { raw_response?: unknown; data?: unknown } | null;
+  const nested = layer?.raw_response ?? layer?.data;
+  return nested && typeof nested === "object" ? readPayload(nested) : data;
+}
+
+function parseResponse<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  console.error("Unexpected Eventbrite response shape:", parsed.error.message);
+  throw new Error("Eventbrite returned an unexpected response.");
+}
+
+function readPage<T>(data: unknown, key: string, row: z.ZodType<T, z.ZodTypeDef, unknown>) {
+  const page = parseResponse(z.object({ pagination: paginationSchema }).passthrough(), readPayload(data));
+  const records = parseResponse(row.array(), page[key]);
+  const next_continuation = page.pagination?.has_more_items === false ? null : page.pagination?.continuation ?? null;
+  return { records, total: page.pagination?.object_count ?? records.length, next_continuation };
+}
+
+const organizationSchema = z.object({ id: requiredText, name: z.string() });
+let singleOrganization: { accountId: string; organizationId: string } | undefined;
+
+async function resolveOrganization(organizationId?: string) {
+  if (organizationId) return { organizationId };
+  const accountId = selectedId(await readState());
+  if (singleOrganization && singleOrganization.accountId === accountId) {
+    return { organizationId: singleOrganization.organizationId };
+  }
+  const organizations: z.infer<typeof organizationSchema>[] = [];
+  const seen = new Set<string>();
+  let continuation: string | null = null;
+  do {
+    const page = readPage(await executeAction("EVENTBRITE_LIST_USER_ORGANIZATIONS", continuation ? { continuation } : {}),
+      "organizations", organizationSchema);
+    organizations.push(...page.records);
+    continuation = page.next_continuation;
+    if (continuation && seen.has(continuation)) throw new Error("Eventbrite repeated an organization page.");
+    if (continuation) seen.add(continuation);
+  } while (continuation);
+
+  if (accountId !== selectedId(await readState())) {
+    throw new Error("The Eventbrite connection changed. Check its status before trying again.");
+  }
+  if (organizations.length === 1 && accountId) {
+    const organizationId = organizations[0].id;
+    singleOrganization = { accountId, organizationId };
+    return { organizationId };
+  }
+  return { organizations };
+}
+
+function cardText(text: string) {
+  return text.replace(/[^\s<>"(),;:@]+@[^\s<>"(),;:@]+\.[^\s<>"(),;:@]+/g, "[email hidden]").trim();
+}
+
+function cardTitle(text: string) {
+  return cardText(text).slice(0, 60).trimEnd();
+}
+
+type GlanceRow = { title: string; subtitle?: string; trailing?: string; badge?: { text: string } };
+
+function pageGlance(title: string, count: number, rows: GlanceRow[], stats?: GlanceBlock): GlanceBlock[] {
+  return [
+    { type: "header", title, ...(count > rows.length ? { trailing: `+${count - rows.length} more` } : {}) },
+    ...(stats ? [stats] : []),
+    { type: "list", rows },
+  ];
+}
+
+const eventTimeSchema = z.object({ local: z.string(), timezone: z.string().optional() }).passthrough();
+const eventSchema = z.object({
+  id: requiredText,
+  name: z.object({ text: z.string().nullish() }).passthrough().nullish(),
+  status: requiredText,
+  start: eventTimeSchema.nullish(),
+  end: eventTimeSchema.nullish(),
+  url: z.string().nullish(),
+  online_event: z.boolean().optional(),
+  venue: z.object({
+    name: z.string().nullish(),
+    address: z.object({ localized_address_display: z.string().nullish() }).passthrough().nullish(),
+  }).passthrough().nullish(),
+  ticket_classes: z.array(z.unknown()).nullish(),
+  capacity: z.number().nullish(),
+}).passthrough();
+
+function localTime(time: z.infer<typeof eventTimeSchema>) {
+  return cardText(time.local).replace("T", " ").slice(0, 16);
+}
+
+async function listEvents({ organization_id, time_filter, status, continuation }: z.infer<typeof listEventsSchema>): Promise<ToolOutput> {
+  const resolved = await resolveOrganization(organization_id);
+  if (resolved.organizations) {
+    const { organizations } = resolved;
+    const message = organizations.length ? "Which Eventbrite organization should I use?" : "No Eventbrite organizations found.";
+    return {
+      data: { organizations, message, next_continuation: null },
+      blocks: organizations.length
+        ? pageGlance("Choose an organization", organizations.length, organizations.slice(0, 6).map(org => ({ title: cardTitle(org.name || org.id) })))
+        : statusGlance("Eventbrite organizations", message),
+    };
+  }
+
+  const page = readPage(await executeAction("EVENTBRITE_LIST_ORGANIZATION_EVENTS", {
+    organization_id: resolved.organizationId, status, time_filter, order_by: "start_asc", page_size: 20,
+    ...(continuation === undefined ? {} : { continuation }),
+  }), "events", eventSchema);
+  const events = page.records.map(event => ({
+    id: event.id, name: event.name?.text ?? null, status: event.status,
+    start: event.start?.local ?? null, end: event.end?.local ?? null, url: event.url ?? null,
+  }));
+  const message = events.length ? `Found ${events.length} events on this page.` : "No matching Eventbrite events.";
+  return {
+    data: { organization_id: resolved.organizationId, events, next_continuation: page.next_continuation, message },
+    blocks: events.length
+      ? pageGlance("Eventbrite events", events.length, page.records.slice(0, 6).map(event => ({
+        title: cardTitle(event.name?.text || "Untitled event"),
+        subtitle: event.start ? localTime(event.start) : undefined,
+        badge: { text: cardText(event.status) },
+      })))
+      : statusGlance("Eventbrite events", message),
+  };
+}
+
+async function fetchEvent(eventId: string) {
+  return parseResponse(eventSchema, readPayload(await executeAction("EVENTBRITE_GET_EVENT", {
+    event_id: eventId, expand: "venue,ticket_classes",
+  })));
+}
+
+async function getEvent(eventId: string): Promise<ToolOutput> {
+  const event = await fetchEvent(eventId);
+  const title = event.name?.text || "Eventbrite event";
+  const start = event.start ? localTime(event.start) : undefined;
+  const end = event.end ? localTime(event.end) : undefined;
+  const when = [start && end ? `${start} – ${end}` : start ?? end, event.start?.timezone ?? event.end?.timezone]
+    .filter(Boolean).join(" ");
+  const venue = [event.venue?.name, event.venue?.address?.localized_address_display].filter(Boolean).join(" · ");
+  const classCount = event.ticket_classes?.length;
+  const tickets = [
+    classCount === undefined ? undefined : `${classCount} ticket ${classCount === 1 ? "class" : "classes"}`,
+    event.capacity != null ? `Capacity ${event.capacity}` : undefined,
+  ].filter(Boolean).join(" · ");
+  return {
+    data: { event, message: `Retrieved ${title}.` },
+    blocks: [
+      { type: "header", title: cardTitle(title), trailing: cardText(event.status) },
+      { type: "keyValue", pairs: [
+        ["When", cardText(when) || "Time unavailable"],
+        ["Where", event.online_event ? "Online" : cardText(venue) || "Venue unavailable"],
+        ["Tickets", tickets || "Ticket details unavailable"],
+        ...(event.url ? [["URL", cardText(event.url)]] : []),
+      ] },
+    ],
+  };
+}
+
+const attendeeSchema = z.object({
+  profile: z.object({ name: z.string().nullish(), email: z.string().nullish() }).nullish(),
+  ticket_class_name: z.string().nullish(),
+  status: requiredText,
+  checked_in: z.boolean(),
+  order_id: requiredText,
+});
+
+async function getAttendees({ event_id, status, continuation }: z.infer<typeof attendeesSchema>): Promise<ToolOutput> {
+  const page = readPage(await executeAction("EVENTBRITE_LIST_EVENT_ATTENDEES", {
+    event_id,
+    ...(status && status !== "all" ? { status } : {}),
+    ...(continuation === undefined ? {} : { continuation }),
+  }), "attendees", attendeeSchema);
+  const attendees = page.records.map(attendee => ({
+    name: attendee.profile?.name ?? null, email: attendee.profile?.email ?? null,
+    ticket_class: attendee.ticket_class_name ?? null, status: attendee.status,
+    checked_in: attendee.checked_in, order_id: attendee.order_id,
+  }));
+  const checkedIn = attendees.filter(attendee => attendee.checked_in).length;
+  const message = attendees.length ? `Found ${attendees.length} attendees on this page.` : "No matching Eventbrite attendees.";
+  return {
+    data: { attendees, total: page.total, checked_in_on_page: checkedIn, next_continuation: page.next_continuation, message },
+    blocks: pageGlance("Eventbrite attendees", attendees.length,
+      attendees.slice(0, 6).map(attendee => ({ title: cardTitle(attendee.name || "Unnamed attendee") })),
+      { type: "stats", items: [{ label: "Total attendees", value: String(page.total) }, { label: "Checked in on page", value: String(checkedIn) }] }),
+  };
+}
+
+const moneySchema = z.object({ currency: z.string().regex(/^[A-Z]{3}$/), value: z.number().int(), display: z.string().optional() });
+const orderSchema = z.object({
+  id: requiredText, name: z.string().nullish(), email: z.string().nullish(),
+  created: requiredText, status: requiredText,
+  costs: z.object({ gross: moneySchema.nullish() }).nullish(),
+});
+
+function orderGross(orders: { gross_total: z.infer<typeof moneySchema> | null }[]) {
+  const totals = new Map<string, number>();
+  for (const { gross_total } of orders) {
+    if (!gross_total) return "Unavailable";
+    const { currency, value } = gross_total;
+    totals.set(currency, (totals.get(currency) ?? 0) + value);
+  }
+  return Array.from(totals, ([currency, amount]) => {
+    const format = new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: "code" });
+    return format.format(amount / 10 ** format.resolvedOptions().maximumFractionDigits);
+  }).join(" · ") || "0";
+}
+
+async function getOrders({ event_id, status, continuation }: z.infer<typeof ordersSchema>): Promise<ToolOutput> {
+  const page = readPage(await executeAction("EVENTBRITE_LIST_EVENT_ORDERS", {
+    event_id, status: status === "all" ? "both" : status,
+    ...(continuation === undefined ? {} : { continuation }),
+  }), "orders", orderSchema);
+  const orders = page.records.map(order => ({
+    id: order.id, buyer_name: order.name ?? null, buyer_email: order.email ?? null,
+    created: order.created, gross_total: order.costs?.gross ?? null, status: order.status,
+  }));
+  const message = orders.length ? `Found ${orders.length} orders on this page.` : "No matching Eventbrite orders.";
+  return {
+    data: { orders, total: page.total, next_continuation: page.next_continuation, message },
+    blocks: pageGlance("Eventbrite orders", orders.length, orders.slice(0, 6).map(order => ({
+      title: cardTitle(order.buyer_name || `Order ${order.id}`),
+      trailing: order.gross_total?.display ? cardText(order.gross_total.display) : undefined,
+      badge: { text: cardText(order.status) },
+    })), { type: "stats", items: [{ label: "Total orders", value: String(page.total) }, { label: "Gross on page", value: orderGross(orders) }] }),
+  };
+}
+
+server.registerTool("list_events", {
+  title: "List Eventbrite events",
+  description: "Use when the user asks to browse Eventbrite events or find an event_id by name. If the result lists organizations, ask which one to use and pass its organization_id. For the next page, reuse the filters and organization_id with next_continuation as continuation.",
+  inputSchema: listEventsSchema,
+  annotations: { readOnlyHint: true, openWorldHint: true },
+}, (input, extra) => withFeedback("List Eventbrite events", false, extra, () => listEvents(input)));
+
+server.registerTool("get_event", {
+  title: "Get Eventbrite event",
+  description: "Use when the user asks for Eventbrite event details, venue, capacity, or ticket classes. Call list_events to find the event_id when the user names the event.",
+  inputSchema: eventIdSchema,
+  annotations: { readOnlyHint: true, openWorldHint: true },
+}, ({ event_id }, extra) => withFeedback("Get Eventbrite event", false, extra, () => getEvent(event_id)));
+
+server.registerTool("get_attendees", {
+  title: "Get Eventbrite attendees",
+  description: "Use when the user asks for the attendee list or check-ins for an Eventbrite event. Call list_events to find the event_id when the user names the event. For the next page, reuse the filters with next_continuation as continuation.",
+  inputSchema: attendeesSchema,
+  annotations: { readOnlyHint: true, openWorldHint: true },
+}, (input, extra) => withFeedback("Get Eventbrite attendees", false, extra, () => getAttendees(input)));
+
+server.registerTool("get_orders", {
+  title: "Get Eventbrite orders",
+  description: "Use when the user asks for ticket orders or order totals for an Eventbrite event. Call list_events to find the event_id when the user names the event. For the next page, reuse the filters with next_continuation as continuation.",
+  inputSchema: ordersSchema,
+  annotations: { readOnlyHint: true, openWorldHint: true },
+}, (input, extra) => withFeedback("Get Eventbrite orders", false, extra, () => getOrders(input)));
+
 await server.connect(new StdioServerTransport());
