@@ -42,9 +42,9 @@ create a draft, add a ticket class, then publish.
 | "Show me the details for the printmaking workshop" | `get_event` | none |
 | "Who's coming to the printmaking workshop?" | `get_attendees` | none |
 | "How many orders does it have?" | `get_orders` | none |
-| "Create an event called Printmaking Workshop on December 5 from 6:30 to 8 pm Chicago time" | `create_event` | editable |
+| "Create an event called Printmaking Workshop on December 5 from 6:30 to 8 pm Chicago time" | `prepare_create_event` → `create_event` | editable name and description, formatted time |
 | "Add a 25 dollar general admission ticket with 30 spots" | `create_ticket_class` | editable |
-| "Move it to 7 pm" / "Rename it to Holiday Printmaking" | `update_event` | editable |
+| "Move it to 7 pm" / "Rename it to Holiday Printmaking" | `prepare_update_event` → `update_event` | editable name, description, and capacity, formatted time |
 | "Publish the printmaking workshop" | `publish_event` | warning |
 | "Cancel the printmaking workshop" | `cancel_event` | strong warning |
 
@@ -53,12 +53,13 @@ Notes:
 - **Times** are local wall time plus a timezone such as `America/Chicago`.
   The server converts them to UTC and handles daylight saving. A time that
   happens twice on the night clocks fall back is rejected, so pick another time.
+  Say the revised time to get a new confirmation card before approving.
 - **Prices** are in major units, so `25` means 25.00 in the event's currency.
   Omit the price or use 0 for a free ticket.
 - **Venues** are set on eventbrite.com. Mark an event online, or add its venue
   on the website, before publishing.
 - **Listed and online** settings on an existing event change by voice only.
-  The update card leaves them out, so an untouched switch can't change them.
+  The update card shows the requested settings for review.
 - **Unpublishing** isn't supported. Once an event is live, VoiceOS can only
   cancel it.
 - **Multiple organizations**: if your account has several, the agent asks which
@@ -68,8 +69,11 @@ Notes:
 
 Every action that changes something shows a card first. Reads never do.
 
-- Create, update, and ticket cards let you edit values before confirming.
-  Blank fields count as "leave unchanged".
+- Create and update cards let you edit the name and description. The update
+  card also lets you edit capacity. Times appear as formatted local ranges
+  and change by voice. Blank optional fields stay unchanged.
+- Ticket cards let you edit the ticket name, price, and quantities before
+  confirming.
 - Update, ticket, publish, and cancel cards show the event name. Before
   acting, the server checks that the event ID still has that name and stops
   if it doesn't. This guards against acting on the wrong event.

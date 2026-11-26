@@ -2,6 +2,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 
 export type Scenario = {
+  now?: number;
   accountStatus?: string;
   accountDisabled?: boolean;
   accountToolkit?: string;
@@ -29,6 +30,9 @@ export type Event = {
 const scenarioPath = process.env.EVENTBRITE_TEST_SCENARIO!;
 const eventsPath = process.env.EVENTBRITE_TEST_EVENTS!;
 if (!scenarioPath || !eventsPath) throw new Error("Missing Eventbrite test paths.");
+const realNow = Date.now;
+const readScenario = (): Scenario => JSON.parse(readFileSync(scenarioPath, "utf8"));
+Date.now = () => readScenario().now ?? realNow();
 
 function record(event: Event) {
   appendFileSync(eventsPath, JSON.stringify(event) + "\n");
@@ -55,7 +59,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const path = url.pathname;
   const rawBody = await request.text();
   const body = rawBody ? JSON.parse(rawBody) : undefined;
-  const config: Scenario = JSON.parse(readFileSync(scenarioPath, "utf8"));
+  const config = readScenario();
   const respond = (data: unknown, status = 200) => Response.json(data, { status });
   const fail = (status: number, body?: Record<string, unknown>) =>
     respond(body ?? { message: config.errorMessage ?? "Test request failed" }, status);

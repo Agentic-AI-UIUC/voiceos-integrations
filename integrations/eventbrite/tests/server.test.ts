@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -26,13 +26,17 @@ const env = {
 const identity = { userId: "voiceos-eventbrite-test" };
 const active = { ...identity, accountId: "ca_saved" };
 const expired = "Eventbrite connection expired. Say 'connect me to Eventbrite' to reconnect.";
-const readNames = ["list_events", "get_event", "get_attendees", "get_orders"];
+const readNames = ["list_events", "get_event", "get_attendees", "get_orders", "prepare_create_event", "prepare_update_event"];
 const writeNames = ["create_event", "update_event", "create_ticket_class", "publish_event", "cancel_event"];
 const names = ["connect_account", "connection_status", "disconnect_account", ...readNames, ...writeNames].sort();
 let client: Client;
 let notifications: string[];
 
-function scenario(config: Scenario = {}) { writeFileSync(scenarioPath, JSON.stringify(config)); }
+function scenario(config: Scenario = {}) {
+  const next = `${scenarioPath}.tmp`;
+  writeFileSync(next, JSON.stringify(config));
+  renameSync(next, scenarioPath);
+}
 function save(value: object = active) {
   mkdirSync(stateDirectory, { recursive: true });
   writeFileSync(statePath, JSON.stringify(value));
@@ -44,7 +48,9 @@ function events(): Event[] {
 async function invoke(name: string, onprogress?: (value: { progress: number }) => void, args = {}) {
   const result = await client.callTool({ name, arguments: args }, undefined, { onprogress });
   if (!Array.isArray(result.content)) throw new Error("Missing MCP content.");
-  return { isError: Boolean(result.isError), body: JSON.parse(result.content[0].text) };
+  const text = result.content[0].text;
+  try { return { isError: Boolean(result.isError), body: JSON.parse(text) }; }
+  catch (error) { throw new Error(text, { cause: error }); }
 }
 
 beforeAll(() => {
@@ -98,7 +104,12 @@ test("manifest and server tools have matching inputs and confirmations", async (
     }
     expect(tool.confirmation?.root.footer[0].items.map(item => item.role)).toEqual(["cancel", "confirm"]);
     for (const [, binding] of JSON.stringify(tool.confirmation).matchAll(/\{\{\s*([^}]+?)\s*\}\}/g)) {
-      expect(Object.hasOwn(tool.inputSchema.properties, binding)).toBe(true);
+      let schema: unknown = tool.inputSchema;
+      for (const segment of binding.split(".")) {
+        const properties = (schema as { properties?: Record<string, unknown> }).properties;
+        expect(Object.hasOwn(properties ?? {}, segment)).toBe(true);
+        schema = properties?.[segment];
+      }
     }
   }
   expect(manifest.tools[0].execution?.mode).toBe("background");
@@ -480,6 +491,15 @@ const draftEvent = {
 };
 const exampleTicket = { id: "93714211", name: "General admission", quantity_total: 30 };
 
+async function prepareEvent(tool: "create_event" | "update_event", args: object, onprogress?: (value: { progress: number }) => void) {
+  const prepared = await invoke(`prepare_${tool}`, onprogress, args);
+  expect(prepared.isError).toBe(false);
+  expect(prepared.body._voiceos_glance).toBeUndefined();
+  const confirmation = prepared.body[`${tool}_arguments`];
+  expect(confirmation?.draft_id).toEqual(expect.any(String));
+  return confirmation;
+}
+
 test("create_event resolves the organization and creates only a draft, with DST-aware timestamps and escaped text", async () => {
   save();
   scenario({ actionDataBySlug: {
@@ -487,14 +507,21 @@ test("create_event resolves the organization and creates only a draft, with DST-
     EVENTBRITE_CREATE_EVENT: { data: { raw_response: draftEvent } },
   } });
   const progress: number[] = [];
+  const draft = await prepareEvent("create_event", { ...draftInput, name: "Original name" }, event => progress.push(event.progress));
+  expect(draft.preview.when).toMatch(/Sun, Nov 1.*12:30.*2:30 AM EST.*EDT/);
+  expect(draft.preview).toMatchObject({
+    format: "In person (add venue on eventbrite.com)", visibility: "Listed publicly", currency: "USD",
+  });
+  expect(progress).toEqual([]);
+  expect(notifications).toEqual([]);
   const response = await invoke("create_event", event => progress.push(event.progress), {
-    ...draftInput, description: "<Welcome> & enjoy\r\nBring 'ink'.",
+    ...draft, name: draftInput.name, description: "<Welcome> & enjoy\r\nBring 'ink'.",
   });
   expect(response).toMatchObject({ isError: false, body: {
     event: draftEvent, message: "Created an Eventbrite draft. Add a ticket class before publishing.", notificationQueued: true,
   } });
   expect(response.body._voiceos_glance.blocks[1].pairs[0]).toEqual([
-    "When", "2026-11-01 00:30 – 2026-11-01 02:30 America/New_York",
+    "When", draft.preview.when,
   ]);
   expect(actionCalls()).toEqual([
     ["EVENTBRITE_LIST_USER_ORGANIZATIONS", {}],
@@ -517,9 +544,10 @@ test("multi-org create returns the organization choice without write feedback or
     EVENTBRITE_LIST_USER_ORGANIZATIONS: wrappedPage("organizations", [organization, other]),
   } });
   const progress: number[] = [];
-  expect(await invoke("create_event", event => progress.push(event.progress), draftInput)).toMatchObject({ isError: false, body: {
+  expect(await invoke("prepare_create_event", event => progress.push(event.progress), draftInput)).toMatchObject({ isError: false, body: {
     organizations: [{ id: organization.id, name: organization.name }, other],
     message: "Which Eventbrite organization should I use?",
+    _voiceos_glance: { blocks: [expect.objectContaining({ title: "Choose an organization" }), expect.anything()] },
   } });
   expect(actionCalls()).toEqual([["EVENTBRITE_LIST_USER_ORGANIZATIONS", {}]]);
   expect(progress).toEqual([]);
@@ -536,12 +564,11 @@ test.each([
   [{ end: draftInput.start }, "end must be after"],
 ])("rejects invalid create_event times %j before writing", async (invalid, detail) => {
   save();
-  const response = await invoke("create_event", undefined, { ...draftInput, organization_id: organization.id, ...invalid });
+  const response = await invoke("prepare_create_event", undefined, { ...draftInput, organization_id: organization.id, ...invalid });
   expect(response.isError).toBe(true);
   expect(response.body.message).toContain(detail);
   expect(actionCalls()).toEqual([]);
-  expect(notifications).toHaveLength(1);
-  expect(notifications[0]).toContain(detail);
+  expect(notifications).toEqual([]);
 });
 
 test("update_event verifies the normalized name and sends exactly the partial patch", async () => {
@@ -551,11 +578,13 @@ test("update_event verifies the normalized name and sends exactly the partial pa
     EVENTBRITE_GET_EVENT: { raw_response: exampleEvent },
     EVENTBRITE_UPDATE_EVENT: { data: updated },
   } });
-  expect(await invoke("update_event", undefined, {
+  const draft = await prepareEvent("update_event", {
     ...targetInput, event_name: "  PRINTMAKING \t workshop\n", description: "New & updated.\nBring ink.", online_event: false, capacity: 30,
-  })).toMatchObject({ isError: false, body: { changed_fields: ["description", "online_event", "capacity"], notificationQueued: true } });
+  });
+  expect(draft.preview).toEqual({ event: "  PRINTMAKING \t workshop\n", format: "In person (add venue on eventbrite.com)" });
+  expect(await invoke("update_event", undefined, draft)).toMatchObject({ isError: false, body: { changed_fields: ["description", "online_event", "capacity"], notificationQueued: true } });
   expect(actionCalls()).toEqual([
-    ["EVENTBRITE_GET_EVENT", { event_id: exampleEvent.id, expand: "venue,ticket_classes" }],
+    eventLookup, eventLookup,
     ["EVENTBRITE_UPDATE_EVENT", {
       event_id: exampleEvent.id,
       event: { description: { html: "New &amp; updated.<br>Bring ink." }, online_event: false, capacity: 30 },
@@ -577,13 +606,15 @@ test("update_event uses the existing timezone across spring DST and sends only s
     EVENTBRITE_GET_EVENT: current,
     EVENTBRITE_UPDATE_EVENT: { ...current, start: newStart },
   } });
-  const response = await invoke("update_event", undefined, { ...targetInput, start: "2027-03-14T03:30" });
+  const draft = await prepareEvent("update_event", { ...targetInput, start: "2027-03-14T03:30" });
+  expect(draft.preview.when).toMatch(/Sun, Mar 14.*3:30.*4:30 AM EDT/);
+  const response = await invoke("update_event", undefined, draft);
   expect(response).toMatchObject({ isError: false, body: { changed_fields: ["start"] } });
   expect(response.body._voiceos_glance.blocks[2].pairs[0]).toEqual(["Starts", "2027-03-14 03:30 America/New_York"]);
-  expect(actionCalls()[1]).toEqual(["EVENTBRITE_UPDATE_EVENT", {
+  expect(actionCalls()[2]).toEqual(["EVENTBRITE_UPDATE_EVENT", {
     event_id: exampleEvent.id, event: { start: { timezone: newStart.timezone, utc: newStart.utc } },
   }]);
-  const invalid = await invoke("update_event", undefined, { ...targetInput, start: "2027-03-14T05:00" });
+  const invalid = await invoke("prepare_update_event", undefined, { ...targetInput, start: "2027-03-14T05:00" });
   expect(invalid).toMatchObject({ isError: true, body: { message: "The event end must be after its start." } });
   expect(actionCalls().filter(([slug]) => slug === "EVENTBRITE_UPDATE_EVENT")).toHaveLength(1);
 });
@@ -592,9 +623,10 @@ test("a timezone-only update preserves the existing UTC instants", async () => {
   save();
   scenario({ actionData: exampleEvent });
   const timezone = "America/Los_Angeles";
-  expect(await invoke("update_event", undefined, { ...targetInput, timezone }))
+  const draft = await prepareEvent("update_event", { ...targetInput, timezone });
+  expect(await invoke("update_event", undefined, draft))
     .toMatchObject({ isError: false, body: { changed_fields: ["timezone"] } });
-  expect(actionCalls()[1]).toEqual(["EVENTBRITE_UPDATE_EVENT", {
+  expect(actionCalls()[2]).toEqual(["EVENTBRITE_UPDATE_EVENT", {
     event_id: exampleEvent.id, event: {
       start: { timezone, utc: exampleEvent.start.utc },
       end: { timezone, utc: exampleEvent.end.utc },
@@ -603,7 +635,7 @@ test("a timezone-only update preserves the existing UTC instants", async () => {
 });
 
 test.each([
-  ["update_event", { name: "New name" }],
+  ["prepare_update_event", { name: "New name" }],
   ["create_ticket_class", { name: "VIP", quantity_total: 5 }],
 ] as const)("%s refuses a renamed target and directs the caller to list_events", async (tool, args) => {
   save();
@@ -612,8 +644,8 @@ test.each([
   expect(response.isError).toBe(true);
   expect(response.body.message).toContain("list_events");
   expect(actionCalls()).toEqual([["EVENTBRITE_GET_EVENT", { event_id: exampleEvent.id, expand: "venue,ticket_classes" }]]);
-  expect(notifications).toHaveLength(1);
-  expect(notifications[0]).toContain("no longer matches");
+  if (tool === "prepare_update_event") expect(notifications).toEqual([]);
+  else expect(notifications[0]).toContain("no longer matches");
 });
 
 test.each([
@@ -648,7 +680,8 @@ test("card-edited strings: numbers are parsed and blank fields count as unchange
   expect(await invoke("create_ticket_class", undefined, {
     ...targetInput, name: "VIP", quantity_total: "5", price: "", description: "", maximum_quantity: "",
   })).toMatchObject({ isError: false });
-  expect(await invoke("update_event", undefined, { ...targetInput, name: "", description: "", capacity: "40" }))
+  const draft = await prepareEvent("update_event", { ...targetInput, description: "Updated description" });
+  expect(await invoke("update_event", undefined, { ...draft, name: "", description: "", capacity: "40" }))
     .toMatchObject({ isError: false, body: { changed_fields: ["capacity"] } });
   expect(actionCalls().filter(([slug]) => slug !== "EVENTBRITE_GET_EVENT")).toEqual([
     ["EVENTBRITE_CREATE_TICKET_CLASS", { event_id: exampleEvent.id, ticket_class: { name: "VIP", quantity_total: 5, free: true } }],
@@ -662,7 +695,7 @@ test("an accepted write with an unexpected response shape still reports success"
     EVENTBRITE_LIST_USER_ORGANIZATIONS: wrappedPage("organizations", [organization]),
     EVENTBRITE_CREATE_EVENT: { id: "new-1" },
   } });
-  expect(await invoke("create_event", undefined, draftInput)).toMatchObject({
+  expect(await invoke("create_event", undefined, await prepareEvent("create_event", draftInput))).toMatchObject({
     isError: false, body: { event: { id: "new-1" }, message: "Created an Eventbrite draft. Add a ticket class before publishing." },
   });
 });
@@ -683,7 +716,8 @@ test.each([
   save();
   scenario({ actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent }, actionHttpStatusBySlug: { [slug]: 504 } });
   const progress: number[] = [];
-  expect(await invoke(tool, event => progress.push(event.progress), args)).toMatchObject({
+  const confirmation = tool === "create_ticket_class" ? args : await prepareEvent(tool, args);
+  expect(await invoke(tool, event => progress.push(event.progress), confirmation)).toMatchObject({
     isError: true, body: { error: "Eventbrite took too long to respond. Check Eventbrite before retrying a change.", notificationQueued: true },
   });
   expect(actionCalls().filter(([action]) => action === slug)).toHaveLength(1);
@@ -837,4 +871,96 @@ test.each(lifecycleWrites)("%s sends a timed-out write once and reports an uncer
   expect(progress).toEqual([0, 100]);
   expect(notifications).toHaveLength(1);
   expect(notifications[0]).toContain("Check Eventbrite before retrying");
+});
+
+test("event time previews collapse one day and show both dates and the year for a multi-day range", async () => {
+  scenario({ now: Date.UTC(2026, 5, 1) });
+  const args = { ...draftInput, timezone: "America/Chicago", organization_id: organization.id };
+  const sameDay = await prepareEvent("create_event", {
+    ...args, start: "2026-12-10T18:00", end: "2026-12-10T19:00", online_event: true, listed: false, currency: "CAD",
+  });
+  expect(sameDay.preview).toEqual({
+    when: "Thu, Dec 10, 6:00 – 7:00 PM CST", format: "Online", visibility: "Unlisted", currency: "CAD",
+  });
+  const multiDay = await prepareEvent("create_event", { ...args, start: "2027-12-10T18:00", end: "2027-12-11T19:00" });
+  expect(multiDay.preview.when).toMatch(/Fri, Dec 10, 2027.*6:00 PM CST.*Sat, Dec 11, 2027.*7:00 PM CST/);
+  expect(actionCalls()).toEqual([]);
+});
+
+test("update_event accepts a name-only draft, and rejects a confirmation with all edits cleared", async () => {
+  save();
+  scenario({ actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent, EVENTBRITE_UPDATE_EVENT: exampleEvent } });
+  expect(await invoke("prepare_update_event", undefined, targetInput)).toMatchObject({
+    isError: true, body: { message: "Provide at least one event field to update." },
+  });
+  const edit = { ...targetInput, name: "New name" };
+  const empty = await prepareEvent("update_event", edit);
+  expect(empty.preview).toEqual({ event: targetInput.event_name });
+  expect(await invoke("update_event", undefined, { ...empty, name: "" })).toMatchObject({
+    isError: true, body: { message: "Provide at least one event field to update." },
+  });
+  expect(actionCalls().filter(([slug]) => slug === "EVENTBRITE_UPDATE_EVENT")).toEqual([]);
+
+  const draft = await prepareEvent("update_event", edit);
+  expect(await invoke("update_event", undefined, { ...draft, name: "Card-edited name" }))
+    .toMatchObject({ isError: false, body: { changed_fields: ["name"] } });
+  expect(actionCalls().filter(([slug]) => slug === "EVENTBRITE_UPDATE_EVENT")).toEqual([
+    ["EVENTBRITE_UPDATE_EVENT", { event_id: targetInput.event_id, event: { name: { html: "Card-edited name" } } }],
+  ]);
+});
+
+const invalidEventDraft = "The event preview changed, expired, or was already used. Prepare it again.";
+
+test("event draft confirmation rejects missing, wrong-kind, tampered, and expired drafts before writing", async () => {
+  save();
+  const now = Date.UTC(2026, 5, 1);
+  scenario({ now, actionData: exampleEvent });
+  const create = await prepareEvent("create_event", { ...draftInput, organization_id: organization.id });
+  const update = await prepareEvent("update_event", { ...targetInput, name: "New name" });
+  for (const rejected of [
+    { ...create, draft_id: "missing-draft" },
+    { ...create, draft_id: update.draft_id },
+    { ...create, preview: { ...create.preview, when: "Different time" } },
+    { ...create, preview: { ...create.preview, extra: "Injected text" } },
+    { ...create, preview: {} },
+  ]) {
+    expect(await invoke("create_event", undefined, rejected))
+      .toMatchObject({ isError: true, body: { message: invalidEventDraft } });
+  }
+  expect(await invoke("update_event", undefined, { ...update, preview: { event: "Different event" } }))
+    .toMatchObject({ isError: true, body: { message: invalidEventDraft } });
+  scenario({ now: now + 15 * 60_000 });
+  expect(await invoke("create_event", undefined, create))
+    .toMatchObject({ isError: true, body: { message: invalidEventDraft } });
+  expect(actionCalls()).toEqual([eventLookup]);
+});
+
+test("simultaneous confirmation consumes the event draft once", async () => {
+  save();
+  scenario({ actionData: draftEvent });
+  const confirmation = await prepareEvent("create_event", { ...draftInput, organization_id: organization.id });
+  const outputs = await Promise.all([
+    invoke("create_event", undefined, confirmation),
+    invoke("create_event", undefined, confirmation),
+  ]);
+  expect(outputs.filter(output => !output.isError)).toHaveLength(1);
+  expect(outputs.find(output => output.isError)?.body.message).toBe(invalidEventDraft);
+  expect(await invoke("create_event", undefined, confirmation))
+    .toMatchObject({ isError: true, body: { message: invalidEventDraft } });
+  expect(actionCalls().map(([slug]) => slug)).toEqual(["EVENTBRITE_CREATE_EVENT"]);
+});
+
+test.each([
+  [{ name: { text: "Renamed event" } }, { start: "2026-12-05T19:00" }, "list_events"],
+  [{ end: { ...exampleEvent.end, utc: "2026-12-06T03:00:00Z" } }, { start: "2026-12-05T19:00" }, invalidEventDraft],
+  [{ start: { ...exampleEvent.start, utc: "2026-12-06T01:00:00Z" } }, { timezone: "America/New_York" }, invalidEventDraft],
+])("update confirmation checks the live event and refuses a stale review %j", async (change, edit, message) => {
+  save();
+  scenario({ actionData: exampleEvent });
+  const draft = await prepareEvent("update_event", { ...targetInput, ...edit });
+  scenario({ actionData: { ...exampleEvent, ...change } });
+  const response = await invoke("update_event", undefined, draft);
+  expect(response.isError).toBe(true);
+  expect(response.body.message).toContain(message);
+  expect(actionCalls()).toEqual([eventLookup, eventLookup]);
 });

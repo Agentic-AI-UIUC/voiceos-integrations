@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 
 const server = new McpServer({ name: "composio-eventbrite", version: "1.0.0" });
@@ -726,7 +727,7 @@ const cardNumber = (value: unknown) => {
   return typeof raw === "string" && raw.trim() && Number.isFinite(Number(raw)) ? Number(raw) : raw;
 };
 const editedText = () => z.preprocess(blank, z.string().min(1).optional());
-const createEventSchema = z.object({
+const prepareCreateEventSchema = z.object({
   name: z.string().min(1),
   start: z.string().min(1),
   end: z.string().min(1),
@@ -737,7 +738,7 @@ const createEventSchema = z.object({
   listed: z.boolean().default(true),
   organization_id: z.string().min(1).optional(),
 }).strict();
-const updateEventSchema = eventTargetSchema.extend({
+const prepareUpdateEventSchema = eventTargetSchema.extend({
   name: editedText(),
   description: editedText(),
   start: editedText(),
@@ -747,6 +748,22 @@ const updateEventSchema = eventTargetSchema.extend({
   listed: z.boolean().optional(),
   capacity: z.preprocess(cardNumber, z.number().int().nonnegative().optional()),
 });
+// Preserve added or missing preview rows so the draft comparison can reject them.
+const createEventSchema = z.object({
+  draft_id: z.string().min(1),
+  preview: z.object({ when: z.string(), format: z.string(), visibility: z.string(), currency: z.string() }).partial().passthrough(),
+  name: z.string().min(1),
+  description: editedText(),
+}).strict();
+const updateEventSchema = z.object({
+  draft_id: z.string().min(1),
+  preview: z.object({
+    event: z.string(), when: z.string(), format: z.string(), visibility: z.string(),
+  }).partial().passthrough(),
+  name: editedText(),
+  description: editedText(),
+  capacity: z.preprocess(cardNumber, z.number().int().nonnegative().optional()),
+}).strict();
 const createTicketClassSchema = eventTargetSchema.extend({
   name: z.string().min(1),
   price: z.preprocess(cardNumber, z.number().finite().nonnegative().optional()),
@@ -825,17 +842,97 @@ function validateEventRange(start: string, end: string) {
   if (Date.parse(end) <= Date.parse(start)) throw new Error("The event end must be after its start.");
 }
 
-async function createEvent(input: z.infer<typeof createEventSchema>, organizationId: string): Promise<ToolOutput> {
-  const start = eventTime(input.start, input.timezone);
-  const end = eventTime(input.end, input.timezone);
+type EventTime = ReturnType<typeof eventTime>;
+type EventChanges = { start?: EventTime; end?: EventTime; online_event?: boolean; listed?: boolean };
+type PreservedTimes = Partial<Record<"start" | "end", { utc: string; timezone?: string }>>;
+type EventDraft =
+  | { kind: "create"; organizationId: string; start: EventTime; end: EventTime; online_event: boolean; currency: string; listed: boolean }
+  | { kind: "update"; event_id: string; event_name: string; changes: EventChanges; timeFields: string[];
+      preservedTimes: PreservedTimes };
+type StoredDraft = EventDraft & { preview: Record<string, string>; expires: number };
+
+const eventDrafts = new Map<string, StoredDraft>();
+const eventDraftError = "The event preview changed, expired, or was already used. Prepare it again.";
+
+function saveEventDraft(draft: EventDraft, preview: Record<string, string>) {
+  const now = Date.now();
+  for (const [id, entry] of eventDrafts) {
+    if (entry.expires <= now) eventDrafts.delete(id);
+  }
+  const draft_id = randomUUID();
+  eventDrafts.set(draft_id, { ...draft, preview, expires: now + 15 * 60_000 });
+  return { draft_id, preview };
+}
+
+function takeEventDraft<K extends EventDraft["kind"]>(id: string, kind: K, preview: unknown) {
+  const draft = eventDrafts.get(id);
+  if (!draft || draft.kind !== kind || draft.expires <= Date.now() || !isDeepStrictEqual(draft.preview, preview)) {
+    throw new Error(eventDraftError);
+  }
+  eventDrafts.delete(id);
+  return draft as StoredDraft & { kind: K };
+}
+
+function timePreview(startUtc: string, endUtc: string, timeZone: string) {
+  const start = new Date(startUtc);
+  const end = new Date(endUtc);
+  const year = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" });
+  const currentYear = year.format(Date.now());
+  const showYear = year.format(start) !== currentYear || year.format(end) !== currentYear;
+  const format = new Intl.DateTimeFormat("en-US", {
+    timeZone, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+    ...(showYear ? { year: "numeric" } : {}),
+  });
+  const range = format.formatRange(start, end).replace(/\s/g, " ");
+  const zone = (date: Date) => format.formatToParts(date).find(part => part.type === "timeZoneName")?.value;
+  const startZone = zone(start);
+  // ICU can omit the start zone when the clocks change during a same-day range.
+  if (startZone && startZone !== zone(end) &&
+      !format.formatRangeToParts(start, end).some(part => part.type === "timeZoneName" && part.value === startZone)) {
+    return `${range} (starts in ${startZone})`;
+  }
+  return range;
+}
+
+function eventFormat(online: boolean) {
+  return online ? "Online" : "In person (add venue on eventbrite.com)";
+}
+
+function eventVisibility(listed: boolean) {
+  return listed ? "Listed publicly" : "Unlisted";
+}
+
+async function prepareCreateEvent(input: z.infer<typeof prepareCreateEventSchema>) {
+  const { organization_id, name, description, timezone, online_event, currency, listed } = input;
+  const start = eventTime(input.start, timezone);
+  const end = eventTime(input.end, timezone);
   validateEventRange(start.utc, end.utc);
+  const resolved = await resolveOrganization(organization_id);
+  if (resolved.organizations) {
+    const choice = organizationChoices(resolved.organizations);
+    return { ...choice.data, _voiceos_glance: { blocks: choice.blocks } };
+  }
+
+  const preview = {
+    when: timePreview(start.utc, end.utc, timezone),
+    format: eventFormat(online_event), visibility: eventVisibility(listed), currency,
+  };
+  const draft = saveEventDraft({
+    kind: "create", organizationId: resolved.organizationId, start, end, online_event, currency, listed,
+  }, preview);
+  return { create_event_arguments: { ...draft, name, description } };
+}
+
+async function createEvent(input: z.infer<typeof createEventSchema>): Promise<ToolOutput> {
+  const draft = takeEventDraft(input.draft_id, "create", input.preview);
+  const { organizationId, start, end, online_event, currency, listed } = draft;
   const raw = await executeAction("EVENTBRITE_CREATE_EVENT", {
     organization_id: organizationId,
     event: {
       name: { html: htmlText(input.name) },
       start, end,
       ...(input.description === undefined ? {} : { description: eventDescription(input.description) }),
-      online_event: input.online_event, currency: input.currency, listed: input.listed,
+      online_event, currency, listed,
     },
   });
   const { record: event, payload } = written(eventSchema, raw);
@@ -845,7 +942,7 @@ async function createEvent(input: z.infer<typeof createEventSchema>, organizatio
     blocks: [
       { type: "header", title: cardTitle(event?.name?.text || input.name), trailing: "Draft" },
       { type: "keyValue", pairs: [
-        ["When", `${input.start.replace("T", " ")} – ${input.end.replace("T", " ")} ${cardText(input.timezone)}`],
+        ["When", draft.preview.when],
         ["Next", "Add a ticket class before publishing."],
       ] },
     ],
@@ -857,47 +954,95 @@ function existingEventUtc(time: z.infer<typeof eventTimeSchema> | null | undefin
   throw new Error("Eventbrite did not provide the current event schedule. Re-check it before updating the time.");
 }
 
-async function updateEvent(input: z.infer<typeof updateEventSchema>): Promise<ToolOutput> {
+async function prepareUpdateEvent(input: z.infer<typeof prepareUpdateEventSchema>) {
   const { event_id, event_name, name, description, start, end, timezone, online_event, listed, capacity } = input;
   const current = await requireMatchingEvent(event_id, event_name);
+  if ([name, description, start, end, timezone, online_event, listed, capacity].every(value => value === undefined)) {
+    throw new Error("Provide at least one event field to update.");
+  }
+
+  const changes: EventChanges = {};
+  const preview: Record<string, string> = { event: event_name };
+  const timeFields: string[] = [];
+  const preservedTimes: PreservedTimes = {};
+  if (start !== undefined || end !== undefined || timezone !== undefined) {
+    const startZone = timezone ?? current.start?.timezone ?? current.end?.timezone;
+    const endZone = timezone ?? current.end?.timezone ?? current.start?.timezone;
+    const newStart = start === undefined ? undefined : eventTime(start, startZone);
+    const newEnd = end === undefined ? undefined : eventTime(end, endZone);
+    const startUtc = newStart?.utc ?? existingEventUtc(current.start);
+    const endUtc = newEnd?.utc ?? existingEventUtc(current.end);
+    validateEventRange(startUtc, endUtc);
+    if (newStart) { changes.start = newStart; timeFields.push("start"); }
+    if (newEnd) { changes.end = newEnd; timeFields.push("end"); }
+    if (timezone !== undefined) {
+      timeFields.push("timezone");
+      if (!newStart && !newEnd) {
+        timezoneOffsetFormat(timezone);
+        changes.start = { timezone, utc: startUtc };
+        changes.end = { timezone, utc: endUtc };
+      }
+    }
+    if (!newStart) preservedTimes.start = { utc: startUtc, timezone: current.start?.timezone };
+    if (!newEnd) preservedTimes.end = { utc: endUtc, timezone: current.end?.timezone };
+    preview.when = timePreview(startUtc, endUtc, newStart?.timezone ?? newEnd?.timezone ?? timezone!);
+  }
+  if (online_event !== undefined) {
+    changes.online_event = online_event;
+    preview.format = eventFormat(online_event);
+  }
+  if (listed !== undefined) {
+    changes.listed = listed;
+    preview.visibility = eventVisibility(listed);
+  }
+
+  const draft = saveEventDraft({ kind: "update", event_id, event_name, changes, timeFields, preservedTimes }, preview);
+  return { update_event_arguments: { ...draft, name, description, capacity } };
+}
+
+async function updateEvent(input: z.infer<typeof updateEventSchema>): Promise<ToolOutput> {
+  const { name, description, capacity } = input;
+  const { event_id, event_name, changes, timeFields, preservedTimes } = takeEventDraft(input.draft_id, "update", input.preview);
   const eventPatch = {
     ...(name === undefined ? {} : { name: { html: htmlText(name) } }),
     ...(description === undefined ? {} : { description: eventDescription(description) }),
-    ...(online_event === undefined ? {} : { online_event }),
-    ...(listed === undefined ? {} : { listed }),
+    ...(changes.online_event === undefined ? {} : { online_event: changes.online_event }),
+    ...(changes.listed === undefined ? {} : { listed: changes.listed }),
     ...(capacity === undefined ? {} : { capacity }),
   };
-  const changed = Object.keys(eventPatch);
-  const newStart = start === undefined ? undefined : eventTime(start, timezone ?? current.start?.timezone ?? current.end?.timezone);
-  const newEnd = end === undefined ? undefined : eventTime(end, timezone ?? current.end?.timezone ?? current.start?.timezone);
-  if (newStart || newEnd) validateEventRange(newStart?.utc ?? existingEventUtc(current.start), newEnd?.utc ?? existingEventUtc(current.end));
-  if (newStart) changed.push("start");
-  if (newEnd) changed.push("end");
-
-  // Eventbrite stores the timezone in each timestamp. A timezone-only edit keeps both instants.
-  const timezoneOnly = timezone !== undefined && !newStart && !newEnd;
-  if (timezoneOnly) timezoneOffsetFormat(timezone);
-  if (timezone !== undefined) changed.push("timezone");
+  const changed = [...Object.keys(eventPatch), ...timeFields];
   if (!changed.length) throw new Error("Provide at least one event field to update.");
+  const current = await requireMatchingEvent(event_id, event_name);
+  for (const field of ["start", "end"] as const) {
+    const reviewed = preservedTimes[field];
+    if (reviewed && (current[field]?.utc !== reviewed.utc || current[field]?.timezone !== reviewed.timezone)) {
+      throw new Error(eventDraftError);
+    }
+  }
 
   const raw = await executeAction("EVENTBRITE_UPDATE_EVENT", {
     event_id,
-    event: {
-      ...eventPatch,
-      ...(newStart ? { start: newStart } : timezoneOnly ? { start: { timezone, utc: existingEventUtc(current.start) } } : {}),
-      ...(newEnd ? { end: newEnd } : timezoneOnly ? { end: { timezone, utc: existingEventUtc(current.end) } } : {}),
-    },
+    event: { ...eventPatch, ...(changes.start ? { start: changes.start } : {}), ...(changes.end ? { end: changes.end } : {}) },
   });
   const { record: event, payload } = written(eventSchema, raw);
   const message = `Updated Eventbrite event fields: ${changed.map(field => field.replaceAll("_", " ")).join(", ")}.`;
   const blocks = statusGlance(cardTitle(event?.name?.text || name || event_name), message);
-  if ((newStart || newEnd || timezoneOnly) && event?.start && event.end) {
+  if (timeFields.length && event?.start && event.end) {
     blocks.push({ type: "keyValue", pairs: [
       ["Starts", `${localTime(event.start)} ${cardText(event.start.timezone ?? "")}`.trimEnd()],
       ["Ends", `${localTime(event.end)} ${cardText(event.end.timezone ?? "")}`.trimEnd()],
     ] });
   }
   return { data: { event: event ?? payload, changed_fields: changed, message }, blocks };
+}
+
+async function prepareOutput(run: () => Promise<Record<string, unknown>>) {
+  try {
+    return { content: [{ type: "text" as const, text: JSON.stringify(await run()) }] };
+  } catch (error) {
+    const message = sanitizedError(error);
+    return { isError: true, content: [{ type: "text" as const, text: JSON.stringify({ error: message, message }) }] };
+  }
 }
 
 function ticketCost(price: number, currency: unknown) {
@@ -931,27 +1076,30 @@ async function createTicketClass(input: z.infer<typeof createTicketClassSchema>)
   return { data: { event_id, ticket_class, message }, blocks: statusGlance(cardTitle(name), cardText(message)) };
 }
 
+server.registerTool("prepare_create_event", {
+  title: "Prepare Eventbrite draft",
+  description: "Use when the user asks to create an Eventbrite event or change the time before confirming a new draft. Use local YYYY-MM-DDTHH:mm times and an IANA timezone. If the result lists organizations, ask which one to use and prepare again with its organization_id.",
+  inputSchema: prepareCreateEventSchema,
+  annotations: { readOnlyHint: true, openWorldHint: true },
+}, input => prepareOutput(() => prepareCreateEvent(input)));
+
 server.registerTool("create_event", {
   title: "Create Eventbrite draft",
-  description: "Use when the user asks to create an Eventbrite event. Creates a draft that needs a ticket class before publishing. Use local YYYY-MM-DDTHH:mm times and an IANA timezone. If the result lists organizations, ask which one to use and pass its organization_id.",
+  description: "Call prepare_create_event first, then pass its returned arguments unchanged. Creates an Eventbrite draft that needs a ticket class before publishing. To change a time before confirming, call prepare_create_event again.",
   inputSchema: createEventSchema,
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-}, async (input, extra) => {
-  let resolved;
-  try { resolved = await resolveOrganization(input.organization_id); }
-  catch (error) {
-    return withFeedback("Create Eventbrite draft", true, extra, async () => { throw error; });
-  }
-  if (resolved.organizations) {
-    const choice = organizationChoices(resolved.organizations);
-    return result(choice.data, choice.blocks);
-  }
-  return withFeedback("Create Eventbrite draft", true, extra, () => createEvent(input, resolved.organizationId));
-});
+}, (input, extra) => withFeedback("Create Eventbrite draft", true, extra, () => createEvent(input)));
+
+server.registerTool("prepare_update_event", {
+  title: "Prepare Eventbrite event update",
+  description: "Use when the user asks to change an Eventbrite event. Call list_events to find its event_id and current event_name. Pass only the requested changes, with local YYYY-MM-DDTHH:mm times. To change a time before confirming, call prepare_update_event again with the revised changes.",
+  inputSchema: prepareUpdateEventSchema,
+  annotations: { readOnlyHint: true, openWorldHint: true },
+}, input => prepareOutput(() => prepareUpdateEvent(input)));
 
 server.registerTool("update_event", {
   title: "Update Eventbrite event",
-  description: "Use when the user asks to change an Eventbrite event. Call list_events to find the event_id and current event_name when the user names the event. Pass only the requested changes. Start and end are local YYYY-MM-DDTHH:mm times.",
+  description: "Call prepare_update_event first, then pass its returned arguments unchanged. To change a time before confirming, call prepare_update_event again.",
   inputSchema: updateEventSchema,
   annotations: { readOnlyHint: false, openWorldHint: true },
 }, (input, extra) => withFeedback("Update Eventbrite event", true, extra, () => updateEvent(input)));

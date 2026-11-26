@@ -19,7 +19,9 @@ Enter your Composio project’s `COMPOSIO_API_KEY` in VoiceOS’s Eventbrite int
 | `get_event` | `EVENTBRITE_GET_EVENT` | Read event details, venue, and ticket classes |
 | `get_attendees` | `EVENTBRITE_LIST_EVENT_ATTENDEES` | Read attendees and check-ins |
 | `get_orders` | `EVENTBRITE_LIST_EVENT_ORDERS` | Read ticket orders and totals |
+| `prepare_create_event` | Internal organization lookup when needed | Validate and prepare the create card |
 | `create_event` | `EVENTBRITE_CREATE_EVENT` | Create a draft |
+| `prepare_update_event` | `EVENTBRITE_GET_EVENT` | Validate the target and prepare the update card |
 | `update_event` | `EVENTBRITE_UPDATE_EVENT` | Change selected event fields |
 | `create_ticket_class` | `EVENTBRITE_CREATE_TICKET_CLASS` | Add a paid or free ticket class |
 | `publish_event` | `EVENTBRITE_PUBLISH_EVENT` | Publish an event for ticket sales |
@@ -30,7 +32,7 @@ The server can execute only the 10 allowlisted Composio action slugs in the tabl
 
 ## Confirmation cards
 
-Writes use native confirmation cards, show progress, and send a result notification. Reads show glance cards without confirmation. Event updates, ticket creation, publishing, and cancellation verify the displayed event name before writing.
+Writes use native confirmation cards, show progress, and send a result notification. Reads show glance cards without confirmation. Preparation tools return the arguments for the create and update cards. Those cards show formatted local times. Ask by voice to change them. Name and description remain editable. Event updates, ticket creation, publishing, and cancellation verify the displayed event name before writing.
 
 Create a draft, add a ticket class, and then publish. Set a venue on eventbrite.com for in-person events. The Publish card warns about going live and enabling ticket sales. The Cancel card warns that cancellation is irreversible. If Eventbrite blocks cancellation because the event has orders, refund them on eventbrite.com first. [Eventbrite API reference](https://www.eventbrite.com/platform/new/api)
 

@@ -139,9 +139,9 @@
       }
     },
     {
-      "name": "create_event",
-      "title": "Create Eventbrite draft",
-      "description": "Use when the user asks to create an Eventbrite event. Creates a draft that needs a ticket class before publishing. Use local YYYY-MM-DDTHH:mm times and an IANA timezone. If the result lists organizations, ask which one to use and pass its organization_id.",
+      "name": "prepare_create_event",
+      "title": "Prepare Eventbrite draft",
+      "description": "Use when the user asks to create an Eventbrite event or change the time before confirming a new draft. Use local YYYY-MM-DDTHH:mm times and an IANA timezone. If the result lists organizations, ask which one to use and prepare again with its organization_id.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -157,6 +157,31 @@
         },
         "required": ["name", "start", "end", "timezone"],
         "additionalProperties": false
+      }
+    },
+    {
+      "name": "create_event",
+      "title": "Create Eventbrite draft",
+      "description": "Call prepare_create_event first, then pass its returned arguments unchanged. Creates an Eventbrite draft that needs a ticket class before publishing. To change a time before confirming, call prepare_create_event again.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": { "type": "string", "minLength": 1 },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "when": { "type": "string" },
+              "format": { "type": "string" },
+              "visibility": { "type": "string" },
+              "currency": { "type": "string" }
+            },
+            "additionalProperties": true
+          },
+          "name": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" }
+        },
+        "required": ["draft_id", "preview", "name"],
+        "additionalProperties": false
       },
       "confirmation": {
         "schemaVersion": 1,
@@ -169,15 +194,14 @@
               "direction": "vertical",
               "gap": "md",
               "children": [
-                { "type": "text", "text": "Review the event details. Add a venue for in-person events on Eventbrite.", "color": "muted" },
                 { "type": "textField", "bind": "{{name}}", "label": "Name", "required": true },
-                { "type": "textField", "bind": "{{start}}", "label": "Start (YYYY-MM-DDTHH:mm)", "required": true },
-                { "type": "textField", "bind": "{{end}}", "label": "End (YYYY-MM-DDTHH:mm)", "required": true },
-                { "type": "textField", "bind": "{{timezone}}", "label": "IANA timezone", "required": true },
                 { "type": "textField", "bind": "{{description}}", "label": "Description", "multiline": true },
-                { "type": "toggle", "bind": "{{online_event}}", "label": "Online event" },
-                { "type": "textField", "bind": "{{currency}}", "label": "Currency" },
-                { "type": "keyValue", "visibleIf": "{{organization_id}}", "rows": [{ "label": "Organization ID", "value": "{{organization_id}}" }] }
+                { "type": "keyValue", "rows": [
+                  { "label": "When", "value": "{{preview.when}}" },
+                  { "label": "Format", "value": "{{preview.format}}" },
+                  { "label": "Visibility", "value": "{{preview.visibility}}" },
+                  { "label": "Currency", "value": "{{preview.currency}}" }
+                ] }
               ]
             }
           ],
@@ -189,9 +213,9 @@
       }
     },
     {
-      "name": "update_event",
-      "title": "Update Eventbrite event",
-      "description": "Use when the user asks to change an Eventbrite event. Call list_events to find the event_id and current event_name when the user names the event. Pass only the requested changes. Start and end are local YYYY-MM-DDTHH:mm times.",
+      "name": "prepare_update_event",
+      "title": "Prepare Eventbrite event update",
+      "description": "Use when the user asks to change an Eventbrite event. Call list_events to find its event_id and current event_name. Pass only the requested changes, with local YYYY-MM-DDTHH:mm times. To change a time before confirming, call prepare_update_event again with the revised changes.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -208,6 +232,32 @@
         },
         "required": ["event_id", "event_name"],
         "additionalProperties": false
+      }
+    },
+    {
+      "name": "update_event",
+      "title": "Update Eventbrite event",
+      "description": "Call prepare_update_event first, then pass its returned arguments unchanged. To change a time before confirming, call prepare_update_event again.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": { "type": "string", "minLength": 1 },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "event": { "type": "string" },
+              "when": { "type": "string" },
+              "format": { "type": "string" },
+              "visibility": { "type": "string" }
+            },
+            "additionalProperties": true
+          },
+          "name": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" },
+          "capacity": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["draft_id", "preview"],
+        "additionalProperties": false
       },
       "confirmation": {
         "schemaVersion": 1,
@@ -220,12 +270,12 @@
               "direction": "vertical",
               "gap": "md",
               "children": [
-                { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{event_name}}" }] },
+                { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{preview.event}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.when}}", "rows": [{ "label": "When", "value": "{{preview.when}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.format}}", "rows": [{ "label": "Format", "value": "{{preview.format}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.visibility}}", "rows": [{ "label": "Visibility", "value": "{{preview.visibility}}" }] },
                 { "type": "textField", "bind": "{{name}}", "label": "New name" },
                 { "type": "textField", "bind": "{{description}}", "label": "New description", "multiline": true },
-                { "type": "textField", "bind": "{{start}}", "label": "Start (YYYY-MM-DDTHH:mm)" },
-                { "type": "textField", "bind": "{{end}}", "label": "End (YYYY-MM-DDTHH:mm)" },
-                { "type": "textField", "bind": "{{timezone}}", "label": "IANA timezone" },
                 { "type": "textField", "bind": "{{capacity}}", "label": "Capacity" }
               ]
             }

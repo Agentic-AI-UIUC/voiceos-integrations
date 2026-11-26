@@ -61,7 +61,9 @@ tools never do.
 | `get_event` | `EVENTBRITE_GET_EVENT` | no | `expand=venue,ticket_classes` |
 | `get_attendees` | `EVENTBRITE_LIST_EVENT_ATTENDEES` | no | per event |
 | `get_orders` | `EVENTBRITE_LIST_EVENT_ORDERS` | no | per event |
+| `prepare_create_event` | (organization lookup) | no | validates inputs and prepares the confirmation |
 | `create_event` | `EVENTBRITE_CREATE_EVENT` | yes | creates a **draft** |
+| `prepare_update_event` | `EVENTBRITE_GET_EVENT` | no | validates target and prepares the confirmation |
 | `update_event` | `EVENTBRITE_UPDATE_EVENT` | yes | |
 | `create_ticket_class` | `EVENTBRITE_CREATE_TICKET_CLASS` | yes | |
 | `publish_event` | `EVENTBRITE_PUBLISH_EVENT` | yes | high-impact warning |
@@ -73,20 +75,25 @@ Eventbrite tools. Only the slugs above are called (tests assert this).
 
 ### Shared behaviour
 
-- **Organization**: `list_events` and `create_event` resolve the org through
+- **Organization**: `list_events` and `prepare_create_event` resolve the org through
   `LIST_USER_ORGANIZATIONS`. One org: use it. Several: take an optional
   `organization_id` input; if it's missing, return the org list (read result,
   no write) so the agent can ask the user. Cache the org id in memory per process.
-- **Finding events**: write tools take `event_id`. Descriptions tell the
-  agent to call `list_events` first when the user names an event.
-- **Stale or wrong-target guard**: `update_event`, `publish_event`,
-  `cancel_event` and `create_ticket_class` take a display arg `event_name`
-  (shown on the card). Before acting, the server GETs the event and refuses
-  if the live name doesn't match (case and whitespace insensitive), so the
-  card can't show one event while acting on another. That costs one extra GET.
+- **Finding events**: descriptions tell the agent to call `list_events`
+  first when the user names an event.
+- **Stale or wrong-target guard**: `prepare_update_event`, `publish_event`,
+  `cancel_event`, and `create_ticket_class` take `event_id` and a display arg
+  `event_name`. The server reads the event and compares the live name,
+  ignoring case and whitespace differences. `update_event` rechecks the
+  target stored in the reviewed draft before writing.
 - **Times**: inputs are local wall time `YYYY-MM-DDTHH:mm` plus an IANA
   `timezone`. The server converts to UTC with `Intl` (no dependency) and
-  rejects invalid zones and `end <= start`. Results show local time.
+  rejects invalid zones and `end <= start`. Confirmation cards show a
+  formatted local range. Results show local time.
+- **Event previews**: preparation tools return model-readable JSON without
+  confirmation, progress, or notifications. The write tools compare the
+  submitted preview to the stored one and consume its draft ID before writing.
+  Drafts expire after 15 minutes or on server restart.
 - **Text**: name and description inputs are plain text. The server HTML-escapes
   them into `{html}` (description newlines become `<br>`).
 - **Money**: `price` is a decimal in major units (e.g. `25` or `12.50`). The
@@ -124,18 +131,26 @@ Card: stats (total, checked in) + list (names only; no emails in the card).
 `active`), `continuation?`. Data: order id, buyer name/email, created, gross
 total, status. Card: stats (orders, gross total) + list.
 
-**create_event**: `name`, `start`, `end`, `timezone`, `description?`,
+**prepare_create_event**: `name`, `start`, `end`, `timezone`, `description?`,
 `online_event?` (default false), `currency?` (default `USD`), `listed?`
-(default true), `organization_id?`. Creates a draft only and does not publish.
-Card: editable name, start, end, timezone, description, online toggle,
-currency. Result tells the agent the event is a draft and needs a ticket
-class before it can be published.
+(default true), `organization_id?`. Validates times and resolves the
+organization. Returns `create_event_arguments` or organization choices.
 
-**update_event**: `event_id`, `event_name`, plus optional `name`, `description`,
+**create_event**: `draft_id`, `preview`, `name`, and `description?`. Pass the
+prepared arguments unchanged to open the card. Name and description are
+editable. When, Format, Visibility, and Currency are read-only. Creates an
+Eventbrite draft that needs a ticket class before publishing.
+
+**prepare_update_event**: `event_id`, `event_name`, plus optional `name`, `description`,
 `start`, `end`, `timezone`, `online_event`, `listed`, `capacity`. Send only
-provided fields (no injected defaults). `start`/`end` need `timezone`; if it's
-missing, use the event's current timezone. Card: target event + editable new
-values. The result shows what changed.
+requested fields. Uses the current event timezone for start or end when the
+request omits it. Returns `update_event_arguments`.
+
+**update_event**: `draft_id`, `preview`, and optional `name`, `description`,
+and `capacity`. Pass the prepared arguments unchanged to open the card. The
+card displays the target event and any proposed time, format, or visibility
+changes. Name, description, and capacity are editable. The server verifies
+the target again and reports the updated fields.
 
 **create_ticket_class**: `event_id`, `event_name`, `name`, `price?`,
 `quantity_total`, `description?`, `maximum_quantity?`. Card: editable name,
@@ -172,7 +187,7 @@ Monday-style harness. Required coverage:
 ## Done when (first pass)
 
 - `bun install && bun test` passes from `integrations/eventbrite/`.
-- `bun server.ts` starts and lists exactly the 12 tools.
+- `bun server.ts` starts and lists exactly the 14 tools.
 - README and AGENTS.md written. Changes are local commits only; nothing is pushed.
 
 ## Out of scope (first pass)
@@ -189,3 +204,5 @@ discounts, `dist/` build, Windows verification.
 3. Helper tools are fine: if a flow genuinely needs a small read/helper tool
    (like monday's prepare helpers), add it and list it in the README tools
    table. Don't add new Eventbrite *actions* beyond the 9 approved ones.
+4. Times are read-only on create and update confirmation cards. Ask by voice
+   to change a time and prepare a new preview before confirming.
