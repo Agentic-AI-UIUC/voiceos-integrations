@@ -1,0 +1,95 @@
+// Preloaded in the isolated child server. Unexpected network requests fail closed.
+import { appendFileSync, readFileSync } from "node:fs";
+
+export type Scenario = {
+  accountStatus?: string;
+  accountDisabled?: boolean;
+  accountToolkit?: string;
+  accountHttpStatus?: number;
+  deleteHttpStatus?: number;
+  errorMessage?: string;
+  redirectUrl?: string;
+  actionHttpStatus?: number;
+  actionError?: string;
+  actionData?: Record<string, unknown>;
+};
+
+export type Event = {
+  kind: "request" | "browser" | "unexpected";
+  path?: string;
+  method?: string;
+  body?: Record<string, unknown>;
+  url?: string;
+};
+
+const scenarioPath = process.env.EVENTBRITE_TEST_SCENARIO!;
+const eventsPath = process.env.EVENTBRITE_TEST_EVENTS!;
+if (!scenarioPath || !eventsPath) throw new Error("Missing Eventbrite test paths.");
+
+function record(event: Event) {
+  appendFileSync(eventsPath, JSON.stringify(event) + "\n");
+}
+
+export function execFile(command: string, args: string[], _options: unknown, done: (error: Error | null) => void) {
+  if (command !== "/usr/bin/open") throw new Error("Unexpected browser command");
+  record({ kind: "browser", url: args[0] });
+  done(null);
+}
+
+// Keep this independent of the production allowlist.
+const actions = new Set([
+  "EVENTBRITE_LIST_ORGANIZATION_EVENTS", "EVENTBRITE_GET_EVENT",
+  "EVENTBRITE_LIST_EVENT_ATTENDEES", "EVENTBRITE_LIST_EVENT_ORDERS",
+  "EVENTBRITE_CREATE_EVENT", "EVENTBRITE_UPDATE_EVENT", "EVENTBRITE_CREATE_TICKET_CLASS",
+  "EVENTBRITE_PUBLISH_EVENT", "EVENTBRITE_CANCEL_EVENT", "EVENTBRITE_LIST_USER_ORGANIZATIONS",
+]);
+
+globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+  const { method } = request;
+  const path = url.pathname;
+  const rawBody = await request.text();
+  const body = rawBody ? JSON.parse(rawBody) : undefined;
+  const config: Scenario = JSON.parse(readFileSync(scenarioPath, "utf8"));
+  const respond = (data: unknown, status = 200) => Response.json(data, { status });
+  const fail = (status: number) => respond({ message: config.errorMessage ?? "Test request failed" }, status);
+  record({ kind: "request", path, method, body });
+  if (url.origin === "https://backend.composio.dev") {
+    const account = path.match(/^\/api\/v3\.1\/connected_accounts\/(ca_saved|ca_pending)$/);
+    if (account && method === "GET") {
+      return config.accountHttpStatus ? fail(config.accountHttpStatus) : respond({
+        id: account[1],
+        auth_config: { id: "ac_test", auth_scheme: "OAUTH2", is_composio_managed: true, is_disabled: false },
+        toolkit: { slug: config.accountToolkit ?? "eventbrite" },
+        status: config.accountStatus ?? "ACTIVE",
+        status_reason: null, is_disabled: config.accountDisabled ?? false,
+        created_at: "2026-11-26T00:00:00Z", updated_at: "2026-11-26T00:00:00Z",
+      });
+    }
+    if (account && method === "DELETE") {
+      return config.deleteHttpStatus ? fail(config.deleteHttpStatus) : respond({ success: true });
+    }
+    if (path === "/api/v3.1/tool_router/session" && method === "POST") {
+      return respond({ session_id: "session_test", config: {}, mcp: { type: "http", url: "https://backend.composio.dev/test-mcp" } });
+    }
+    if (path === "/api/v3.1/tool_router/session/session_test/link" && method === "POST") {
+      return respond({ connected_account_id: "ca_pending", redirect_url: config.redirectUrl ?? "https://example.invalid/eventbrite-consent" });
+    }
+    const slug = path.split("/").at(-1)!;
+    if (actions.has(slug) && path === `/api/v3.1/tools/${slug}` && method === "GET") {
+      return respond({
+        slug, name: slug, description: "Offline Eventbrite action", version: "20261101_00",
+        toolkit: { slug: "eventbrite", name: "Eventbrite" },
+        input_parameters: { type: "object", properties: {} }, output_parameters: { type: "object", properties: {} },
+        tags: [],
+      });
+    }
+    if (actions.has(slug) && path === `/api/v3.1/tools/execute/${slug}` && method === "POST") {
+      return config.actionHttpStatus ? fail(config.actionHttpStatus)
+        : respond({ successful: !config.actionError, error: config.actionError ?? null, data: config.actionData ?? { id: "123" } });
+    }
+  }
+  record({ kind: "unexpected", path, method });
+  throw new Error(`Unexpected network request blocked: ${method} ${url.origin}${path}`);
+}) as typeof fetch;

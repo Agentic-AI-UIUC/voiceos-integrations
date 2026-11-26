@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "id": "com.voiceos.generated.composio-eventbrite",
+  "version": "1.0.0",
+  "name": "Eventbrite",
+  "summary": "Connect and manage your Eventbrite account link through Composio OAuth.",
+  "icon": "icon.svg",
+  "categories": ["Productivity"],
+  "supportedPlatforms": ["darwin", "win32"],
+  "publisher": { "id": "pub_user", "name": "Made in VoiceOS" },
+  "runtime": { "kind": "local-mcp", "command": "/bin/zsh", "args": ["run.sh"] },
+  "permissions": [
+    { "kind": "network", "domains": ["backend.composio.dev"] },
+    { "kind": "background" },
+    { "kind": "notify" }
+  ],
+  "preferences": [
+    {
+      "name": "COMPOSIO_API_KEY",
+      "title": "Composio API key",
+      "description": "Your project API key from the Composio dashboard.",
+      "type": "password",
+      "required": true
+    }
+  ],
+  "setupGuide": {
+    "title": "Eventbrite account",
+    "blocks": [
+      { "type": "text", "text": "Save your Composio API key, then say ‘connect me to Eventbrite’ to authorize in your browser. Say ‘show my Eventbrite connection’ to check its status." }
+    ]
+  },
+  "tools": [
+    {
+      "name": "connect_account",
+      "title": "Connect Eventbrite",
+      "description": "Connect Eventbrite through Composio OAuth. Use when asked to connect, authorize, or reconnect Eventbrite. Verify a saved connection or open browser authorization and return pending. Only report connected when connected=true.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "execution": { "mode": "background", "estimatedDurationMs": 12000 },
+      "uiCallable": true,
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Connect Eventbrite",
+          "children": [
+            { "type": "text", "text": "Continue in your browser to link Eventbrite through Composio. If you already have an active connection, VoiceOS will verify it.", "color": "muted" }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Continue", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "connection_status",
+      "title": "Eventbrite account",
+      "description": "Show Eventbrite connection status with Connect, Disconnect, and Refresh controls. Use when asked about the saved account, connection status, or browser approval.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "uiCallable": true
+    },
+    {
+      "name": "disconnect_account",
+      "title": "Disconnect Eventbrite",
+      "description": "Remove this installation's saved and pending Eventbrite connections from Composio. Use when explicitly asked to disconnect or unlink Eventbrite.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "uiCallable": true,
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Disconnect Eventbrite",
+          "children": [
+            { "type": "text", "text": "Unlink Eventbrite from this installation. You can connect again later.", "color": "muted" }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Disconnect Eventbrite", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    }
+  ]
+}
