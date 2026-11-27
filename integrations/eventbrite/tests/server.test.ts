@@ -378,6 +378,17 @@ test("list_events reports an empty organization list without requesting events",
   expect(actionCalls()).toEqual([["EVENTBRITE_LIST_USER_ORGANIZATIONS", {}]]);
 });
 
+test("get_event describes a bare in-person draft without placeholder wording", async () => {
+  save();
+  scenario({ actionData: { ...exampleEvent, status: "draft", venue: null, ticket_classes: [], capacity: 0, listed: false } });
+  const { body } = await invoke("get_event", undefined, { event_id: exampleEvent.id });
+  expect(body._voiceos_glance.blocks[1].pairs.slice(1)).toEqual([
+    ["Where", "In person · venue not set"],
+    ["Tickets", "No ticket classes yet"],
+    ["Visibility", "Unlisted"],
+  ]);
+});
+
 test("get_event returns the full expanded event and shows timing in the event's local timezone", async () => {
   save();
   scenario({ actionData: { raw_response: exampleEvent } });
@@ -391,8 +402,8 @@ test("get_event returns the full expanded event and shows timing in the event's 
       ["When", "Sat, Dec 5, 6:30 – 8:00 PM CST"],
       ["Where", "North Loop Arts Studio · 210 Main St, Minneapolis, MN"],
       ["Tickets", "1 ticket class · Capacity 25"],
-      ["URL", exampleEvent.url],
     ] },
+    expect.objectContaining({ type: "widget", label: "View on Eventbrite", data: { url: exampleEvent.url } }),
   ]);
   expect(actionCalls()).toEqual([["EVENTBRITE_GET_EVENT", { event_id: exampleEvent.id, expand: "venue,ticket_classes" }]]);
   expect(progress).toEqual([]);

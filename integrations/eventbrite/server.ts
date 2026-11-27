@@ -551,6 +551,7 @@ const eventSchema = z.object({
   end: eventTimeSchema.nullish(),
   url: z.string().nullish(),
   online_event: z.boolean().optional(),
+  listed: z.boolean().optional(),
   venue: z.object({
     name: z.string().nullish(),
     address: z.object({ localized_address_display: z.string().nullish() }).passthrough().nullish(),
@@ -605,6 +606,18 @@ async function fetchEvent(eventId: string) {
   })));
 }
 
+// Same link widget as Monday's "Open board": VoiceOS opens the URL, the card never navigates itself.
+const eventLinkWidget = `<!doctype html><meta charset="utf-8"><style>
+body{margin:0;background:transparent;font:12.5px system-ui,sans-serif}
+button{cursor:pointer;color:#7eafff;border:0;background:transparent;font:inherit;padding:4px 0}button:hover{text-decoration:underline}
+html[data-theme="light"] button{color:#205db2}
+</style><button type="button" disabled>View on Eventbrite</button><script>
+const button=document.querySelector('button');let url;
+addEventListener('message',event=>{if(event.source!==parent||event.data?.type!=='voiceos:init')return;
+  document.documentElement.dataset.theme=event.data.theme?.mode??'dark';url=event.data.data?.url;button.disabled=typeof url!=='string'});
+button.addEventListener('click',()=>{if(url)parent.postMessage({type:'voiceos:openUrl',url},'*')});
+</script>`;
+
 async function getEvent(eventId: string): Promise<ToolOutput> {
   const event = await fetchEvent(eventId);
   const title = event.name?.text || "Eventbrite event";
@@ -612,8 +625,8 @@ async function getEvent(eventId: string): Promise<ToolOutput> {
   const venue = [event.venue?.name, event.venue?.address?.localized_address_display].filter(Boolean).join(" · ");
   const classCount = event.ticket_classes?.length;
   const tickets = [
-    classCount === undefined ? undefined : `${classCount} ticket ${classCount === 1 ? "class" : "classes"}`,
-    event.capacity != null ? `Capacity ${event.capacity}` : undefined,
+    classCount === undefined ? undefined : classCount ? `${classCount} ticket ${classCount === 1 ? "class" : "classes"}` : "No ticket classes yet",
+    event.capacity ? `Capacity ${event.capacity}` : undefined,
   ].filter(Boolean).join(" · ");
   return {
     data: { event, message: `Retrieved ${title}.` },
@@ -621,10 +634,11 @@ async function getEvent(eventId: string): Promise<ToolOutput> {
       { type: "header", title: cardTitle(title), trailing: cardText(event.status) },
       { type: "keyValue", pairs: [
         ["When", when ?? "Time unavailable"],
-        ["Where", event.online_event ? "Online" : cardText(venue) || "Venue unavailable"],
+        ["Where", event.online_event ? "Online" : cardText(venue) || "In person · venue not set"],
         ["Tickets", tickets || "Ticket details unavailable"],
-        ...(event.url ? [["URL", cardText(event.url)]] : []),
+        ...(event.listed === undefined ? [] : [["Visibility", event.listed ? "Listed publicly" : "Unlisted"]]),
       ] },
+      ...(event.url?.startsWith("https://") ? [{ type: "widget", label: "View on Eventbrite", height: 25, html: eventLinkWidget, data: { url: event.url } }] : []),
     ],
   };
 }
