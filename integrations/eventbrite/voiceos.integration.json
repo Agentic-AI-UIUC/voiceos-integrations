@@ -215,10 +215,12 @@
     {
       "name": "prepare_update_event",
       "title": "Prepare Eventbrite event update",
-      "description": "Use when the user asks to change an Eventbrite event. Call list_events to find its event_id and current event_name. Pass only the requested changes, with local YYYY-MM-DDTHH:mm times. To change a time before confirming, call prepare_update_event again with the revised changes.",
+      "description": "Use when the user asks to change an Eventbrite event's name, description, time, timezone, online setting, listing, or capacity. Call list_events to find its event_id and current event_name. Pass only the newly requested changes, with local YYYY-MM-DDTHH:mm times. Unconfirmed changes from a recent Update card for the same event carry over automatically, so one card shows them all; pass replaces_draft_id if you know that card's draft_id. Pass start_fresh: true when the user cancelled the earlier card or wants to drop its pending changes.",
       "inputSchema": {
         "type": "object",
         "properties": {
+          "replaces_draft_id": { "type": "string", "minLength": 1 },
+          "start_fresh": { "type": "boolean" },
           "event_id": { "type": "string", "minLength": 1 },
           "event_name": { "type": "string", "minLength": 1 },
           "name": { "type": "string", "minLength": 1 },
@@ -230,14 +232,13 @@
           "listed": { "type": "boolean" },
           "capacity": { "type": "integer", "minimum": 0 }
         },
-        "required": ["event_id", "event_name"],
         "additionalProperties": false
       }
     },
     {
       "name": "update_event",
       "title": "Update Eventbrite event",
-      "description": "Call prepare_update_event first, then pass its returned arguments unchanged. To change a time before confirming, call prepare_update_event again.",
+      "description": "Call prepare_update_event first, then pass its returned arguments unchanged. The card lists only the requested changes; to add or revise one, call prepare_update_event with only the new change and pending changes carry over.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -246,15 +247,15 @@
             "type": "object",
             "properties": {
               "event": { "type": "string" },
+              "name": { "type": "string" },
+              "description": { "type": "string" },
               "when": { "type": "string" },
               "format": { "type": "string" },
-              "visibility": { "type": "string" }
+              "visibility": { "type": "string" },
+              "capacity": { "type": "string" }
             },
             "additionalProperties": true
-          },
-          "name": { "type": "string", "minLength": 1 },
-          "description": { "type": "string" },
-          "capacity": { "type": "integer", "minimum": 0 }
+          }
         },
         "required": ["draft_id", "preview"],
         "additionalProperties": false
@@ -270,13 +271,14 @@
               "direction": "vertical",
               "gap": "md",
               "children": [
+                { "type": "text", "text": "Only the changes below are applied. Say more changes to get an updated card.", "color": "muted" },
                 { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{preview.event}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.name}}", "rows": [{ "label": "New name", "value": "{{preview.name}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.description}}", "rows": [{ "label": "New description", "value": "{{preview.description}}" }] },
                 { "type": "keyValue", "visibleIf": "{{preview.when}}", "rows": [{ "label": "When", "value": "{{preview.when}}" }] },
                 { "type": "keyValue", "visibleIf": "{{preview.format}}", "rows": [{ "label": "Format", "value": "{{preview.format}}" }] },
                 { "type": "keyValue", "visibleIf": "{{preview.visibility}}", "rows": [{ "label": "Visibility", "value": "{{preview.visibility}}" }] },
-                { "type": "textField", "bind": "{{name}}", "label": "New name" },
-                { "type": "textField", "bind": "{{description}}", "label": "New description", "multiline": true },
-                { "type": "textField", "bind": "{{capacity}}", "label": "Capacity" }
+                { "type": "keyValue", "visibleIf": "{{preview.capacity}}", "rows": [{ "label": "Capacity", "value": "{{preview.capacity}}" }] }
               ]
             }
           ],

@@ -44,7 +44,7 @@ create a draft, add a ticket class, then publish.
 | "How many orders does it have?" | `get_orders` | none |
 | "Create an event called Printmaking Workshop on December 5 from 6:30 to 8 pm Chicago time" | `prepare_create_event` → `create_event` | editable name and description, formatted time |
 | "Add a 25 dollar general admission ticket with 30 spots" | `create_ticket_class` | editable |
-| "Move it to 7 pm" / "Rename it to Holiday Printmaking" | `prepare_update_event` → `update_event` | editable name, description, and capacity, formatted time |
+| "Move it to 7 pm" / "Rename it to Holiday Printmaking" | `prepare_update_event` → `update_event` | lists only the requested changes |
 | "Publish the printmaking workshop" | `publish_event` | warning |
 | "Cancel the printmaking workshop" | `cancel_event` | strong warning |
 
@@ -69,9 +69,13 @@ Notes:
 
 Every action that changes something shows a card first. Reads never do.
 
-- Create and update cards let you edit the name and description. The update
-  card also lets you edit capacity. Times appear as formatted local ranges
-  and change by voice. Blank optional fields stay unchanged.
+- The create card lets you edit the name and description. Times appear as
+  formatted local ranges and change by voice.
+- The update card lists only the changes you asked for. To add or revise one,
+  say it ("also change the description"), and a new card shows every pending
+  change. The previous card stops working. If you cancel a card and then ask
+  for a different change, the agent starts fresh; if an old change ever shows
+  up again, cancel and say "start over".
 - Ticket cards let you edit the ticket name, price, and quantities before
   confirming.
 - Update, ticket, publish, and cancel cards show the event name. Before

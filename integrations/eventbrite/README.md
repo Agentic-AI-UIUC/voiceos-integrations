@@ -32,7 +32,7 @@ The server can execute only the 10 allowlisted Composio action slugs in the tabl
 
 ## Confirmation cards
 
-Writes use native confirmation cards, show progress, and send a result notification. Reads show glance cards without confirmation. Preparation tools return the arguments for the create and update cards. Those cards show formatted local times. Ask by voice to change them. Name and description remain editable. Event updates, ticket creation, publishing, and cancellation verify the displayed event name before writing.
+Writes use native confirmation cards, show progress, and send a result notification. Reads show glance cards without confirmation. Preparation tools return the arguments for the create and update cards. Those cards show formatted local times. The create card keeps name and description editable. The update card lists only the requested changes; ask by voice to add or revise one. Event updates, ticket creation, publishing, and cancellation verify the displayed event name before writing.
 
 Create a draft, add a ticket class, and then publish. Set a venue on eventbrite.com for in-person events. The Publish card warns about going live and enabling ticket sales. The Cancel card warns that cancellation is irreversible. If Eventbrite blocks cancellation because the event has orders, refund them on eventbrite.com first. [Eventbrite API reference](https://www.eventbrite.com/platform/new/api)
 

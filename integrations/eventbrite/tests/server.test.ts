@@ -169,8 +169,10 @@ test.each([
   if (status !== "Connected") expect(body.message).toBe(expired);
   expect(body._voiceos_glance.blocks).toEqual([
     { type: "header", title: "Eventbrite", trailing: status },
-    { type: "keyValue", pairs: [["Status", body.message]] },
+    { type: "keyValue", pairs: [["Status", body.message.length > 64 ? `${body.message.slice(0, 63).trimEnd()}…` : body.message]] },
   ]);
+  // VoiceOS drops keyValue blocks whose values exceed 64 characters.
+  expect(body._voiceos_glance.blocks[1].pairs[0][1].length).toBeLessThanOrEqual(64);
   expect(progress).toEqual([]);
   expect(notifications).toEqual([]);
   expect(events().map(event => event.method)).toEqual(["GET"]);
@@ -380,13 +382,15 @@ test("list_events reports an empty organization list without requesting events",
 
 test("get_event describes a bare in-person draft without placeholder wording", async () => {
   save();
-  scenario({ actionData: { ...exampleEvent, status: "draft", venue: null, ticket_classes: [], capacity: 0, listed: false } });
+  scenario({ actionData: { ...exampleEvent, description: null, status: "draft", venue: null, ticket_classes: [], capacity: 0, listed: false } });
   const { body } = await invoke("get_event", undefined, { event_id: exampleEvent.id });
   expect(body._voiceos_glance.blocks[1].pairs.slice(1)).toEqual([
-    ["Where", "In person · venue not set"],
+    ["Where", "To be announced"],
     ["Tickets", "No ticket classes yet"],
     ["Visibility", "Unlisted"],
+    ["Description", "—"],
   ]);
+  expect(body._voiceos_glance.blocks[2]).toEqual(expect.objectContaining({ type: "widget", height: 60, data: { url: exampleEvent.url } }));
 });
 
 test("get_event returns the full expanded event and shows timing in the event's local timezone", async () => {
@@ -402,8 +406,9 @@ test("get_event returns the full expanded event and shows timing in the event's 
       ["When", "Sat, Dec 5, 6:30 – 8:00 PM CST"],
       ["Where", "North Loop Arts Studio · 210 Main St, Minneapolis, MN"],
       ["Tickets", "1 ticket class · Capacity 25"],
+      ["Description", "Make your first print."],
     ] },
-    expect.objectContaining({ type: "widget", label: "View on Eventbrite", data: { url: exampleEvent.url } }),
+    expect.objectContaining({ type: "widget", label: "View on Eventbrite", height: 60, data: { url: exampleEvent.url } }),
   ]);
   expect(actionCalls()).toEqual([["EVENTBRITE_GET_EVENT", { event_id: exampleEvent.id, expand: "venue,ticket_classes" }]]);
   expect(progress).toEqual([]);
@@ -521,7 +526,7 @@ test("create_event resolves the organization and creates only a draft, with DST-
   const draft = await prepareEvent("create_event", { ...draftInput, name: "Original name" }, event => progress.push(event.progress));
   expect(draft.preview.when).toMatch(/Sun, Nov 1.*12:30.*2:30 AM EST.*EDT/);
   expect(draft.preview).toMatchObject({
-    format: "In person (add venue on eventbrite.com)", visibility: "Listed publicly", currency: "USD",
+    format: "In person · venue to be announced", visibility: "Listed publicly", currency: "USD",
   });
   expect(progress).toEqual([]);
   expect(notifications).toEqual([]);
@@ -592,7 +597,10 @@ test("update_event verifies the normalized name and sends exactly the partial pa
   const draft = await prepareEvent("update_event", {
     ...targetInput, event_name: "  PRINTMAKING \t workshop\n", description: "New & updated.\nBring ink.", online_event: false, capacity: 30,
   });
-  expect(draft.preview).toEqual({ event: "  PRINTMAKING \t workshop\n", format: "In person (add venue on eventbrite.com)" });
+  expect(draft.preview).toEqual({
+    event: "  PRINTMAKING \t workshop\n", description: "New & updated. Bring ink.",
+    format: "In person · venue to be announced", capacity: "30",
+  });
   expect(await invoke("update_event", undefined, draft)).toMatchObject({ isError: false, body: { changed_fields: ["description", "online_event", "capacity"], notificationQueued: true } });
   expect(actionCalls()).toEqual([
     eventLookup, eventLookup,
@@ -691,12 +699,8 @@ test("card-edited strings: numbers are parsed and blank fields count as unchange
   expect(await invoke("create_ticket_class", undefined, {
     ...targetInput, name: "VIP", quantity_total: "5", price: "", description: "", maximum_quantity: "",
   })).toMatchObject({ isError: false });
-  const draft = await prepareEvent("update_event", { ...targetInput, description: "Updated description" });
-  expect(await invoke("update_event", undefined, { ...draft, name: "", description: "", capacity: "40" }))
-    .toMatchObject({ isError: false, body: { changed_fields: ["capacity"] } });
   expect(actionCalls().filter(([slug]) => slug !== "EVENTBRITE_GET_EVENT")).toEqual([
     ["EVENTBRITE_CREATE_TICKET_CLASS", { event_id: exampleEvent.id, ticket_class: { name: "VIP", quantity_total: 5, free: true } }],
-    ["EVENTBRITE_UPDATE_EVENT", { event_id: exampleEvent.id, event: { capacity: 40 } }],
   ]);
 });
 
@@ -898,26 +902,66 @@ test("event time previews collapse one day and show both dates and the year for 
   expect(actionCalls()).toEqual([]);
 });
 
-test("update_event accepts a name-only draft, and rejects a confirmation with all edits cleared", async () => {
+test("update_event card shows only requested changes and applies the drafted values", async () => {
   save();
   scenario({ actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent, EVENTBRITE_UPDATE_EVENT: exampleEvent } });
   expect(await invoke("prepare_update_event", undefined, targetInput)).toMatchObject({
     isError: true, body: { message: "Provide at least one event field to update." },
   });
   const edit = { ...targetInput, name: "New name" };
-  const empty = await prepareEvent("update_event", edit);
-  expect(empty.preview).toEqual({ event: targetInput.event_name });
-  expect(await invoke("update_event", undefined, { ...empty, name: "" })).toMatchObject({
-    isError: true, body: { message: "Provide at least one event field to update." },
-  });
-  expect(actionCalls().filter(([slug]) => slug === "EVENTBRITE_UPDATE_EVENT")).toEqual([]);
-
   const draft = await prepareEvent("update_event", edit);
-  expect(await invoke("update_event", undefined, { ...draft, name: "Card-edited name" }))
+  // The card lists only the requested change; values come from the draft, not card fields.
+  expect(draft.preview).toEqual({ event: targetInput.event_name, name: "New name" });
+  await expect(invoke("update_event", undefined, { ...draft, name: "Injected" })).rejects.toThrow(/Unrecognized key/);
+  expect(actionCalls().filter(([slug]) => slug === "EVENTBRITE_UPDATE_EVENT")).toEqual([]);
+  expect(await invoke("update_event", undefined, draft))
     .toMatchObject({ isError: false, body: { changed_fields: ["name"] } });
   expect(actionCalls().filter(([slug]) => slug === "EVENTBRITE_UPDATE_EVENT")).toEqual([
-    ["EVENTBRITE_UPDATE_EVENT", { event_id: targetInput.event_id, event: { name: { html: "Card-edited name" } } }],
+    ["EVENTBRITE_UPDATE_EVENT", { event_id: targetInput.event_id, event: { name: { html: "New name" } } }],
   ]);
+});
+
+test("prepare_update_event chains a voice revision onto the open card's pending changes", async () => {
+  save();
+  scenario({ actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent, EVENTBRITE_UPDATE_EVENT: exampleEvent } });
+  const first = await prepareEvent("update_event", { ...targetInput, online_event: true });
+  // The revision names only the new change; the earlier format change carries over.
+  const chained = await prepareEvent("update_event", { replaces_draft_id: first.draft_id, description: "voiceos event" });
+  expect(chained.preview).toEqual({ event: targetInput.event_name, description: "voiceos event", format: "Online" });
+  // A later revision overrides the same field instead of stacking it.
+  const revised = await prepareEvent("update_event", { replaces_draft_id: chained.draft_id, online_event: false });
+  expect(revised.preview).toEqual({ event: targetInput.event_name, description: "voiceos event", format: "In person · venue to be announced" });
+
+  // Replaced cards can no longer be confirmed, and stale or cross-event revisions are refused.
+  for (const stale of [first, chained]) {
+    expect(await invoke("update_event", undefined, stale)).toMatchObject({ isError: true, body: { message: invalidEventDraft } });
+  }
+  expect(await invoke("prepare_update_event", undefined, { replaces_draft_id: first.draft_id, name: "x" }))
+    .toMatchObject({ isError: true, body: { message: "The pending event update is unavailable. Prepare the changes again." } });
+  expect(await invoke("prepare_update_event", undefined, { replaces_draft_id: revised.draft_id, event_id: "other", name: "x" }))
+    .toMatchObject({ isError: true, body: { message: expect.stringContaining("Keep the same event") } });
+
+  expect(await invoke("update_event", undefined, revised)).toMatchObject({ isError: false });
+  expect(actionCalls().filter(([slug]) => slug === "EVENTBRITE_UPDATE_EVENT")).toEqual([
+    ["EVENTBRITE_UPDATE_EVENT", { event_id: targetInput.event_id, event: { description: { html: "voiceos event" }, online_event: false } }],
+  ]);
+});
+
+test("a voice revision without the draft id still carries the open card's changes; start_fresh drops them", async () => {
+  save();
+  scenario({ actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent, EVENTBRITE_UPDATE_EVENT: exampleEvent } });
+  // VoiceOS aborts the paused turn on a spoken revision, so the agent re-prepares with only the new change.
+  const first = await prepareEvent("update_event", { ...targetInput, online_event: false });
+  const merged = await prepareEvent("update_event", { ...targetInput, description: "voiceos" });
+  expect(merged.preview).toEqual({ event: targetInput.event_name, description: "voiceos", format: "In person · venue to be announced" });
+  expect(await invoke("update_event", undefined, first)).toMatchObject({ isError: true, body: { message: invalidEventDraft } });
+
+  const fresh = await prepareEvent("update_event", { ...targetInput, start_fresh: true, name: "Clean slate" });
+  expect(fresh.preview).toEqual({ event: targetInput.event_name, name: "Clean slate" });
+  expect(await invoke("update_event", undefined, fresh)).toMatchObject({ isError: false });
+  // A confirmed card is consumed, so the next update starts clean too.
+  const after = await prepareEvent("update_event", { ...targetInput, capacity: 10 });
+  expect(after.preview).toEqual({ event: targetInput.event_name, capacity: "10" });
 });
 
 const invalidEventDraft = "The event preview changed, expired, or was already used. Prepare it again.";

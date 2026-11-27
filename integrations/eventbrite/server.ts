@@ -191,9 +191,21 @@ function statusGlance(title: string, message: string): GlanceBlock[] {
     { type: "keyValue", pairs: [["Status", message]] }];
 }
 
+// VoiceOS drops a whole keyValue block if any label exceeds 32 chars or any value is empty or over 64.
+function fit(text: string, max: number) {
+  const clean = text.replace(/\s+/g, " ").trim() || "—";
+  return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
+}
+
+function fitGlance(blocks: GlanceBlock[]) {
+  return blocks.map(block => block.type !== "keyValue" ? block : {
+    ...block, pairs: (block.pairs as [string, string][]).map(([label, value]) => [fit(label, 32), fit(value, 64)]),
+  });
+}
+
 function result(data: Record<string, unknown>, blocks: GlanceBlock[], isError = false) {
   return { isError, content: [{ type: "text" as const, text: JSON.stringify({
-    ...data, _voiceos_glance: { blocks },
+    ...data, _voiceos_glance: { blocks: fitGlance(blocks) },
   }) }] };
 }
 
@@ -546,6 +558,8 @@ const eventTimeSchema = z.object({ local: z.string(), timezone: z.string().optio
 const eventSchema = z.object({
   id: requiredText,
   name: z.object({ text: z.string().nullish() }).passthrough().nullish(),
+  summary: z.string().nullish(),
+  description: z.object({ text: z.string().nullish() }).passthrough().nullish(),
   status: requiredText,
   start: eventTimeSchema.nullish(),
   end: eventTimeSchema.nullish(),
@@ -606,17 +620,25 @@ async function fetchEvent(eventId: string) {
   })));
 }
 
-// Same link widget as Monday's "Open board": VoiceOS opens the URL, the card never navigates itself.
+// Link-only panel. VoiceOS drops widgets under 60px tall and opens the URL itself.
 const eventLinkWidget = `<!doctype html><meta charset="utf-8"><style>
-body{margin:0;background:transparent;font:12.5px system-ui,sans-serif}
-button{cursor:pointer;color:#7eafff;border:0;background:transparent;font:inherit;padding:4px 0}button:hover{text-decoration:underline}
-html[data-theme="light"] button{color:#205db2}
-</style><button type="button" disabled>View on Eventbrite</button><script>
+:root{--link:#7eafff}html[data-theme=light]{--link:#205db2}
+html,body{height:100%}body{margin:0;padding:0 14px;display:flex;align-items:center;background:transparent;
+  font:13px/18px -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+button{cursor:pointer;color:var(--link);border:0;background:transparent;font:inherit;font-weight:500;padding:0}
+button:hover{text-decoration:underline}button:disabled{opacity:.5;cursor:default}
+</style><button type="button" disabled>View on Eventbrite ↗</button><script>
 const button=document.querySelector('button');let url;
 addEventListener('message',event=>{if(event.source!==parent||event.data?.type!=='voiceos:init')return;
   document.documentElement.dataset.theme=event.data.theme?.mode??'dark';url=event.data.data?.url;button.disabled=typeof url!=='string'});
 button.addEventListener('click',()=>{if(url)parent.postMessage({type:'voiceos:openUrl',url},'*')});
 </script>`;
+
+function eventLink(event: z.infer<typeof eventSchema>) {
+  return event.url?.startsWith("https://")
+    ? [{ type: "widget", label: "View on Eventbrite", height: 60, html: eventLinkWidget, data: { url: event.url } }]
+    : [];
+}
 
 async function getEvent(eventId: string): Promise<ToolOutput> {
   const event = await fetchEvent(eventId);
@@ -634,11 +656,12 @@ async function getEvent(eventId: string): Promise<ToolOutput> {
       { type: "header", title: cardTitle(title), trailing: cardText(event.status) },
       { type: "keyValue", pairs: [
         ["When", when ?? "Time unavailable"],
-        ["Where", event.online_event ? "Online" : cardText(venue) || "In person · venue not set"],
+        ["Where", event.online_event ? "Online" : cardText(venue) || "To be announced"],
         ["Tickets", tickets || "Ticket details unavailable"],
         ...(event.listed === undefined ? [] : [["Visibility", event.listed ? "Listed publicly" : "Unlisted"]]),
+        ["Description", cardText(event.summary || event.description?.text || "")],
       ] },
-      ...(event.url?.startsWith("https://") ? [{ type: "widget", label: "View on Eventbrite", height: 25, html: eventLinkWidget, data: { url: event.url } }] : []),
+      ...eventLink(event),
     ],
   };
 }
@@ -760,7 +783,11 @@ const prepareCreateEventSchema = z.object({
   listed: z.boolean().default(true),
   organization_id: z.string().min(1).optional(),
 }).strict();
-const prepareUpdateEventSchema = eventTargetSchema.extend({
+const prepareUpdateEventSchema = z.object({
+  replaces_draft_id: z.string().min(1).optional(),
+  start_fresh: z.boolean().optional(),
+  event_id: z.string().min(1).optional(),
+  event_name: z.string().min(1).optional(),
   name: editedText(),
   description: editedText(),
   start: editedText(),
@@ -780,11 +807,9 @@ const createEventSchema = z.object({
 const updateEventSchema = z.object({
   draft_id: z.string().min(1),
   preview: z.object({
-    event: z.string(), when: z.string(), format: z.string(), visibility: z.string(),
+    event: z.string(), name: z.string(), description: z.string(), when: z.string(),
+    format: z.string(), visibility: z.string(), capacity: z.string(),
   }).partial().passthrough(),
-  name: editedText(),
-  description: editedText(),
-  capacity: z.preprocess(cardNumber, z.number().int().nonnegative().optional()),
 }).strict();
 const createTicketClassSchema = eventTargetSchema.extend({
   name: z.string().min(1),
@@ -865,13 +890,14 @@ function validateEventRange(start: string, end: string) {
 }
 
 type EventTime = ReturnType<typeof eventTime>;
-type EventChanges = { start?: EventTime; end?: EventTime; online_event?: boolean; listed?: boolean };
+type EventChanges = { name?: string; description?: string; capacity?: number; start?: EventTime; end?: EventTime; online_event?: boolean; listed?: boolean };
 type PreservedTimes = Partial<Record<"start" | "end", { utc: string; timezone?: string }>>;
+type UpdateRequest = Omit<z.infer<typeof prepareUpdateEventSchema>, "replaces_draft_id" | "start_fresh">;
 type EventDraft =
   | { kind: "create"; organizationId: string; start: EventTime; end: EventTime; online_event: boolean; currency: string; listed: boolean }
   | { kind: "update"; event_id: string; event_name: string; changes: EventChanges; timeFields: string[];
-      preservedTimes: PreservedTimes };
-type StoredDraft = EventDraft & { preview: Record<string, string>; expires: number };
+      preservedTimes: PreservedTimes; request: UpdateRequest };
+type StoredDraft = EventDraft & { preview: Record<string, string>; created: number; expires: number };
 
 const eventDrafts = new Map<string, StoredDraft>();
 const eventDraftError = "The event preview changed, expired, or was already used. Prepare it again.";
@@ -882,7 +908,7 @@ function saveEventDraft(draft: EventDraft, preview: Record<string, string>) {
     if (entry.expires <= now) eventDrafts.delete(id);
   }
   const draft_id = randomUUID();
-  eventDrafts.set(draft_id, { ...draft, preview, expires: now + 15 * 60_000 });
+  eventDrafts.set(draft_id, { ...draft, preview, created: now, expires: now + 15 * 60_000 });
   return { draft_id, preview };
 }
 
@@ -917,7 +943,7 @@ function timePreview(startUtc: string, endUtc: string, timeZone: string) {
 }
 
 function eventFormat(online: boolean) {
-  return online ? "Online" : "In person (add venue on eventbrite.com)";
+  return online ? "Online" : "In person · venue to be announced";
 }
 
 function eventVisibility(listed: boolean) {
@@ -932,7 +958,7 @@ async function prepareCreateEvent(input: z.infer<typeof prepareCreateEventSchema
   const resolved = await resolveOrganization(organization_id);
   if (resolved.organizations) {
     const choice = organizationChoices(resolved.organizations);
-    return { ...choice.data, _voiceos_glance: { blocks: choice.blocks } };
+    return { ...choice.data, _voiceos_glance: { blocks: fitGlance(choice.blocks) } };
   }
 
   const preview = {
@@ -976,8 +1002,43 @@ function existingEventUtc(time: z.infer<typeof eventTimeSchema> | null | undefin
   throw new Error("Eventbrite did not provide the current event schedule. Re-check it before updating the time.");
 }
 
-async function prepareUpdateEvent(input: z.infer<typeof prepareUpdateEventSchema>) {
-  const { event_id, event_name, name, description, start, end, timezone, online_event, listed, capacity } = input;
+// A spoken revision makes VoiceOS abort the paused turn, so the agent loses the open card's draft_id.
+// Chain onto the newest unconfirmed card for the same event instead; the merged card shows every change.
+const chainWindow = 10 * 60_000;
+
+function pendingUpdateDraft(eventId: string | undefined) {
+  const now = Date.now();
+  let found: [string, StoredDraft & { kind: "update" }] | undefined;
+  for (const [id, draft] of eventDrafts) {
+    if (draft.kind === "update" && draft.event_id === eventId && draft.expires > now &&
+        draft.created > now - chainWindow && (!found || draft.created >= found[1].created)) found = [id, draft];
+  }
+  return found;
+}
+
+function dropUpdateDrafts(eventId: string | undefined) {
+  for (const [id, draft] of eventDrafts) if (draft.kind === "update" && draft.event_id === eventId) eventDrafts.delete(id);
+}
+
+async function prepareUpdateEvent({ replaces_draft_id, start_fresh, ...input }: z.infer<typeof prepareUpdateEventSchema>) {
+  let request: UpdateRequest = input;
+  if (start_fresh && !replaces_draft_id) dropUpdateDrafts(input.event_id);
+  const chained = replaces_draft_id ? [replaces_draft_id, eventDrafts.get(replaces_draft_id)] as const
+    : start_fresh ? undefined : pendingUpdateDraft(input.event_id);
+  const priorId = chained?.[0];
+  if (chained) {
+    const prior = chained[1];
+    if (!prior || prior.kind !== "update" || prior.expires <= Date.now()) {
+      throw new Error("The pending event update is unavailable. Prepare the changes again.");
+    }
+    if (input.event_id !== undefined && input.event_id !== prior.event_id) {
+      throw new Error("Keep the same event when revising pending changes, or prepare a new update without replaces_draft_id.");
+    }
+    const added = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
+    request = { ...prior.request, ...added, event_id: prior.event_id, event_name: prior.event_name };
+  }
+  const { event_id, event_name, name, description, start, end, timezone, online_event, listed, capacity } = request;
+  if (!event_id || !event_name) throw new Error("Call list_events to find the event_id and current event_name.");
   const current = await requireMatchingEvent(event_id, event_name);
   if ([name, description, start, end, timezone, online_event, listed, capacity].every(value => value === undefined)) {
     throw new Error("Provide at least one event field to update.");
@@ -985,6 +1046,8 @@ async function prepareUpdateEvent(input: z.infer<typeof prepareUpdateEventSchema
 
   const changes: EventChanges = {};
   const preview: Record<string, string> = { event: event_name };
+  if (name !== undefined) { changes.name = name; preview.name = fit(name, 64); }
+  if (description !== undefined) { changes.description = description; preview.description = fit(description, 64); }
   const timeFields: string[] = [];
   const preservedTimes: PreservedTimes = {};
   if (start !== undefined || end !== undefined || timezone !== undefined) {
@@ -1017,14 +1080,17 @@ async function prepareUpdateEvent(input: z.infer<typeof prepareUpdateEventSchema
     changes.listed = listed;
     preview.visibility = eventVisibility(listed);
   }
+  if (capacity !== undefined) { changes.capacity = capacity; preview.capacity = String(capacity); }
 
-  const draft = saveEventDraft({ kind: "update", event_id, event_name, changes, timeFields, preservedTimes }, preview);
-  return { update_event_arguments: { ...draft, name, description, capacity } };
+  const draft = saveEventDraft({ kind: "update", event_id, event_name, changes, timeFields, preservedTimes, request }, preview);
+  if (priorId) eventDrafts.delete(priorId);
+  return { update_event_arguments: draft };
 }
 
 async function updateEvent(input: z.infer<typeof updateEventSchema>): Promise<ToolOutput> {
-  const { name, description, capacity } = input;
   const { event_id, event_name, changes, timeFields, preservedTimes } = takeEventDraft(input.draft_id, "update", input.preview);
+  dropUpdateDrafts(event_id); // leftover cards for this event must not chain into the next update
+  const { name, description, capacity } = changes;
   const eventPatch = {
     ...(name === undefined ? {} : { name: { html: htmlText(name) } }),
     ...(description === undefined ? {} : { description: eventDescription(description) }),
@@ -1033,7 +1099,6 @@ async function updateEvent(input: z.infer<typeof updateEventSchema>): Promise<To
     ...(capacity === undefined ? {} : { capacity }),
   };
   const changed = [...Object.keys(eventPatch), ...timeFields];
-  if (!changed.length) throw new Error("Provide at least one event field to update.");
   const current = await requireMatchingEvent(event_id, event_name);
   for (const field of ["start", "end"] as const) {
     const reviewed = preservedTimes[field];
@@ -1113,14 +1178,14 @@ server.registerTool("create_event", {
 
 server.registerTool("prepare_update_event", {
   title: "Prepare Eventbrite event update",
-  description: "Use when the user asks to change an Eventbrite event. Call list_events to find its event_id and current event_name. Pass only the requested changes, with local YYYY-MM-DDTHH:mm times. To change a time before confirming, call prepare_update_event again with the revised changes.",
+  description: "Use when the user asks to change an Eventbrite event's name, description, time, timezone, online setting, listing, or capacity. Call list_events to find its event_id and current event_name. Pass only the newly requested changes, with local YYYY-MM-DDTHH:mm times. Unconfirmed changes from a recent Update card for the same event carry over automatically, so one card shows them all; pass replaces_draft_id if you know that card's draft_id. Pass start_fresh: true when the user cancelled the earlier card or wants to drop its pending changes.",
   inputSchema: prepareUpdateEventSchema,
   annotations: { readOnlyHint: true, openWorldHint: true },
 }, input => prepareOutput(() => prepareUpdateEvent(input)));
 
 server.registerTool("update_event", {
   title: "Update Eventbrite event",
-  description: "Call prepare_update_event first, then pass its returned arguments unchanged. To change a time before confirming, call prepare_update_event again.",
+  description: "Call prepare_update_event first, then pass its returned arguments unchanged. The card lists only the requested changes; to add or revise one, call prepare_update_event with only the new change and pending changes carry over.",
   inputSchema: updateEventSchema,
   annotations: { readOnlyHint: false, openWorldHint: true },
 }, (input, extra) => withFeedback("Update Eventbrite event", true, extra, () => updateEvent(input)));

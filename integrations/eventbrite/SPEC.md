@@ -146,11 +146,16 @@ Eventbrite draft that needs a ticket class before publishing.
 requested fields. Uses the current event timezone for start or end when the
 request omits it. Returns `update_event_arguments`.
 
-**update_event**: `draft_id`, `preview`, and optional `name`, `description`,
-and `capacity`. Pass the prepared arguments unchanged to open the card. The
-card displays the target event and any proposed time, format, or visibility
-changes. Name, description, and capacity are editable. The server verifies
-the target again and reports the updated fields.
+**update_event**: `draft_id` and `preview`. Pass the prepared arguments
+unchanged to open the card. The card shows the target event and only the
+requested changes (name, description, time, format, visibility, capacity),
+all read-only. To add or revise a change, prepare again with only the new
+change: the server merges it into the newest unconfirmed update card for the
+same event from the last 10 minutes and retires that card. (VoiceOS aborts the
+paused turn on a spoken revision, so the agent cannot rely on the old
+`draft_id`; `replaces_draft_id` still works when it has it.) `start_fresh: true`
+drops pending cards, and confirming an update clears the event's other cards. The server writes the drafted values, verifies the target again, and
+reports the updated fields.
 
 **create_ticket_class**: `event_id`, `event_name`, `name`, `price?`,
 `quantity_total`, `description?`, `maximum_quantity?`. Card: editable name,
@@ -205,4 +210,5 @@ discounts, `dist/` build, Windows verification.
    (like monday's prepare helpers), add it and list it in the README tools
    table. Don't add new Eventbrite *actions* beyond the 9 approved ones.
 4. Times are read-only on create and update confirmation cards. Ask by voice
-   to change a time and prepare a new preview before confirming.
+   to change a time and prepare a new preview before confirming. Update cards
+   list only the requested changes, read-only, like Todoist's update cards.
