@@ -411,8 +411,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 // source/catalog.ts
 import { z } from "zod";
 var VERSION = "20261101_00";
-var BUILD = "dropbox-composio-v25-upload-select-and-ci";
-var INTEGRATION_VERSION = "2.0.23";
+var BUILD = "dropbox-composio-v26-text-and-native-upload";
+var INTEGRATION_VERSION = "2.0.24";
 var path = z.string().refine((p) => p === "" || p.startsWith("/") && !p.endsWith("/") && !p.includes("//") && !/[\u0000-\u001f]/.test(p) && !p.split("/").some((s) => s === "." || s === ".."), "Use an absolute Dropbox path without control characters, dot segments, or a trailing slash");
 var item = path.refine((p) => p.length > 1, "A file or folder path is required; root is protected");
 var text = z.string().min(1);
@@ -421,7 +421,7 @@ var tools = [
   { name: "list_files", title: "List files in folder", slug: "DROPBOX_LIST_FILES_IN_FOLDER", schema: { path: path.default(""), limit }, collection: "entries", use: "browse a Dropbox folder", write: false },
   { name: "search_files", title: "Search files and folders", slug: "DROPBOX_FILES_SEARCH", schema: { query: text, path: path.optional(), max_results: limit }, collection: "matches", use: "find Dropbox files or folders by keyword", write: false },
   { name: "get_metadata", title: "Get file or folder metadata", slug: "DROPBOX_GET_METADATA", schema: { path: item }, use: "inspect Dropbox file or folder metadata", write: false },
-  { name: "read_file", title: "Read a file", slug: "DROPBOX_READ_FILE", schema: { path: item }, use: "read a Dropbox file; Word .docx files up to 20 MiB return extracted readable text, while other binary formats return a file reference", write: false },
+  { name: "read_file", title: "Read a file", slug: "DROPBOX_READ_FILE", schema: { path: item }, use: "read a Dropbox file; Word .docx and UTF-8 plain text files return readable text, while other binary formats return a file reference", write: false },
   { name: "upload_file", title: "Upload File", slug: "DROPBOX_UPLOAD_FILE", schema: { path: item, file: text.describe("Full existing local file path under your home Desktop, Documents, Downloads, Pictures, Movies, Videos, or Music folder, without surrounding quotes or brackets. Supports binary Word/PDF/image files up to 50 MiB; never invent a file reference."), mode: z.enum(["add", "overwrite"]).default("add") }, use: "upload an existing local file from an allowed home folder to Dropbox; overwrite requires explicit approval", write: true },
   { name: "create_folder", title: "Create folder", slug: "DROPBOX_CREATE_FOLDER", schema: { path: item }, use: "create a Dropbox folder", write: true },
   { name: "copy_item", title: "Copy file or folder", slug: "DROPBOX_COPY_FILE_OR_FOLDER", schema: { from_path: item, to_path: item }, use: "copy a Dropbox file or folder to an exact destination", write: true },
@@ -656,14 +656,28 @@ async function readDocumentContent(data, path2, signal, notify = async () => {
 }, fetcher = fetch) {
   const name = data?.file_name || data?.metadata?.name || path2;
   const docx = /\.docx$/i.test(name) || data?.content?.mimetype === "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-  if (!docx) return data;
+  const plain = /\.(?:txt|md|csv|tsv|json|xml|yaml|yml|log)$/i.test(name) || /^text\//i.test(data?.content?.mimetype || "");
+  if (!docx && !plain) return data;
   const reference = data?.content?.s3url || data?.content?.s3Url;
-  if (!reference) throw new Error("The Word document was retrieved without a downloadable file reference. Read it again.");
-  await notify("Downloading Word document for text extraction");
+  if (!reference) throw new Error("The file was retrieved without a downloadable file reference. Read it again.");
+  await notify(docx ? "Downloading Word document for text extraction" : "Downloading text file");
   const buffer = await downloadDocument(reference, signal, fetcher);
-  await notify("Extracting text from Word document");
-  const text2 = await extractDocxText(buffer, signal);
-  return { ...data, download: data.content, content: text2, extracted_text: text2, extraction: { format: "docx", status: "completed", character_count: text2.length, empty: text2.length === 0 } };
+  let text2;
+  if (docx) {
+    await notify("Extracting text from Word document");
+    text2 = await extractDocxText(buffer, signal);
+  } else {
+    signal.throwIfAborted();
+    if (buffer.length > 4 * 1024 * 1024) throw new Error("Text reading supports files up to 4 MiB.");
+    try {
+      text2 = new TextDecoder("utf-8", { fatal: true }).decode(buffer).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+    } catch {
+      throw new Error("This text file is not valid UTF-8. Save it as UTF-8 and try again.");
+    }
+    if (text2.includes("\0")) throw new Error("This file contains binary data and cannot be read as plain text.");
+    if (text2.length > MAX_TEXT_CHARS) throw new Error("The text file has too much content for one read. Split it into smaller files.");
+  }
+  return { ...data, download: data.content, content: text2, extracted_text: text2, extraction: { format: docx ? "docx" : "text", status: "completed", character_count: text2.length, empty: text2.length === 0 } };
 }
 
 // source/connection-state.ts
@@ -998,7 +1012,7 @@ function successCard(tool, data, args) {
     for (const [label, value] of pairs) content += `<p class="db-detail">${label}: ${esc(String(value))}</p>`;
     if (tool.name === "create_shared_link") content += linkControls(data?.url, 0);
     const text2 = typeof data?.extracted_text === "string" ? data.extracted_text : typeof data?.content === "string" ? data.content : typeof data === "string" ? data : void 0;
-    if (data?.extraction?.status === "completed") content += `<p class="db-detail">${text2 ? "Text extracted from Word document" : "No extractable text found in the Word document."}</p>`;
+    if (data?.extraction?.status === "completed") content += `<p class="db-detail">${text2 ? data.extraction.format === "docx" ? "Text extracted from Word document" : "Text read from file" : data.extraction.format === "docx" ? "No extractable text found in the Word document." : "The text file is empty."}</p>`;
     if (text2 !== void 0) {
       textLength = text2.length;
       content += `<pre>${esc(text2.slice(0, 2e4))}</pre>`;

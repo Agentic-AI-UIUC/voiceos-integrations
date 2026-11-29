@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.dropbox",
-  "version": "2.0.23",
+  "version": "2.0.24",
   "name": "Dropbox",
   "summary": "Find, read, upload, organize, version and share Dropbox files through Composio OAuth2.",
   "supportedPlatforms": [
@@ -123,7 +123,7 @@
     {
       "name": "read_file",
       "title": "Read a file",
-      "description": "Read a file via Composio OAuth2. Use when the user asks to read a Dropbox file; Word .docx files up to 20 MiB return extracted readable text, while other binary formats return a file reference. Returns provider data including pagination; never infer all pages were read.",
+      "description": "Read a file via Composio OAuth2. Use when the user asks to read a Dropbox file; Word .docx and UTF-8 plain text files return readable text, while other binary formats return a file reference. Returns provider data including pagination; never infer all pages were read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -182,8 +182,13 @@
             {
               "type": "stack",
               "direction": "vertical",
-              "gap": "sm",
+              "gap": "md",
               "children": [
+                {
+                  "type": "text",
+                  "text": "Add stops if the destination exists. Overwrite replaces its contents.",
+                  "color": "muted"
+                },
                 {
                   "type": "textField",
                   "bind": "{{path}}",
@@ -197,24 +202,35 @@
                   "required": true
                 },
                 {
-                  "type": "widget",
+                  "type": "chips",
+                  "bind": "{{mode}}",
                   "label": "Upload behavior",
-                  "confirmLabel": "Upload File",
-                  "height": 60,
-                  "html": "<!doctype html><html><head><meta charset=\"utf-8\"><style>\n*{box-sizing:border-box}html,body{margin:0;background:transparent;color:#f5f5f5;font:12px system-ui,-apple-system,\"Segoe UI\",sans-serif;color-scheme:dark}\nlabel{display:block;color:#a9a9ae;margin:0 0 6px}.select-wrap{position:relative}\n.select-wrap::after{content:\"\";position:absolute;right:12px;top:13px;width:7px;height:7px;border-right:1.5px solid #bbb;border-bottom:1.5px solid #bbb;transform:rotate(45deg);pointer-events:none}\nselect{width:100%;height:35px;padding:0 30px 0 10px;border:1px solid #555860;border-radius:9px;background:#25262a;color:#fff;appearance:none;font:600 12px system-ui,-apple-system,\"Segoe UI\",sans-serif;cursor:pointer}\nselect:focus-visible{outline:2px solid #9ac3ff;outline-offset:2px}option{background:#25262a;color:#fff}\n</style></head><body><label for=\"mode\">Upload behavior</label><div class=\"select-wrap\"><select id=\"mode\" aria-label=\"Upload behavior\"><option value=\"add\">Add (no replace)</option><option value=\"overwrite\">Overwrite</option></select></div><script>\nconst mode=document.getElementById('mode');\nwindow.addEventListener('message',event=>{if(event.data?.type==='voiceos:init')mode.value=event.data.args?.mode==='overwrite'?'overwrite':'add';});\nmode.addEventListener('change',()=>parent.postMessage({type:'voiceos:updateInput',key:'mode',value:mode.value},'*'));\n</script></body></html>"
-                },
-                {
-                  "type": "stack",
-                  "direction": "horizontal",
-                  "gap": "sm",
-                  "align": "start",
-                  "children": [
+                  "options": [
                     {
-                      "type": "button",
-                      "label": "Cancel",
-                      "role": "cancel"
+                      "label": "Add (no replace)",
+                      "value": "add"
+                    },
+                    {
+                      "label": "Overwrite",
+                      "value": "overwrite"
                     }
                   ]
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Upload File",
+                  "role": "confirm",
+                  "color": "accent"
                 }
               ]
             }

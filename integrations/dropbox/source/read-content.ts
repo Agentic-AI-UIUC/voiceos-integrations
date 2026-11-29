@@ -67,12 +67,14 @@ export async function extractDocxText(buffer:Buffer,signal:AbortSignal){
 export async function readDocumentContent(data:any,path:string,signal:AbortSignal,notify:(message:string)=>Promise<void>=async()=>{},fetcher:typeof fetch=fetch){
  const name=data?.file_name||data?.metadata?.name||path;
  const docx=/\.docx$/i.test(name)||data?.content?.mimetype==='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
- if(!docx)return data;
+ const plain=/\.(?:txt|md|csv|tsv|json|xml|yaml|yml|log)$/i.test(name)||/^text\//i.test(data?.content?.mimetype||'');
+ if(!docx&&!plain)return data;
  const reference=data?.content?.s3url||data?.content?.s3Url;
- if(!reference)throw new Error('The Word document was retrieved without a downloadable file reference. Read it again.');
- await notify('Downloading Word document for text extraction');
+ if(!reference)throw new Error('The file was retrieved without a downloadable file reference. Read it again.');
+ await notify(docx?'Downloading Word document for text extraction':'Downloading text file');
  const buffer=await downloadDocument(reference,signal,fetcher);
- await notify('Extracting text from Word document');
- const text=await extractDocxText(buffer,signal);
- return {...data,download:data.content,content:text,extracted_text:text,extraction:{format:'docx',status:'completed',character_count:text.length,empty:text.length===0}};
+ let text:string;
+ if(docx){await notify('Extracting text from Word document');text=await extractDocxText(buffer,signal);}
+ else{signal.throwIfAborted();if(buffer.length>4*1024*1024)throw new Error('Text reading supports files up to 4 MiB.');try{text=new TextDecoder('utf-8',{fatal:true}).decode(buffer).replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');}catch{throw new Error('This text file is not valid UTF-8. Save it as UTF-8 and try again.');}if(text.includes('\u0000'))throw new Error('This file contains binary data and cannot be read as plain text.');if(text.length>MAX_TEXT_CHARS)throw new Error('The text file has too much content for one read. Split it into smaller files.');}
+ return {...data,download:data.content,content:text,extracted_text:text,extraction:{format:docx?'docx':'text',status:'completed',character_count:text.length,empty:text.length===0}};
 }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.dropbox",
-  "version": "2.0.19",
+  "version": "2.0.24",
   "name": "Dropbox",
   "summary": "Find, read, upload, organize, version and share Dropbox files through Composio OAuth2.",
   "supportedPlatforms": [
@@ -123,7 +123,7 @@
     {
       "name": "read_file",
       "title": "Read a file",
-      "description": "Read a file via Composio OAuth2. Use when the user asks to read a Dropbox file; Word .docx files up to 20 MiB return extracted readable text, while other binary formats return a file reference. Returns provider data including pagination; never infer all pages were read.",
+      "description": "Read a file via Composio OAuth2. Use when the user asks to read a Dropbox file; Word .docx and UTF-8 plain text files return readable text, while other binary formats return a file reference. Returns provider data including pagination; never infer all pages were read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -196,27 +196,22 @@
                   "required": true
                 },
                 {
-                  "type": "text",
-                  "text": "Selected source: {{file}}",
-                  "color": "muted"
-                },
-                {
                   "type": "textField",
                   "bind": "{{file}}",
-                  "label": "Local source file",
+                  "label": "Local file",
                   "required": true
                 },
                 {
-                  "type": "select",
+                  "type": "chips",
                   "bind": "{{mode}}",
                   "label": "Upload behavior",
                   "options": [
                     {
-                      "label": "Add (stop if file exists)",
+                      "label": "Add (no replace)",
                       "value": "add"
                     },
                     {
-                      "label": "Overwrite existing file",
+                      "label": "Overwrite",
                       "value": "overwrite"
                     }
                   ]
