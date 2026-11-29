@@ -29,6 +29,18 @@ test('downloaded Word text is returned to the agent and shown in the card',async
  const html=successCard(tools.find(t=>t.name==='read_file')!,data,{path:'/QA/Review.docx'}).blocks[0].html;
  assert.match(html,/Text extracted from Word/);assert.match(html,/Résumé &amp; notes &lt;tag&gt;/);assert.doesNotMatch(html,/Binary content requires|X-Amz-Signature/);
 });
+test('UTF-8 text download returns readable content to agent and card',async()=>{
+ const original={file_name:'notes.txt',content:{s3url:url,mimetype:'text/plain'}};
+ const data=await readDocumentContent(original,'/notes.txt',new AbortController().signal,undefined,async()=>new Response(Buffer.from('\uFEFFHello, Dropbox!\r\nSecond line','utf8')));
+ assert.equal(data.extracted_text,'Hello, Dropbox!\nSecond line');assert.equal(data.content,data.extracted_text);assert.equal(data.extraction.format,'text');assert.deepEqual(data.download,original.content);
+ const html=successCard(tools.find(t=>t.name==='read_file')!,data,{path:'/notes.txt'}).blocks[0].html;
+ assert.match(html,/Text read from file/);assert.match(html,/Hello, Dropbox!/);assert.doesNotMatch(html,/Binary content requires|X-Amz-Signature/);
+});
+test('plain text reading rejects binary, invalid UTF-8 and excessive content',async()=>{
+ const data={file_name:'notes.txt',content:{s3url:url}};
+ for(const body of [Buffer.from([0,1,2]),Buffer.from([0xff])])await assert.rejects(readDocumentContent(data,'/notes.txt',new AbortController().signal,undefined,async()=>new Response(body)),/binary|UTF-8/);
+ await assert.rejects(readDocumentContent(data,'/notes.txt',new AbortController().signal,undefined,async()=>new Response(Buffer.alloc(4*1024*1024+1,65))),/4 MiB/);
+});
 test('read-only execution boundary gets file once, then returns extracted text without additional MCP tools',async()=>{
  const bytes=await fixture();let executions=0,downloads=0;
  const c:any={client:{connectedAccounts:{retrieve:async()=>({id:'ca_test',user_id:'qa',toolkit:{slug:'dropbox'},auth_config:{auth_scheme:'OAUTH2'},status:'ACTIVE'})}},tools:{getRawComposioToolBySlug:async()=>({inputParameters:{type:'object',properties:{path:{type:'string'}},required:['path']}}),execute:async()=>{executions++;return {successful:true,data:{file_name:'Review.docx',content:{s3url:url}}};}}};

@@ -30,7 +30,7 @@ export function successCard(tool:Tool,data:any,args:Record<string,any>){
   for(const [label,value]of pairs)content+=`<p class="db-detail">${label}: ${esc(String(value))}</p>`;
   if(tool.name==='create_shared_link')content+=linkControls(data?.url,0);
   const text=typeof data?.extracted_text==='string'?data.extracted_text:typeof data?.content==='string'?data.content:typeof data==='string'?data:undefined;
-  if(data?.extraction?.status==='completed')content+=`<p class="db-detail">${text?'Text extracted from Word document':'No extractable text found in the Word document.'}</p>`;
+  if(data?.extraction?.status==='completed')content+=`<p class="db-detail">${text?(data.extraction.format==='docx'?'Text extracted from Word document':'Text read from file'):(data.extraction.format==='docx'?'No extractable text found in the Word document.':'The text file is empty.')}</p>`;
   if(text!==undefined){textLength=text.length;content+=`<pre>${esc(text.slice(0,20000))}</pre>`;if(text.length>20000)content+='<p class="db-detail">Text preview shortened; full content is returned to the agent.</p>';}
   if(tool.name==='read_file'&&data?.content?.s3url&&data?.extraction?.status!=='completed')content+='<p class="db-detail">File retrieved. Binary content requires a compatible file reader.</p>';
  }
