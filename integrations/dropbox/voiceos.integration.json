@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.dropbox",
-  "version": "2.0.24",
+  "version": "2.0.25",
   "name": "Dropbox",
   "summary": "Find, read, upload, organize, version and share Dropbox files through Composio OAuth2.",
   "supportedPlatforms": [
@@ -51,91 +51,22 @@
     {
       "name": "list_files",
       "title": "List files in folder",
-      "description": "List files in folder via Composio OAuth2. Use when the user asks to browse a Dropbox folder. Returns provider data including pagination; never infer all pages were read. The card already shows the returned items. Keep default narration brief and do not repeat the entire list unless the user explicitly asks for those details.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string",
-            "default": ""
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          }
-        },
-        "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
-      }
+      "description": "List files in folder via Composio OAuth2. Use when the user asks to browse a Dropbox folder. Returns provider data including pagination; never infer all pages were read. The card already shows the returned items. Keep default narration brief and do not repeat the entire list unless the user explicitly asks for those details."
     },
     {
       "name": "search_files",
       "title": "Search files and folders",
-      "description": "Search files and folders via Composio OAuth2. Use when the user asks to find Dropbox files or folders by keyword. Returns provider data including pagination; never infer all pages were read. The card already shows the returned items. Keep default narration brief and do not repeat the entire list unless the user explicitly asks for those details.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "query": {
-            "type": "string",
-            "minLength": 1
-          },
-          "path": {
-            "type": "string"
-          },
-          "max_results": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          }
-        },
-        "required": [
-          "query"
-        ],
-        "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
-      }
+      "description": "Search files and folders via Composio OAuth2. Use when the user asks to find Dropbox files or folders by keyword. Returns provider data including pagination; never infer all pages were read. The card already shows the returned items. Keep default narration brief and do not repeat the entire list unless the user explicitly asks for those details."
     },
     {
       "name": "get_metadata",
       "title": "Get file or folder metadata",
-      "description": "Get file or folder metadata via Composio OAuth2. Use when the user asks to inspect Dropbox file or folder metadata. Returns provider data including pagination; never infer all pages were read.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "path"
-        ],
-        "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
-      }
+      "description": "Get file or folder metadata via Composio OAuth2. Use when the user asks to inspect Dropbox file or folder metadata. Returns provider data including pagination; never infer all pages were read."
     },
     {
       "name": "read_file",
       "title": "Read a file",
       "description": "Read a file via Composio OAuth2. Use when the user asks to read a Dropbox file; Word .docx and UTF-8 plain text files return readable text, while other binary formats return a file reference. Returns provider data including pagination; never infer all pages were read.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "path"
-        ],
-        "additionalProperties": false
-      },
       "execution": {
         "mode": "background"
       }
@@ -144,32 +75,6 @@
       "name": "upload_file",
       "title": "Upload File",
       "description": "Upload File via Composio OAuth2. Use when the user asks to upload an existing local file from an allowed home folder to Dropbox; overwrite requires explicit approval. Returns provider data including pagination; never infer all pages were read.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string"
-          },
-          "file": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Full existing local file path under your home Desktop, Documents, Downloads, Pictures, Movies, Videos, or Music folder, without surrounding quotes or brackets. Supports binary Word/PDF/image files up to 50 MiB; never invent a file reference."
-          },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "add",
-              "overwrite"
-            ],
-            "default": "add"
-          }
-        },
-        "required": [
-          "path",
-          "file"
-        ],
-        "additionalProperties": false
-      },
       "execution": {
         "mode": "background"
       },
@@ -182,7 +87,7 @@
             {
               "type": "stack",
               "direction": "vertical",
-              "gap": "md",
+              "gap": "sm",
               "children": [
                 {
                   "type": "text",
@@ -200,6 +105,11 @@
                   "bind": "{{file}}",
                   "label": "Local file",
                   "required": true
+                },
+                {
+                  "type": "text",
+                  "text": "Selected file: {{file}}",
+                  "color": "muted"
                 },
                 {
                   "type": "chips",
@@ -242,18 +152,6 @@
       "name": "create_folder",
       "title": "Create folder",
       "description": "Create folder via Composio OAuth2. Use when the user asks to create a Dropbox folder. Returns provider data including pagination; never infer all pages were read.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "path"
-        ],
-        "additionalProperties": false
-      },
       "execution": {
         "mode": "background"
       },
@@ -305,22 +203,6 @@
       "name": "copy_item",
       "title": "Copy file or folder",
       "description": "Copy file or folder via Composio OAuth2. Use when the user asks to copy a Dropbox file or folder to an exact destination. Returns provider data including pagination; never infer all pages were read.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "from_path": {
-            "type": "string"
-          },
-          "to_path": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "from_path",
-          "to_path"
-        ],
-        "additionalProperties": false
-      },
       "execution": {
         "mode": "background"
       },
@@ -378,22 +260,6 @@
       "name": "move_item",
       "title": "Move file or folder",
       "description": "Move file or folder via Composio OAuth2. Use when the user asks to move or rename a Dropbox file or folder. Returns provider data including pagination; never infer all pages were read.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "from_path": {
-            "type": "string"
-          },
-          "to_path": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "from_path",
-          "to_path"
-        ],
-        "additionalProperties": false
-      },
       "execution": {
         "mode": "background"
       },
@@ -451,18 +317,6 @@
       "name": "delete_item",
       "title": "Delete file or folder",
       "description": "Delete file or folder via Composio OAuth2. Use when the user asks to delete a Dropbox file or folder; recovery depends on the account plan. Returns provider data including pagination; never infer all pages were read.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "path"
-        ],
-        "additionalProperties": false
-      },
       "execution": {
         "mode": "background"
       },
@@ -513,49 +367,12 @@
     {
       "name": "list_revisions",
       "title": "List file revisions",
-      "description": "List file revisions via Composio OAuth2. Use when the user asks to inspect previous versions before restoring a Dropbox file. Returns provider data including pagination; never infer all pages were read. The card already shows the returned items. Keep default narration brief and do not repeat the entire list unless the user explicitly asks for those details.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string"
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          }
-        },
-        "required": [
-          "path"
-        ],
-        "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
-      }
+      "description": "List file revisions via Composio OAuth2. Use when the user asks to inspect previous versions before restoring a Dropbox file. Returns provider data including pagination; never infer all pages were read. The card already shows the returned items. Keep default narration brief and do not repeat the entire list unless the user explicitly asks for those details."
     },
     {
       "name": "restore_revision",
       "title": "Restore file to specific revision",
-      "description": "Restore file to specific revision via Composio OAuth2. Use when the user asks to restore a Dropbox file to the exact revision the user selected. Returns provider data including pagination; never infer all pages were read.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string"
-          },
-          "rev": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "required": [
-          "path",
-          "rev"
-        ],
-        "additionalProperties": false
-      },
+      "description": "Restore file to specific revision via Composio OAuth2. Use when the user asks to restore a Dropbox file to the exact revision the user selected; if they say previous version, list revisions first, then call this tool with the selected rev from the returned data. Returns provider data including pagination; never infer all pages were read.",
       "execution": {
         "mode": "background"
       },
@@ -613,18 +430,6 @@
       "name": "create_shared_link",
       "title": "Create shared link",
       "description": "Create shared link via Composio OAuth2. Use when the user asks to create a shared link after approving the access change. Returns provider data including pagination; never infer all pages were read. Shared links are already available through the card Open/Copy controls. Use the returned summary for a brief reply; do not rebuild the URL or print it in a second formatted response. Reuse the exact returned URL for revocation. Never repeat a completed write because narration formatting failed.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "path"
-        ],
-        "additionalProperties": false
-      },
       "execution": {
         "mode": "background"
       },
@@ -675,41 +480,12 @@
     {
       "name": "list_shared_links",
       "title": "List shared links",
-      "description": "List shared links via Composio OAuth2. Use when the user asks to inspect existing Dropbox shared links. Returns provider data including pagination; never infer all pages were read. Shared links are already available through the card Open/Copy controls. Use the returned summary for a brief reply; do not rebuild the URL or print it in a second formatted response. Reuse the exact returned URL for revocation. Never repeat a completed write because narration formatting failed.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string"
-          },
-          "cursor": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
-      }
+      "description": "List shared links via Composio OAuth2. Use when the user asks to inspect existing Dropbox shared links. Returns provider data including pagination; never infer all pages were read. Shared links are already available through the card Open/Copy controls. Use the returned summary for a brief reply; do not rebuild the URL or print it in a second formatted response. Reuse the exact returned URL for revocation. Never repeat a completed write because narration formatting failed."
     },
     {
       "name": "revoke_shared_link",
       "title": "Revoke shared link",
-      "description": "Revoke shared link via Composio OAuth2. Use when the user asks to revoke the exact Dropbox shared link selected by the user. Returns provider data including pagination; never infer all pages were read.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string",
-            "format": "uri"
-          }
-        },
-        "required": [
-          "url"
-        ],
-        "additionalProperties": false
-      },
+      "description": "Revoke shared link via Composio OAuth2. Use when the user asks to revoke the exact Dropbox shared link selected by the user; if they name a file instead of a URL, list its shared links first, then call this tool with the exact returned URL. Returns provider data including pagination; never infer all pages were read.",
       "execution": {
         "mode": "background"
       },
@@ -815,9 +591,6 @@
         "type": "object",
         "properties": {},
         "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
       }
     },
     {

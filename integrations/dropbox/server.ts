@@ -370,7 +370,7 @@ function linkControls(value, index) {
   return `<div class="db-link-actions"><div class="db-link-buttons"><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open shared link</a><button type="button" data-db-copy="${id}">Copy link</button></div><details><summary>Show link</summary><input id="${id}" type="text" readonly aria-label="Shared link URL" value="${esc(url)}" spellcheck="false"></details><span class="db-link-status" role="status" aria-live="polite"></span></div>`;
 }
 var LINK_CSS = `.db-link-buttons{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px}.db-link-buttons button{border:1px solid var(--line);border-radius:6px;background:var(--fill-2);color:var(--ink-1);padding:5px 9px;font:12px system-ui;cursor:pointer}.db-link-actions summary{margin-top:6px;font-size:11px;color:var(--ink-2);cursor:pointer}.db-link-actions input{box-sizing:border-box;width:100%;margin-top:5px;border:1px solid var(--line);border-radius:5px;background:var(--fill-1);color:var(--ink-1);padding:6px;font:11px ui-monospace,monospace}.db-link-status{display:block;font-size:11px;color:var(--ink-2);margin-top:4px}.db-link-warning{color:#d6a94a}`;
-var LINK_JS = `document.querySelectorAll('[data-db-copy]').forEach(function(button){button.addEventListener('click',async function(){var row=button.closest('.db-link-actions'),input=document.getElementById(button.getAttribute('data-db-copy')),status=row.querySelector('.db-link-status');try{if(!navigator.clipboard||!navigator.clipboard.writeText)throw Error('Unavailable');await navigator.clipboard.writeText(input.value);status.textContent='Copied';}catch(e){row.querySelector('details').open=true;input.focus();input.select();status.textContent='Link selected. Use Copy from the context menu, or your system copy shortcut.';}});});`;
+var LINK_JS = `document.querySelectorAll('[data-db-copy]').forEach(function(button){button.addEventListener('click',async function(){var row=button.closest('.db-link-actions'),input=document.getElementById(button.getAttribute('data-db-copy')),status=row.querySelector('.db-link-status');try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(input.value);status.textContent='Copied';return;}}catch(e){}row.querySelector('details').open=true;input.focus();input.select();try{if(document.execCommand('copy')){status.textContent='Copied';return;}}catch(e){}status.textContent='Clipboard access is blocked by VoiceOS. The link is selected; press Ctrl+C or Command+C.';});});`;
 
 // source/presentation.ts
 function responseGuidance(tool) {
@@ -411,8 +411,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 // source/catalog.ts
 import { z } from "zod";
 var VERSION = "20261101_00";
-var BUILD = "dropbox-composio-v26-text-and-native-upload";
-var INTEGRATION_VERSION = "2.0.24";
+var BUILD = "dropbox-composio-v27-foreground-reads";
+var INTEGRATION_VERSION = "2.0.25";
 var path = z.string().refine((p) => p === "" || p.startsWith("/") && !p.endsWith("/") && !p.includes("//") && !/[\u0000-\u001f]/.test(p) && !p.split("/").some((s) => s === "." || s === ".."), "Use an absolute Dropbox path without control characters, dot segments, or a trailing slash");
 var item = path.refine((p) => p.length > 1, "A file or folder path is required; root is protected");
 var text = z.string().min(1);
@@ -428,13 +428,13 @@ var tools = [
   { name: "move_item", title: "Move file or folder", slug: "DROPBOX_MOVE_FILE_OR_FOLDER", schema: { from_path: item, to_path: item }, use: "move or rename a Dropbox file or folder", write: true },
   { name: "delete_item", title: "Delete file or folder", slug: "DROPBOX_DELETE_FILE", schema: { path: item }, use: "delete a Dropbox file or folder; recovery depends on the account plan", write: true },
   { name: "list_revisions", title: "List file revisions", slug: "DROPBOX_LIST_FILE_REVISIONS", schema: { path: item, limit }, collection: "entries", use: "inspect previous versions before restoring a Dropbox file", write: false },
-  { name: "restore_revision", title: "Restore file to specific revision", slug: "DROPBOX_RESTORE_FILE", schema: { path: item, rev: text }, use: "restore a Dropbox file to the exact revision the user selected", write: true },
+  { name: "restore_revision", title: "Restore file to specific revision", slug: "DROPBOX_RESTORE_FILE", schema: { path: item, rev: text }, use: "restore a Dropbox file to the exact revision the user selected; if they say previous version, list revisions first, then call this tool with the selected rev from the returned data", write: true },
   { name: "create_shared_link", title: "Create shared link", slug: "DROPBOX_CREATE_SHARED_LINK", schema: { path: item }, use: "create a shared link after approving the access change", write: true },
   { name: "list_shared_links", title: "List shared links", slug: "DROPBOX_LIST_SHARED_LINKS", schema: { path: item.optional(), cursor: text.optional() }, collection: "links", use: "inspect existing Dropbox shared links", write: false },
   { name: "revoke_shared_link", title: "Revoke shared link", slug: "DROPBOX_REVOKE_SHARED_LINK", schema: { url: z.string().url().refine((s) => {
     const u = new URL(s);
     return u.protocol === "https:" && (u.hostname === "dropbox.com" || u.hostname === "www.dropbox.com");
-  }, "Use a Dropbox HTTPS shared link") }, use: "revoke the exact Dropbox shared link selected by the user", write: true }
+  }, "Use a Dropbox HTTPS shared link") }, use: "revoke the exact Dropbox shared link selected by the user; if they name a file instead of a URL, list its shared links first, then call this tool with the exact returned URL", write: true }
 ];
 var approved = new Set(tools.map((t) => t.slug));
 function parseArgs(tool, args) {
