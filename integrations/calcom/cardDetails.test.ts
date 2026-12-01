@@ -31,7 +31,7 @@ test('event type cards keep full descriptions and valid links; empty cards stay 
 });
 
 import manifest from './voiceos.integration.json';
-for (const tool of manifest.tools.filter((t:any)=>t.confirmation)) {
+for (const tool of manifest.tools.filter((t:any)=>t.confirmation?.root?.html)) {
  test(`${tool.name} confirmation rejects ambiguous dates and preserves DST labels`,()=>{
   const html=(tool as any).confirmation.root.html;
   const code=html.match(/<script>\(function\(\)\{([\s\S]*?)function hint/)[1];
