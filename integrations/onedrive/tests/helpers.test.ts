@@ -278,6 +278,7 @@ describe("local uploads", () => {
     fs.symlinkSync(path.join(home, "Library"), path.join(home, "Downloads/lib"));
     await expect(readLocalUpload("~/Downloads/report.pdf", { home })).rejects.toThrow(/outside them/);
     await expect(readLocalUpload("~/Downloads/lib/Keychains/login.keychain-db", { home })).rejects.toThrow(/outside them/);
+    await expect(readLocalUpload("~/Downloads/lib/Keychains/login", { home })).rejects.toThrow(/outside them/);
     // A missing file outside the allowed folders doesn't list that folder's contents either.
     await expect(readLocalUpload("~/Library/Keychains/login", { home })).rejects.toThrow(/outside them/);
     fs.rmSync(home, { recursive: true, force: true });
