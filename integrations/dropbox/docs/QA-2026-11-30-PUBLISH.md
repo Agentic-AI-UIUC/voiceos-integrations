@@ -2,9 +2,11 @@
 
 Share page: https://api.voiceos.com/integration-share/sP1smIT5hsor/page
 
-On November 30, the public page returned HTTP 200 and displayed **v2.0.26**. The previous 2.0.25 publish attempt was rejected because the 14 Dropbox action definitions had no `inputSchema`. Commit `167d05e` adds the schema to the manifest generator. All three generated manifests now contain 17 tools with object input schemas; the package and installed VoiceOS record also show 2.0.26. The local suite passed **106 tests**, with **one Windows symlink test skipped**.
+On November 30, the public page returned HTTP 200 and displayed **v2.0.26**. The [current install-page screenshot](screenshots/qa-2026-11-30/published-install-page.png) shows a clean Dropbox icon and 17 tools, addressing the visual report in issue #66. The previous 2.0.25 publish attempt was rejected because the 14 Dropbox action definitions had no `inputSchema`. Commit `167d05e` adds the schema to the manifest generator. All three generated manifests now contain 17 tools with object input schemas; the package and installed VoiceOS record also show 2.0.26. The local suite passed **106 tests**, with **one Windows symlink test skipped**.
 
-The screenshots and call summary below are from the **November 30 Windows VoiceOS Preview run of 2.0.25**, before the manifest-only publication fix. They establish the action and card behavior carried into 2.0.26; they do not establish a fresh shared-link install, macOS behavior, live token expiry, or edited confirmation-field dispatch. A fresh install log from the published link is still needed for `scripts/verify-install-log.mjs` dependency parity.
+After installing the published link, the local `shared-integrations/sP1smIT5hsor` folder contained manifest v2.0.26 with 17 tools, `@composio/core` **0.28.0**, and `ajv` **8.17.1** in both `package.json` and installed `node_modules`. The separately supplied 22:46 startup log ended with “Draft installed on your computer. Try it live in Preview” and showed 0.32.0/8.20.0; it is Preview evidence, not the shared installation's first-launch dependency log.
+
+The action screenshots and call summary below are from the **November 30 Windows VoiceOS Preview run of 2.0.25**, before the manifest-only publication fix. They establish the action and card behavior carried into 2.0.26; they do not establish macOS behavior, live token expiry, or edited confirmation-field dispatch. A first-launch log from the shared installation is still needed to run `scripts/verify-install-log.mjs` as written. Mac QA is assigned to the VoiceOS team; the integration author cannot run it locally.
 
 ## Selected cards
 
