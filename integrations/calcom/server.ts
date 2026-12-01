@@ -54,7 +54,7 @@ export function detailTime(value?: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString("en-US", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 }
 
-const server = new McpServer({ name: "calcom-composio", version: "1.1.0" });
+const server = new McpServer({ name: "calcom-composio", version: "1.1.1" });
 const ACCENT = "#292929";
 
 // --- Icons ---
