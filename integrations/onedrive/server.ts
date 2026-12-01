@@ -607,22 +607,25 @@ export function localUploadPath(raw: string, env: UploadEnv = {}): string {
 /** Reads the file to upload, with errors that tell the user what to say instead. */
 export async function readLocalUpload(raw: string, env: UploadEnv = {}): Promise<{ file: string; bytes: Buffer }> {
   const requested = localUploadPath(raw, env);
+  const home = env.home ?? os.homedir();
+  const realHome = await fs.promises.realpath(home);
   let file: string;
   try {
     file = await fs.promises.realpath(requested);
   } catch {
     const dir = path.dirname(requested);
     const want = spokenName(path.basename(requested));
-    const near = await fs.promises.readdir(dir).then(
+    const resolvedDir = await fs.promises.realpath(dir).catch(() => undefined);
+    if (resolvedDir) localUploadPath(resolvedDir, { ...env, home: realHome });
+    const near = resolvedDir ? await fs.promises.readdir(resolvedDir).then(
       (names) => names.filter((n) => !n.startsWith(".") && want && spokenName(n).includes(want)).slice(0, 5),
       () => [] as string[],
-    );
+    ) : [];
     throw new Error(`There's no file at ${requested}.${near.length ? ` Files with a similar name in ${dir}: ${near.join(", ")}.` : ""}`);
   }
   // A link must not lead into a hidden folder or out of the allowed ones.
   // Compare against the resolved home too, in case home itself is a link.
-  const home = env.home ?? os.homedir();
-  const realHome = await fs.promises.realpath(home).catch(() => home);
+
   localUploadPath(file, { ...env, home: realHome });
   const stat = await fs.promises.stat(file);
   if (stat.isDirectory()) throw new Error(`${file} is a folder; upload_file sends one file at a time.`);
@@ -1324,6 +1327,7 @@ registerTool(
       if (!fileName) fileName = localName;
       else if (!path.extname(fileName) && path.extname(localName)) fileName += path.extname(localName);
       const mimetype = mimeTypeOf(fileName);
+      await resolveConnectedAccount(getApiKey());
       const s3key = await stageForComposio(fileName, mimetype, local.bytes);
       created = await composio(
         "ONE_DRIVE_ONEDRIVE_UPLOAD_FILE",
