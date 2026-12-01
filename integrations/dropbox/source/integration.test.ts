@@ -71,7 +71,7 @@ test('MCP discovery, manifest parity, confirmations, real error flag',async()=>{
  const server=createServer(async()=>{throw Error('Provider failed');});const [a,b]=InMemoryTransport.createLinkedPair();
  await server.connect(a);const c=new Client({name:'qa',version:'1'});await c.connect(b);
  try {const listed=await c.listTools();assert.equal(listed.tools.length,17);assert.equal(tools.length,14);assert.deepEqual(listed.tools.map(t=>t.name).sort(),manifest.tools.map((t:any)=>t.name).sort());
- for(const t of tools){const m=manifest.tools.find((x:any)=>x.name===t.name);assert.equal(!!m.confirmation,t.write);assert.match(m.description,/Use when/);}
+ for(const t of tools){const m=manifest.tools.find((x:any)=>x.name===t.name);assert.equal(!!m.confirmation,t.write);assert.match(m.description,/Use when/);assert.equal(m.inputSchema.type,'object');assert.deepEqual(Object.keys(m.inputSchema.properties).sort(),Object.keys(t.schema).sort());}
  const result=await c.callTool({name:'delete_item',arguments:{path:'/a'}});assert.equal(result.isError,true);
  }finally{await c.close();await server.close();}
 });
