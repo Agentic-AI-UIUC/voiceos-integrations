@@ -71,6 +71,18 @@ jobs:
                 else echo "::warning::$msg"
                 fi
               fi
+              # The Actions panel cuts descriptions off after 2 lines (UIUC-25). Keep them short and
+              # user-facing; the agent's instructions belong in the MCP tool description in server.ts.
+              # ponytail: 100 chars approximates 2 lines in the panel; tune if QA still sees "…"
+              long=$(jq -r '.tools[] | select((.description // "") | length > 100)
+                | "\(.name) (\(.description | length) chars)"' voiceos.integration.json)
+              if [ -n "$long" ]; then
+                msg="$dir: these action descriptions are over 100 characters, so the VoiceOS Actions panel cuts them off. Shorten them in voiceos.integration.json and keep the agent instructions in server.ts: $(echo $long | sed 's/) /), /g')"
+                # ponytail: warn on main so merged integrations don't turn main red; PRs must fix it
+                if [ "$EVENT" = pull_request ]; then echo "::error::$msg"; exit 1
+                else echo "::warning::$msg"
+                fi
+              fi
               if [ -f package.json ]; then bun install || exit 1; fi
               bun test
             ); then
