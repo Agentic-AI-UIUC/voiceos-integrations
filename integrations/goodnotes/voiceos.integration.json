@@ -1,0 +1,204 @@
+{
+  "schemaVersion": 1,
+  "id": "com.voiceos.community.goodnotes-pdf",
+  "version": "0.1.0",
+  "name": "Goodnotes",
+  "summary": "Find and read exported notebooks, then prepare dictated pages for import.",
+  "description": "Use a local folder of Goodnotes PDF exports or downloaded cloud backups. Open and read notebooks by page and save new dictated pages for import.",
+  "supportedPlatforms": [
+    "darwin",
+    "win32"
+  ],
+  "publisher": {
+    "id": "pub_user",
+    "name": "Local development"
+  },
+  "runtime": {
+    "kind": "local-mcp",
+    "command": "/bin/zsh",
+    "args": [
+      "run.sh"
+    ]
+  },
+  "permissions": [],
+  "preferences": [
+    {
+      "name": "GOODNOTES_PDF_FOLDER",
+      "title": "Goodnotes PDF folder",
+      "description": "A dedicated local folder of exported PDFs or downloaded PDF backups.",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "GOODNOTES_IMPORT_FOLDER",
+      "title": "Folder for dictated pages",
+      "description": "Optional local folder outside the backup. Defaults to Documents/Goodnotes Imports.",
+      "type": "text",
+      "required": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "find_notes",
+      "title": "Find notebooks",
+      "description": "Find exported notebooks by title or folder name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "default": ""
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 15
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_notes",
+      "title": "Read a page",
+      "description": "Read a numbered page from a notebook PDF, including recognized handwriting.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "notebook": {
+            "type": "string",
+            "description": "Exact relative PDF path from Find notebooks."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "notebook"
+        ]
+      }
+    },
+    {
+      "name": "open_notes",
+      "title": "Open a notebook PDF",
+      "description": "Open the selected notebook export in your default PDF viewer.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "notebook": {
+            "type": "string",
+            "description": "Exact relative PDF path from Find notebooks."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "notebook"
+        ]
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Open this notebook PDF?",
+          "children": [
+            {
+              "type": "text",
+              "text": "{{notebook}}"
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Open PDF",
+                  "role": "confirm"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "prepare_note_page",
+      "title": "Prepare a dictated page",
+      "description": "Save dictated notes as a new PDF page to import into a Goodnotes notebook.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "text"
+        ]
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Prepare a page for Goodnotes",
+          "children": [
+            {
+              "type": "textField",
+              "label": "Title",
+              "bind": "{{title}}",
+              "required": true
+            },
+            {
+              "type": "textField",
+              "label": "Dictated notes",
+              "bind": "{{text}}",
+              "multiline": true,
+              "required": true
+            },
+            {
+              "type": "text",
+              "text": "Saves a new PDF. Import it into your notebook with Add Page → Import."
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Save PDF",
+                  "role": "confirm"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
