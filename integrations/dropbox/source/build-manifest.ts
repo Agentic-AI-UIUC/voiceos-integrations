@@ -15,7 +15,7 @@ m.tools=tools.map(t=>{
  const inputSchema=zodToJsonSchema(z.object(t.schema).strict(),{$refStrategy:'none'});delete inputSchema.$schema;
  const card=t.write?confirmationCard(t):undefined;
  // Native footer actions and input bindings are rendered and executed by VoiceOS.
- return {name:t.name,title:t.title,description:`${t.title} via Composio OAuth2. Use when the user asks to ${t.use}. Returns provider data including pagination; never infer all pages were read.${responseGuidance(t)}`,...(t.write||t.name==='read_file'?{execution:{mode:'background'}}:{}),...(card?{confirmation:card}: {})};
+ return {name:t.name,title:t.title,description:`${t.title} via Composio OAuth2. Use when the user asks to ${t.use}. Returns provider data including pagination; never infer all pages were read.${responseGuidance(t)}`,inputSchema,...(t.write||t.name==='read_file'?{execution:{mode:'background'}}:{}),...(card?{confirmation:card}: {})};
 });
 m.tools.push(...accountTools.map(t=>({name:t.name,title:t.title,description:t.description,inputSchema:{type:'object',properties:{},additionalProperties:false},...(t.write?{execution:{mode:'background'},confirmation:accountConfirmation(t.name as 'connect_account'|'disconnect_account')}: {})})));
 writeFileSync(new URL('./voiceos.integration.json',import.meta.url),JSON.stringify(m,null,2)+'\n');
