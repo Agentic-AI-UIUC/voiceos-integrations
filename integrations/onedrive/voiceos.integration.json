@@ -89,7 +89,7 @@
     {
       "name": "list_files",
       "title": "List files and folder contents",
-      "description": "List files and folders inside a Microsoft OneDrive folder (root by default). Use when the user asks what's in their OneDrive or in a specific folder, or wants to browse directories. Don't use it to find a file by name or topic (\"find my budget\"); use search_files for that. Each item comes back with a `path` to pass to download_file, create_share_link, or delete_file.",
+      "description": "Use when browsing files and folders in OneDrive.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -107,7 +107,7 @@
     {
       "name": "search_files",
       "title": "Search files",
-      "description": "Search Microsoft OneDrive for files and folders by keyword (matches names, metadata, and file contents). Use when the user wants to find, look for, or locate a file (\"find a book\" → query 'book') and doesn't name its folder. Each result has an `id` (and usually a `path`) to pass to download_file, create_share_link, or delete_file.",
+      "description": "Use when searching for files or folders by keyword on personal, work, or school accounts.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -128,7 +128,7 @@
     {
       "name": "download_file",
       "title": "Download file",
-      "description": "Download a file from Microsoft OneDrive into the computer's Downloads folder (never overwrites; adds ' (1)' if the name is taken). Use when the user asks to download, save locally, or fetch a OneDrive file. Call it directly with the name the user said (with or without extension, optionally with its folder); don't search first. If several files match, the error lists them.",
+      "description": "Use when saving a OneDrive file in Downloads on this computer.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -149,7 +149,7 @@
     {
       "name": "read_file",
       "title": "Read file contents",
-      "description": "Read the text of a Microsoft OneDrive file so you can summarize it, answer questions about it, or quote from it. Works with Word, Excel, PowerPoint, PDF, and plain-text files (txt, md, csv, json, code); not images or scanned PDFs. Use when the user asks what a OneDrive file says, wants it summarized, or asks a question about its contents; then answer from the returned document_text (the card is only a preview). Call it directly with the name the user said (with or without extension, optionally with its folder); don't search first. If several files match, the error lists them.",
+      "description": "Use when reading text from a supported OneDrive document.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -170,7 +170,7 @@
     {
       "name": "upload_file",
       "title": "Upload file",
-      "description": "Upload a file from the user's computer to Microsoft OneDrive (any type: PDF, Word, Excel, images, …, up to 20 MB), or create a new text file (e.g. .txt or .md) from text the user dictates or that you compose. Use when the user asks to upload, send, back up, or copy a file from their computer to OneDrive (pass local_path, e.g. '~/Downloads/Report.pdf'), or to create, write, or save a note or text file in OneDrive (pass file_name and content). Never overwrites: if the name is taken OneDrive picks a new one, which the result reports.",
+      "description": "Use when uploading a local file from an allowed folder or saving a dictated note.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -206,7 +206,7 @@
     {
       "name": "create_folder",
       "title": "Create folder",
-      "description": "Create a new folder in Microsoft OneDrive. Use when the user asks to create, make, or add a folder in OneDrive. If the name is taken OneDrive picks a new one, which the result reports.",
+      "description": "Use when creating a named folder in OneDrive.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -236,7 +236,7 @@
     {
       "name": "create_share_link",
       "title": "Create share link",
-      "description": "Create a sharing link for a Microsoft OneDrive file or folder and copy it to the clipboard. Use when the user asks to share a file, get a link to it, or let someone view or edit it. By default anyone who has the link can open it; pass audience 'organization' when the user wants only people in their work or school organization. Call it directly with the name the user said (with or without extension, optionally with its folder); don't search first. If several files match, the error lists them.",
+      "description": "Use when choosing the audience and permissions for a OneDrive sharing link.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -278,7 +278,7 @@
     {
       "name": "delete_file",
       "title": "Delete file",
-      "description": "Delete a file or folder in Microsoft OneDrive (moves it to the OneDrive recycle bin, where it can be restored). Use when the user asks to delete, remove, or trash a OneDrive item. Requires the exact path or id from list_files/search_files — never guess one from a bare name.",
+      "description": "Use when moving a file or folder to the OneDrive recycle bin.",
       "inputSchema": {
         "type": "object",
         "properties": {
