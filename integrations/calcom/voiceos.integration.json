@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.calcom-composio",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "name": "Cal.com",
   "summary": "Manage Cal.com bookings, event types, and availability via Composio OAuth2.",
   "description": "Schedule, cancel, reschedule bookings, view event types, and check availability on Cal.com through your Composio OAuth2 connection.",
@@ -41,7 +41,7 @@
     {
       "name": "get_bookings",
       "title": "Get bookings",
-      "description": "Retrieve upcoming scheduled Cal.com bookings and meetings for the authenticated user. Use when the user asks what meetings, calls, or appointments are scheduled; for my next meeting pass limit 1. Each booking's id is its Cal.com UID, used by cancel_booking and reschedule_booking.",
+      "description": "List upcoming, past, or cancelled meetings, optionally filtered by attendee.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -68,7 +68,7 @@
     {
       "name": "create_booking",
       "title": "Create booking",
-      "description": "Schedule a new meeting on Cal.com for an attendee (name, email) at a start time. Use when the user requests to schedule or book a meeting. Cal.com names the booking after its event type; the title is added to the booking notes. Without eventTypeId, the event type whose length matches duration is used.",
+      "description": "Schedule a meeting for an attendee at a chosen time.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -123,7 +123,7 @@
     {
       "name": "cancel_booking",
       "title": "Cancel booking",
-      "description": "Cancel an existing Cal.com booking by its UID (the id from get_bookings) with an optional reason. Use when the user requests to cancel or remove a meeting; call get_bookings first if you don't have the UID.",
+      "description": "Review and cancel a booking, with an optional reason.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -197,7 +197,7 @@
     {
       "name": "reschedule_booking",
       "title": "Reschedule booking",
-      "description": "Move an existing Cal.com booking (by UID, the id from get_bookings) to a new start time. Use when the user asks to reschedule, move, or postpone an appointment. Cal.com issues a new UID for the moved booking.",
+      "description": "Move a booking to a new time after reviewing the meeting details.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -246,7 +246,7 @@
     {
       "name": "get_event_types",
       "title": "Get event types",
-      "description": "Fetch configured Cal.com event types showing durations and booking link slugs. Use when the user asks what booking links or event types are set up.",
+      "description": "See your booking links, event types, and meeting lengths.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -260,7 +260,7 @@
     {
       "name": "get_availability",
       "title": "Get availability",
-      "description": "Check open Cal.com time slots for an event type between two dates. Use when the user asks what times they are free or available for meetings. Without eventTypeId, the default 30-minute (or first) event type is used.",
+      "description": "Find open meeting times for a booking link within a date range.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -286,7 +286,7 @@
     {
       "name": "create_event_type",
       "title": "Create event type",
-      "description": "Create a new Cal.com booking link and event type with a title, slug, and duration. Use when the user asks to create or set up a new booking link.",
+      "description": "Create a booking link with a title, URL slug, and meeting length.",
       "inputSchema": {
         "type": "object",
         "properties": {
