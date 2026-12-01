@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { preparePage } from "./server.ts";
+import { addShortcuts, bookmarkUrl, preparePage, reviewCard, stageDictation } from "./server.ts";
 import manifest from "./voiceos.integration.json";
 
 const cwd = path.dirname(fileURLToPath(import.meta.url));
@@ -47,7 +47,7 @@ async function call(name: string, args: Record<string, unknown>) {
 test("stdio MCP discovery matches the host manifest and both writes and opening require review", async () => {
   expect((await client.listTools()).tools.map(t => t.name).sort()).toEqual(manifest.tools.map(t => t.name).sort());
   expect(manifest.tools.every(t => t.description.length <= 100)).toBe(true);
-  expect(manifest.tools.filter(t => t.confirmation).map(t => t.name)).toEqual(["open_notes", "prepare_note_page"]);
+  expect(manifest.tools.filter(t => t.confirmation).map(t => t.name)).toEqual(["open_notes", "stage_dictation", "prepare_note_page"]);
 });
 test("spoken keywords match nested folders and preserve ambiguous results", async () => {
   const {data} = await call("find_notes", {query: "BIOLOGY"});
@@ -108,4 +108,86 @@ test("unprintable dictation is reported before any PDF is saved", async () => {
   expect(failed).toBe(true);
   expect(data.error).toContain("font");
   expect(await fs.readdir(imports)).toEqual(before);
+});
+
+test("pairs an original with its PDF by relative name and preserves link-only notes", async () => {
+  await fs.writeFile(path.join(library, "Biology/Plant cells.url"), "[InternetShortcut]\r\nURL=https://web.goodnotes.com/s/fixtureOnly\r\n");
+  await fs.writeFile(path.join(library, "Biology/Week 5.url"), "[InternetShortcut]\nURL=https://web.goodnotes.com/s/otherFixture\n");
+  const found = (await call("find_notes", {query: "biology"})).data;
+  expect(found.items.find((n: {notebook:string}) => n.notebook === source)).toMatchObject({original: true, readable: true});
+  expect(found.items.find((n: {title:string}) => n.title.endsWith("Week 5"))).toMatchObject({original: true, readable: false});
+  expect(found.notebooks).not.toContain("Biology/Plant cells.url");
+  expect(JSON.stringify(found)).not.toContain("fixtureOnly");
+  expect((await call("read_notes",{notebook:"Biology/Week 5.url"})).data.error).toContain("searchable PDF");
+  expect((await call("read_notes",{notebook:"Biology/Plant cells.url"})).data.text).toContain("Chloroplasts");
+});
+
+test("invalid bookmarks cannot launch or replace the clipboard and originals never fall back silently", async () => {
+  const key = "Invalid.url";
+  for (const url of ["file:///private/tmp", "https://web.goodnotes.com.example.org/s/example", "https://user@web.goodnotes.com/s/example"]) {
+    await fs.writeFile(path.join(library,key), "[InternetShortcut]\nURL="+url);
+    for (const tool of ["open_notes", "stage_dictation"]) {
+      const r = await call(tool, tool==="open_notes" ? {notebook:key} : {notebook:key, text:"sample"});
+      expect(r.failed).toBe(true);
+      expect(r.data.error).toContain("HTTPS note link");
+    }
+  }
+  expect((await call("open_notes", {notebook:"Biology seminar.pdf",destination:"original"})).failed).toBe(true);
+});
+
+test("reads Windows Internet Shortcuts and Mac property-list bookmarks", async () => {
+  const original = process.env.GOODNOTES_PDF_FOLDER;
+  process.env.GOODNOTES_PDF_FOLDER = library;
+  try {
+    const url = "https://share.goodnotes.com/s/sample";
+    await fs.writeFile(path.join(library,"Original.url"), Buffer.from("\uFEFF[InternetShortcut]\r\nURL="+url+"\r\n", "utf16le"));
+    expect(await bookmarkUrl("Original.url")).toBe(url);
+    if (process.platform === "darwin") {
+      await fs.writeFile(path.join(library,"Original.webloc"), '<?xml version="1.0"?><plist version="1.0"><dict><key>URL</key><string>'+url+'</string></dict></plist>');
+      expect(await bookmarkUrl("Original.webloc")).toBe(url);
+    }
+  } finally {
+    if (original === undefined) delete process.env.GOODNOTES_PDF_FOLDER; else process.env.GOODNOTES_PDF_FOLDER = original;
+  }
+});
+
+test("Shortcuts are paired by title and ambiguous listings are rejected atomically", () => {
+  const id="e66ca468-b0c3-441c-a070-ec6621a77fed";
+  const notes = new Map([[source.slice(0,-4), { name:source.slice(0,-4), pdf:source }]]);
+  const line = `Biology/Plant cells (${id})`;
+  expect(() => addShortcuts(notes, line+"\n"+line)).toThrow("unique");
+  expect(notes.get(source.slice(0,-4))).not.toHaveProperty("shortcut");
+  addShortcuts(notes,line+"\n");
+  expect(notes.get(source.slice(0,-4))).toMatchObject({pdf:source, shortcut:id});
+});
+
+test("dictation copies the reviewed text once after opening and leaves the paste to the student", async () => {
+  const events:string[] = [];
+  const text = "β cells release insulin.\nReview Friday.";
+  const note = {name:"Plant cells", pdf:source};
+  const copy = async (value:string) => {events.push(value);};
+  const done = await stageDictation(note, text, async () => {events.push("open"); return "shortcut";}, copy);
+  expect(events).toEqual(["open",text]);
+  expect(done).toMatchObject({status:"ready_to_paste", route:"shortcut", notebook:source});
+  expect(done.next).toContain("paste");
+  const manual = await stageDictation(note,text,async () => null,copy);
+  expect(manual.next).toContain("Open this note in Goodnotes");
+  events.length = 0;
+  await expect(stageDictation(note,text,async () => {throw new Error("unavailable");},copy)).rejects.toThrow("unavailable");
+  expect(events).toHaveLength(0);
+});
+
+test("review cards in the host manifest match the editable UI", () => {
+  for (const t of manifest.tools) {
+    if (!t.confirmation) continue;
+    const card = reviewCard(t.name as Parameters<typeof reviewCard>[0]);
+    expect(t.confirmation.root).toMatchObject({type:"widget", html:card.html, height:card.height});
+    expect(card.height).toBeLessThanOrEqual(420);
+  }
+});
+
+test("dictation for the current note requires no library and never launches another note", async () => {
+  const data = await stageDictation(undefined, "Cell walls", async () => {throw new Error("Unexpected launch");},
+    async text => { expect(text).toBe("Cell walls"); });
+  expect(data).toMatchObject({notebook:null, title:"Current note", route:null, status:"ready_to_paste"});
 });
