@@ -3,7 +3,10 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { renderCustom, markHtml, esc, clip } from "./widgetKit.ts";
 
-import { resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Shared disclosure helpers live here because Studio regenerates widgetKit.ts.
@@ -51,7 +54,7 @@ export function detailTime(value?: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString("en-US", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 }
 
-const server = new McpServer({ name: "calcom-composio", version: "1.0.0" });
+const server = new McpServer({ name: "calcom-composio", version: "1.1.0" });
 const ACCENT = "#292929";
 
 // --- Icons ---
@@ -169,11 +172,30 @@ const WRITE_SLUGS = new Set(["CAL_POST_NEW_BOOKING_REQUEST", "CAL_CANCEL_BOOKING
 const UNCERTAIN_WRITE =
   "Composio stopped responding partway through, so this may or may not have gone through. Check your Cal.com bookings before trying again.";
 
-function normalizeBaseUrl(raw?: string): string {
-  const v = (raw || "").trim().replace(/\/+$/, "");
-  // Saved settings from older versions point at the retired v1/v2 APIs.
-  if (!v || /\/api\/v[12]$/.test(v)) return DEFAULT_BASE_URL;
-  return v;
+/** Publish a complete identity atomically, including when two servers start together. */
+export function installUserId(home = (process.platform === "win32" ? process.env.USERPROFILE : process.env.HOME) || homedir()): string {
+  const dir = join(home, ".voiceos");
+  const file = join(dir, "calcom-user-id");
+  const read = () => {
+    const id = readFileSync(file, "utf8").trim();
+    if (!/^voiceos-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) {
+      throw new Error("The saved Cal.com install identity is invalid.");
+    }
+    return id;
+  };
+  try { return read(); } catch (e: any) { if (e.code !== "ENOENT") throw e; }
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const id = `voiceos-${randomUUID()}`;
+  const temp = join(dir, id + ".tmp");
+  writeFileSync(temp, id + "\n", { mode: 0o600, flag: "wx" });
+  try {
+    linkSync(temp, file);
+  } catch (e: any) {
+    if (e.code !== "EEXIST") throw e;
+  } finally {
+    unlinkSync(temp);
+  }
+  return read();
 }
 
 function stripUndefined<T extends Record<string, unknown>>(o: T): Partial<T> {
@@ -215,17 +237,8 @@ function humanizeCode(msg: string): string {
   return /^[a-z]+(_[a-z]+)+$/.test(code) ? code.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) + "." : msg;
 }
 
-class ComposioClient {
-  private baseUrl: string;
-  private accountId?: string;
-  /** Composio user the Cal.com account was connected under (setting, or looked up). */
-  private userId?: string;
-
-  constructor(private apiKey: string, baseUrl?: string, connectedAccountId?: string, userId?: string) {
-    this.baseUrl = normalizeBaseUrl(baseUrl);
-    this.accountId = connectedAccountId?.trim() || undefined;
-    this.userId = userId?.trim() || undefined;
-  }
+export class ComposioClient {
+  constructor(private apiKey: string, private userId: string) {}
 
   /**
    * `write` marks calls that change Cal.com. If one of those times out or hits
@@ -235,8 +248,9 @@ class ComposioClient {
     const started = Date.now();
     let res: Response;
     try {
-      res = await fetch(`${this.baseUrl}${path}`, {
+      res = await fetch(`${DEFAULT_BASE_URL}${path}`, {
         method: init.method,
+        redirect: "error",
         headers: { "x-api-key": this.apiKey, "Content-Type": "application/json" },
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
         signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -256,58 +270,69 @@ class ComposioClient {
     if (res.status === 401 || res.status === 403) {
       throw new ComposioSetupError(`Composio rejected the API key: ${msg}. Check COMPOSIO_API_KEY in the integration settings.`);
     }
-    if (res.status === 410) {
-      throw new ComposioSetupError(`This Composio API version is retired (${msg}). Clear the "Composio API Base URL" setting to use ${DEFAULT_BASE_URL}.`);
-    }
-    if (res.status === 404 && path.startsWith("/connected_accounts/")) {
-      throw new ComposioSetupError(
-        `Composio has no connected account "${decodeURIComponent(path.split("/")[2].split("?")[0])}". ` +
-        "Clear the \"Connected Account ID\" setting to auto-detect it, or copy the right ID from platform.composio.dev (Connected Accounts).",
-      );
-    }
     if (res.status === 429) throw new Error("Composio is rate-limiting requests right now. Wait a minute and try again.");
     if (res.status >= 500) throw new Error(init.write ? `${UNCERTAIN_WRITE} (HTTP ${res.status})` : `Composio is having trouble right now (HTTP ${res.status}). Try again shortly.`);
     throw new Error(`Composio error ${res.status}: ${msg}`);
   }
 
-  /**
-   * Composio v3.1 requires the connection's user_id alongside connected_account_id
-   * ("User ID is required with connected account"), so resolve both together.
-   */
-  async getAccount(): Promise<{ connected_account_id: string; user_id: string }> {
-    if (this.accountId && this.userId) return { connected_account_id: this.accountId, user_id: this.userId };
-
-    if (!this.accountId) {
-      const active = await this.request(`/connected_accounts?toolkit_slugs=${TOOLKIT}&statuses=ACTIVE&limit=5`, { method: "GET" });
-      const item = active?.items?.[0];
-      if (!item?.id) return this.explainMissingAccount();
-      this.accountId = item.id;
-      this.userId ||= item.user_id || "";
+  private async accounts(): Promise<{id: string; status: string}[]> {
+    const query = new URLSearchParams({ toolkit_slugs: TOOLKIT, user_ids: this.userId });
+    const accounts: {id: string; status: string}[] = [];
+    const seen = new Set<string>();
+    for (;;) {
+      const page = await this.request(`/connected_accounts?${query}`, { method: "GET" });
+      if (!Array.isArray(page?.items)) throw new UnexpectedShapeError("its connection list");
+      for (const item of page.items) {
+        if ((item.user_id && item.user_id !== this.userId) || (item.toolkit?.slug && item.toolkit.slug !== TOOLKIT)) continue;
+        if (!/^[a-zA-Z0-9_-]+$/.test(item.id ?? "") || typeof item.status !== "string") {
+          throw new UnexpectedShapeError("a connection");
+        }
+        accounts.push({ id: item.id, status: item.status });
+      }
+      if (!page.next_cursor) return accounts;
+      if (seen.has(page.next_cursor)) throw new UnexpectedShapeError("its connection cursor");
+      seen.add(page.next_cursor);
+      query.set("cursor", page.next_cursor);
     }
-
-    // Composio is phasing user_id out of the list response; the single-account endpoint is the next source.
-    if (!this.userId) {
-      const acct = await this.request(`/connected_accounts/${encodeURIComponent(this.accountId!)}`, { method: "GET" });
-      this.userId = acct?.user_id || acct?.userId || "";
-    }
-    if (!this.userId) {
-      throw new ComposioSetupError(
-        "Composio needs the user ID your Cal.com account was connected under, and didn't return one. " +
-        "Find it on the Cal connection in platform.composio.dev (Connected Accounts → User ID) and put it in the integration's \"Composio User ID\" setting.",
-      );
-    }
-    log(`using connected account ${this.accountId} (user ${this.userId})`);
-    return { connected_account_id: this.accountId!, user_id: this.userId };
   }
 
-  /** Nothing active: say why, so the user knows what to fix. */
-  private async explainMissingAccount(): Promise<never> {
-    const any = await this.request(`/connected_accounts?toolkit_slugs=${TOOLKIT}&limit=5`, { method: "GET" });
-    const other = any?.items?.[0];
-    if (other) {
-      throw new ComposioSetupError(`Your Cal.com connection in Composio is ${other.status}${other.status_reason ? ` (${other.status_reason})` : ""}. Reconnect Cal.com at platform.composio.dev.`);
+  async getAccount() {
+    const active = (await this.accounts()).filter(a => a.status === "ACTIVE");
+    if (active.length > 1) throw new ComposioSetupError("Multiple Cal.com accounts are linked to this install. Ask VoiceOS to disconnect Cal.com, then connect one account.");
+    if (!active.length) throw new ComposioSetupError("Ask VoiceOS to connect Cal.com, then finish signing in.");
+    return { connected_account_id: active[0].id, user_id: this.userId };
+  }
+
+  async accountAction(name: "connection_status" | "connect_account" | "disconnect_account") {
+    const accounts = await this.accounts();
+    if (name === "disconnect_account") {
+      for (const account of accounts) {
+        await this.request(`/connected_accounts/${account.id}`, { method: "DELETE" });
+      }
+      return { connected: false, message: "Cal.com is disconnected from this install." };
     }
-    throw new ComposioSetupError("No Cal.com account is connected in Composio. Connect the Cal toolkit at platform.composio.dev, then try again.");
+    const active = accounts.filter(a => a.status === "ACTIVE");
+    if (active.length > 1) throw new ComposioSetupError("Multiple Cal.com accounts are linked. Disconnect Cal.com, then reconnect one account.");
+    if (active.length) return { connected: true, message: "Cal.com is connected." };
+    if (name === "connection_status") {
+      const pending = accounts.some(a => ["INITIATED", "INITIALIZING"].includes(a.status));
+      return { connected: false, message: pending ? "Cal.com sign-in is unfinished. Ask to connect Cal.com to continue." : "Cal.com is disconnected. Ask to connect Cal.com." };
+    }
+
+    const configs = await this.request("/auth_configs?toolkit_slug=cal", { method: "GET" });
+    const oauth = configs?.items?.find((c: any) => c.status === "ENABLED" && c.auth_scheme === "OAUTH2");
+    let configId = oauth?.id;
+    if (!configId) {
+      const created = await this.request("/auth_configs", { method: "POST", body: {
+        toolkit: { slug: TOOLKIT }, auth_config: { type: "use_composio_managed_auth", name: "Cal.com (VoiceOS)" },
+      } });
+      configId = created?.auth_config?.id ?? created?.id;
+      if (!configId) throw new UnexpectedShapeError("the OAuth configuration");
+    }
+    const link = await this.request("/connected_accounts/link", { method: "POST", body: { auth_config_id: configId, user_id: this.userId } });
+    const url = new URL(link.redirect_url);
+    if (url.protocol !== "https:" || !url.hostname.endsWith(".composio.dev")) throw new Error("Composio returned an invalid sign-in link.");
+    return { connected: false, url: url.href, message: "Open the sign-in link, then ask VoiceOS for your Cal.com connection status." };
   }
 
   /** Run a Composio CAL_* tool and return its unwrapped payload. Throws on any failure. */
@@ -360,7 +385,7 @@ function looksLikeAuthFailure(text: string): boolean {
 
 function reconnectError(detail: string): ComposioSetupError {
   return new ComposioSetupError(
-    `Cal.com no longer accepts the saved login — the connection expired or was revoked (${clip(detail, 120)}). Reconnect Cal.com at platform.composio.dev, then try again.`,
+    `Cal.com no longer accepts the saved login — the connection expired or was revoked (${clip(detail, 120)}). Ask VoiceOS to disconnect and reconnect Cal.com.`,
   );
 }
 
@@ -371,18 +396,13 @@ class UnexpectedShapeError extends Error {
 
 let cachedClient: ComposioClient | undefined;
 
-/** One client per server process, so the connected-account lookup happens once, not on every call. */
+/** Recheck the install’s accounts on each operation so disconnect takes effect immediately. */
 function getComposio(): ComposioClient {
   const apiKey = process.env.COMPOSIO_API_KEY?.trim();
   if (!apiKey) {
     throw new ComposioSetupError("Missing COMPOSIO_API_KEY. Add your Composio API key in the integration settings.");
   }
-  cachedClient ??= new ComposioClient(
-    apiKey,
-    process.env.COMPOSIO_BASE_URL,
-    process.env.CALCOM_CONNECTED_ACCOUNT_ID,
-    process.env.COMPOSIO_USER_ID,
-  );
+  cachedClient ??= new ComposioClient(apiKey, installUserId());
   return cachedClient;
 }
 
@@ -627,14 +647,10 @@ function humanError(message: string): string {
 /** The one thing the user has to go and fix, as the card's heading. */
 function setupTitle(message: string): string {
   if (/API key/i.test(message)) return /Missing/i.test(message) ? "Add your Composio API key" : "Check your Composio API key";
-  if (/user ID/i.test(message)) return "Composio User ID needed";
-  if (/Connected Account ID/.test(message)) return "Check the Connected Account ID";
-  if (/API version is retired/i.test(message)) return "Update the Composio API URL";
-  if (/No Cal\.com account is connected/i.test(message)) return "Connect Cal.com in Composio";
   return "Reconnect Cal.com";
 }
 
-/** `setup` = the user must fix their Composio key/connection (shows the dashboard link); otherwise a plain failure. */
+/** `setup` = the user must fix their Composio key/connection; otherwise a plain failure. */
 function renderAuthErrorCard(message: string, setup = true) {
   const text = clip(humanError(message), 280);
   const lines = Math.min(6, Math.ceil(text.length / 46));
@@ -645,10 +661,9 @@ function renderAuthErrorCard(message: string, setup = true) {
       <div>
         <b>${setup ? setupTitle(message) : "Couldn't complete that"}</b>
         <p>${esc(text)}</p>
-        ${setup ? `<a class="cal-btn" href="https://platform.composio.dev" target="_blank">Open Composio ${ICON.external}</a>` : ""}
       </div>
     </div>`;
-  return card(body, 42 + 2 + 24 + 18 + 2 + lines * 17 + (setup ? 35 : 0) + 8 + 6);
+  return card(body, 42 + 2 + 24 + 18 + 2 + lines * 17 + 8 + 6);
 }
 
 function renderBookingsCard(bookings: any[], status = "upcoming") {
@@ -868,6 +883,26 @@ function fail(tool: string, err: any) {
   if (err instanceof ComposioSetupError) cachedClient = undefined;
   const card = renderAuthErrorCard(message, err instanceof ComposioSetupError);
   return { isError: true, content: [{ type: "text" as const, text: JSON.stringify({ error: message, ...glance(card) }) }] };
+}
+
+const accountTools = {
+  connect_account: ["Connect Cal.com", "Use when the user asks to connect or sign in to Cal.com on this install."],
+  connection_status: ["Cal.com connection status", "Use when the user asks whether Cal.com is connected."],
+  disconnect_account: ["Disconnect Cal.com", "Use when the user asks to disconnect Cal.com from this install."],
+} as const;
+
+for (const name of Object.keys(accountTools) as (keyof typeof accountTools)[]) {
+  const [title, description] = accountTools[name];
+  server.registerTool(name, { title, description, inputSchema: {} }, async () => {
+    try {
+      const result = await getComposio().accountAction(name);
+      const link = result.url ? `<a class="cal-btn" href="${esc(result.url)}" target="_blank" rel="noopener noreferrer">Connect Cal.com ${ICON.external}</a>` : "";
+      const body = `${header("Cal.com", chip("Account"))}<div class="cal-note"><div><p>${esc(result.message)}</p>${link}</div></div>`;
+      return ok({ connected: result.connected, message: result.message }, card(body, link ? 156 : 112));
+    } catch (error) {
+      return fail(name, error);
+    }
+  });
 }
 
 // 1. Get bookings (READ - No Confirmation)
@@ -1166,6 +1201,6 @@ server.registerTool(
 // Importable for renderer tests; normal Bun and tsx launches still start stdio.
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   await server.connect(new StdioServerTransport());
-  log(`server ready (Composio ${normalizeBaseUrl(process.env.COMPOSIO_BASE_URL)}, tz ${LOCAL_TZ})`);
+  log(`server ready (Composio ${DEFAULT_BASE_URL}, tz ${LOCAL_TZ})`);
 }
 export { renderBookingsCard, renderEventTypesCard, toIsoOrThrow, validateDate, resolveEventType, server };

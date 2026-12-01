@@ -4,15 +4,11 @@ Manage bookings, booking links (event types), and availability through Composio.
 
 ## Setup
 
-Connect the Cal toolkit in your Composio account at https://platform.composio.dev.
-In VoiceOS, supply your Composio API key in the integration setup. The connected
-account ID and Composio user ID are optional when automatic detection succeeds.
-Use the explicit account ID when your workspace has multiple Cal connections.
-`.env.example` documents the supported fields; VoiceOS injects preferences as
-environment variables. A standalone `.env` file is not required.
+Enter your Composio API key in VoiceOS, ask “connect Cal.com”, and follow the sign-in link. Each install uses a private identity saved under `~/.voiceos/calcom-user-id`. After upgrading from 1.0, connect once in VoiceOS to link the account to this install.
 
 ## Tools
 
+- `connect_account`, `connection_status`, and `disconnect_account` manage the link for this install.
 - `get_bookings`: upcoming, past, or cancelled meetings; optional attendee filter.
 - `create_booking`: book a meeting for an attendee after confirmation.
 - `cancel_booking`: cancel a booking by UID after confirmation.
@@ -34,7 +30,7 @@ bun server.ts
 ```
 
 Mac and Windows launchers are included. Live UI verification was performed on Mac;
-Windows execution has not yet been verified. The 85 automated tests (179 assertions) cover real MCP handlers with mocked HTTP,
+Windows execution has not yet been verified. The automated tests cover real MCP handlers with mocked HTTP,
 strict dates and offsets, both DST boundaries, 23/25-hour availability days,
 MCP input validation, booking-identity checks, provider/auth/network failures,
 uncertain write outcomes, and card/confirmation rendering. These simulated cases
@@ -47,12 +43,9 @@ that no upcoming QA booking remained after cancellation. Screenshots include eac
 write confirmation/result and an invalid-email provider error. The QA event type
 `voiceos-qa-20261114` remains for reviewer testing. See [live test evidence](screenshots/README.md).
 
-## Remaining review items
+## Release 1.1.0
 
-- Publish the integration and add its VoiceOS share link before submission.
-- Complete Windows QA.
-- Confirmation widgets currently use the existing widget format rather than
-  native cards with Cancel buttons.
+The [published VoiceOS integration](https://api.voiceos.com/integration-share/GvVBLLHArsr5/page) includes seven scheduling tools and three account tools. Disconnecting the account and cancelling a booking both use native confirmation cards with a Cancel button. Windows QA is pending.
 
 ## Validation and timezone behavior
 
@@ -75,7 +68,3 @@ rejection, missing-offset rejection, explicit-link duration mismatch rejection,
 UTC rescheduling, guarded cancellation, and an empty upcoming QA lookup. Live DST
 Sunday availability queries returned no slots; exact DST-hour behavior is covered
 by automated tests, not by successful live bookings during those hours.
-
-The corrected manifest date hint still needs a successful Studio refresh: its
-rebuild service was unavailable during the final live UI check. Server validation
-is active and was verified live. See TESTING.md for the exact distinction.

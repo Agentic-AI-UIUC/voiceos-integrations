@@ -1,19 +1,27 @@
 import {test, expect, beforeAll, beforeEach, afterAll} from 'bun:test';
+import {mkdtempSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {server, toIsoOrThrow, detailTime} from './server.ts';
 
 // Exercise the real MCP handlers. Only the external HTTP boundary is simulated.
 const originalFetch=globalThis.fetch;
-const envKeys=['COMPOSIO_API_KEY','CALCOM_CONNECTED_ACCOUNT_ID','COMPOSIO_USER_ID'];
+const testHome=mkdtempSync(join(tmpdir(),'cal-qa-'));
+const envKeys=['HOME','USERPROFILE','COMPOSIO_API_KEY'];
 const originalEnv=Object.fromEntries(envKeys.map(k=>[k,process.env[k]]));
 const client=new Client({name:'calcom-tests',version:'1'});
 let calls:any[]=[], mode='', booking:any;
 const eventTypes=[{id:42,title:'QA',slug:'qa',length:15},{id:43,title:'Long',slug:'long',length:40}];
 const initialBooking=()=>({uid:'qa-uid',title:'QA meeting',start:'2027-03-15T14:00:00Z',status:'accepted',attendees:[{name:'QA'}]});
 beforeAll(async()=>{
- process.env.COMPOSIO_API_KEY='test-key';process.env.CALCOM_CONNECTED_ACCOUNT_ID='test-account';process.env.COMPOSIO_USER_ID='test-user';
+ process.env.COMPOSIO_API_KEY='test-key';process.env.HOME=testHome;process.env.USERPROFILE=testHome;
  globalThis.fetch=(async(url:any,init:any)=>{
+  if (new URL(url).pathname.endsWith('/connected_accounts')) {
+    expect(new URL(url).searchParams.get('user_ids')).toMatch(/^voiceos-/);
+    return Response.json({items:[{id:'test-account',status:'ACTIVE'}]});
+  }
   const body=init.body?JSON.parse(init.body):{};const slug=String(url).split('/').pop();calls.push({slug,body});
   if(mode==='write-network' && slug==='CAL_POST_NEW_BOOKING_REQUEST')throw new TypeError('Connection lost after dispatch');
   if(mode==='write-timeout' && slug==='CAL_POST_NEW_BOOKING_REQUEST')throw new DOMException('Timed out','TimeoutError');
@@ -39,13 +47,13 @@ beforeAll(async()=>{
  const [a,b]=InMemoryTransport.createLinkedPair();await server.connect(b);await client.connect(a);
 });
 beforeEach(()=>{calls=[];mode='';booking=initialBooking();});
-afterAll(async()=>{await client.close();await server.close();globalThis.fetch=originalFetch;for(const k of envKeys){if(originalEnv[k]===undefined)delete process.env[k];else process.env[k]=originalEnv[k];}});
+afterAll(async()=>{await client.close();await server.close();globalThis.fetch=originalFetch;rmSync(testHome,{recursive:true,force:true});for(const k of envKeys){if(originalEnv[k]===undefined)delete process.env[k];else process.env[k]=originalEnv[k];}});
 async function call(name:string,args:any={}){const r:any=await client.callTool({name,arguments:args});return {...r,data:JSON.parse(r.content[0].text)};}
 const create=(extra:any={})=>({title:'QA',start:'2027-03-15T09:00:00-05:00',name:'QA',email:'qa@example.com',eventTypeId:'42',duration:15,...extra});
 const edit=(extra:any={})=>({bookingId:'qa-uid',title:'QA meeting',startTime:'2027-03-15T09:00:00-05:00',currentStartTime:'2027-03-15T09:00:00-05:00',attendeeName:'QA',newStartTime:'2027-03-15T10:00:00-05:00',...extra});
 const writes=()=>calls.filter(c=>['CAL_CANCEL_BOOKING_VIA_UID','CAL_RESCHEDULE_BOOKING_BY_UID','CAL_POST_NEW_BOOKING_REQUEST'].includes(c.slug));
 
-test('all seven tools exposed over MCP',async()=>expect((await client.listTools()).tools).toHaveLength(7));
+test('manifest and MCP expose the same tools',async()=>expect((await client.listTools()).tools.map(t=>t.name).sort()).toEqual((await Bun.file(new URL('./voiceos.integration.json',import.meta.url)).json()).tools.map((t:any)=>t.name).sort()));
 for(const value of ['2027-03-14T02:30:00','2027-11-07T01:30:00','2027-03-14','March 14 2027','2027-02-29T09:00:00Z','2027-04-31T09:00:00Z','2027-01-01T24:00:00Z','2027-01-01T12:60:00Z','2027-01-01T12:00:60Z','2027-01-01T12:00:00+24:00'])test(`reject invalid or offset-free start ${value}`,()=>expect(()=>toIsoOrThrow(value,'start')).toThrow());
 for(const [input,output] of [
  ['2027-03-14T01:30:00-06:00','2027-03-14T07:30:00.000Z'],

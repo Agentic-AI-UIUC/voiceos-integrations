@@ -46,7 +46,7 @@ This is broad risk-based coverage, not every possible combination. Named-zone in
 ## Screenshots
 Right-side-only recaptures of actual VoiceOS screenshots. Images 01–16 are the initial live sweep; 17 onward document expanded checks. No synthetic result cards are presented as live evidence.
 
-## Studio refresh limitation
+## Studio refresh limitation observed in 1.0.0
 The installed server passed the missing-offset and duration guards. VoiceOS Studio
 continued displaying its cached, older confirmation date hint after server restart
 and editor reopen. A manifest-only Studio rebuild then failed with “Integration
@@ -58,3 +58,9 @@ confirmation-only check.
 The corrected manifest was also rendered in a browser at 388px width; the invalid
 input displayed the expected correction hint. Its screenshot is labelled as a local
 render check, separate from the live Studio evidence.
+
+## December 1 review verification (1.1.0)
+
+VoiceOS on macOS discovered 10 MCP tools. The status card reported that the new install identity was disconnected, the connect tool returned a hosted sign-in button, and choosing Cancel on the disconnect card cancelled the request. Completing provider consent and disconnecting a signed-in account were not exercised live. The VoiceOS share page reports 1.1.0 on the original channel.
+
+The bundled Bun 1.3.14 runtime passed 90 tests (276 assertions), including install identity persistence, account scoping, managed OAuth link creation, the pinned request origin, and both native confirmation footers. See the [published receipt](screenshots/29-published-1-1.jpg), [status](screenshots/30-connection-status.jpg), [connect](screenshots/31-connect-account.jpg), and [disconnect confirmation](screenshots/32-disconnect-account.jpg).
