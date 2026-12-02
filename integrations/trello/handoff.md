@@ -1,0 +1,96 @@
+# Trello: handoff
+
+A VoiceOS integration for Trello that goes through Composio (Composio-managed sign-in). All runtime code is in
+`server.ts`; `AGENTS.md` has the file layout and the dev loop.
+
+## Terms
+
+- **Composio**: a third-party service that stores each user's Trello token and runs Trello API calls for us. We never
+  see the token.
+- **user_id / connected account**: Composio files each linked Trello account under a user_id. Each install gets its
+  own (`voiceos-<uuid>`, saved in `~/.voiceos/trello-composio-user.json` so an update can't lose it).
+- **Typed action**: one of Composio's prebuilt Trello actions, such as `TRELLO_ADD_CARDS`. Every Trello call uses one,
+  and only the 15 in `TRELLO_ACTIONS`; `tests/manifest.test.ts` fails if the code calls any other.
+- **Confirmation card**: the editable card VoiceOS shows before a tool that changes something runs. They're declarative
+  `card`s (not HTML widgets), so the footer has a real Cancel button. Every input has a label, and destructive cards
+  say so in red text (VoiceOS ignores the confirm button's color).
+- **Time budget**: VoiceOS gives a tool call about 20 s. Each call runs inside one 17 s budget shared by all its
+  Composio requests (6 s each at most), so a slow Composio can't make a call run past VoiceOS's limit.
+
+## Setup
+
+1. Paste a Composio API key into the integration's Setup page: platform.composio.dev, **Platform** workspace (not For
+   You), **API Keys**. Local dev can use `.env` instead (see `.env.example`).
+2. Say "connect Trello". The card shows a **Connect Trello** link; approve access in the browser. The first connect
+   creates the Composio-managed Trello auth config if the project has none.
+3. `bun install && bun test`.
+
+## Tools
+
+Every tool that changes something shows a confirmation card first. Before changing anything, the server re-reads the
+card and refuses if its name doesn't match what the card showed. The same goes for the target board and list
+(`move_card`, `create_card`), the member, including "me" (`assign_card`, `unassign_card`), and the checklist item's
+exact name (`check_item`). A write that times out, gets no readable answer, or hits a Trello 5xx says the outcome is
+unknown, not that it failed.
+
+| Tool | What the user can do | Confirms |
+|---|---|---|
+| `list_boards` | List open boards (starred first, natural number order) with their lists | |
+| `get_board` | A board's lists with card counts, plus its members (with ids) and labels | |
+| `list_cards` | Cards on a board, or in one list, with members and due dates ("in progress" and "todo" match Doing and To Do) | |
+| `my_cards` | Cards assigned to me, overdue and soonest first; optionally only those due by the end of day N | |
+| `search_cards` | Search open cards by words, optionally on one board | |
+| `get_card` | One card: description, due date, members, checklists, latest comments (local dates, usernames), and the board's members; by id, short link or name ("the login ticket" works). Finds archived cards when no open card matches, so "restore the X card" works later | |
+| `create_card` | New card in a list, with optional description and due date, assigned to the user or to nobody | ✓ |
+| `update_card` | Rename, replace or clear the description, set or clear the due date (a bare date keeps the card's time) | ✓ |
+| `move_card` | Move to another list, on the same board or another; the result has the old list for "move it back" | ✓ |
+| `archive_card` / `restore_card` | Archive a card, or bring it back | ✓ |
+| `add_comment` | Comment on a card | ✓ |
+| `add_checklist_item` | Add a checklist item to the card's checklist, a named one, or a new one | ✓ |
+| `check_item` | Mark a checklist item done or not done (editable on the card) | ✓ |
+| `assign_card` / `unassign_card` | Add or remove a member, or "me" (a first name is enough) | ✓ |
+| `connect_account` / `connection_status` / `disconnect_account` | Manage the Composio connection; the sign-in link goes on the card only | disconnect ✓ |
+
+Results the model reads carry `today` and `time_zone`, and each due date comes with `due_relative` ("yesterday", "in
+3 days"), so the model can work out "Friday" or "push it a week". Names in results and errors are marked as data,
+not instructions. Error cards use plain words, with no ids or HTTP codes; the model gets the precise reason.
+
+## Tests
+
+`bun test` runs 298 tests against an in-memory Trello behind a fake Composio, calling the real server over MCP:
+
+- `reads`, `writes`, `account`, `core`, `manifest`: each tool, the name checks, timeouts, the connect flow, dates
+  across DST and time zones, key redaction, and the manifest staying in sync with `server.ts`.
+- `hardening`: the second review's fixes and the gaps a mutation run found (what restore and untick actually send, whole-name
+  rules for writes, the "me" check, which write failures are "unknown", due-date boundaries, the time budget).
+- `ux-*`: the five QA passes: card layout in the notch (`ux-cards`), confirmation cards against VoiceOS's own schema
+  and rendering rules (`ux-confirmations`), 40 voice conversations (`ux-flows`), edge cases, slow and failing
+  services and Composio's real action schemas (`ux-edge`), and a pre-review (`ux-review`). Tests marked `// Fixed:`
+  pin a deficiency QA found.
+
+## Not done yet
+
+- **Live run (Nov 22, 2026)**: every tool was run against a real Trello account through Composio on a scratch board
+  ("VoiceOS Test"), and each change was checked in Trello afterward. Confirmed live:
+  - Composio returns card `members` on my-cards and search results, accepts `desc: ""` and `due: "null"` for
+    clearing, and creates the managed Trello auth config on first connect.
+  - `TRELLO_GET_BOARDS_MEMBERS_BY_ID_BOARD` is broken in Composio (every call fails with "unexpected keyword argument
+    'metadata'"), so board members are read through `TRELLO_GET_BOARDS_BY_ID_BOARD` instead.
+  - Trello search lags a few minutes behind changes. A card made a minute ago is found through the recently used
+    boards; a card archived a minute ago is found by searching without `is:archived` and checking `closed`.
+  - The first Composio call right after signing in took over 6 s once (two requests timed out); later calls took
+    0.4-2.4 s. Name lookups take 1.5-4.5 s.
+  - Not checked live: whether Composio supports `/refresh` for Trello, and disconnect (it would end the test
+    connection).
+- **Marking a card complete** (Trello's due-date checkbox): `TRELLO_UPDATE_CARDS_BY_ID_CARD` has no `dueComplete`
+  field. For now, users move cards to a Done list.
+- **Labels** aren't settable yet (`TRELLO_ADD_CARDS_ID_LABELS_BY_ID_CARD` exists if we want it).
+- **Card heights**: declared heights are within 15 px of the rendered ones, but often 5–14 px off, so a card can
+  shift slightly as it appears. The estimates come from the shared `widgetKit.ts` (`vList` row height, `vNote` line
+  width, badges), which every integration copies unchanged, so the fix belongs there for all of them.
+- **Confirmation cards for card writes don't name the board**, so two same-named cards on different boards look
+  alike. The server still checks the card id against the name.
+- **The `get_card` result card has no "open in Trello" link** (its name is the headline instead); list rows do.
+- **Windows** has only been checked by running the Node/tsx path that `run.cmd` falls back to, on macOS.
+- **Before the PR**: a short spoken pass in VoiceOS (tool choice and confirmation cards), republishing 1.0.1 for the
+  share link, screenshots in `ui_images/`, and the task number in the PR title.
