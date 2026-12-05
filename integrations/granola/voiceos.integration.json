@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.granola-composio",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "name": "Granola",
   "summary": "Ask about your Granola meetings: recent meetings, notes, transcripts and search, via Composio.",
   "description": "Read your Granola meeting notes and transcripts by voice, list recent meetings, and ask questions across them. Runs through Composio, so the integration never handles your Granola sign-in.",
@@ -124,22 +124,15 @@
     {
       "name": "search_meetings",
       "title": "Search meetings",
-      "description": "Ask a question about your Granola meetings and get an answer with the meetings it came from.",
+      "description": "Search your Granola meetings by topic, person or keyword and see the best matches.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "query": {
             "type": "string",
             "minLength": 1,
-            "description": "The question or topic, in the user's words"
-          },
-          "meeting_ids": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 10,
-            "description": "Optional meeting IDs (UUIDs) to limit the search to"
+            "maxLength": 500,
+            "description": "What the meetings were about, in the user's words"
           }
         },
         "required": [

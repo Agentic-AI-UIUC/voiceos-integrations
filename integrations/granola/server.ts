@@ -11,23 +11,23 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { renderCustom, renderWidget, vHeader, vList, vNote, vEmpty, markHtml, clip, type Block, type RowItem } from "./widgetKit.ts";
 
-const server = new McpServer({ name: "granola", version: "1.0.6" });
+const server = new McpServer({ name: "granola", version: "1.0.7" });
 const ACCENT = "#b2c248"; // Granola green, sampled from icon.png
 const TOOLKIT = "granola_mcp";
 
 // The only Granola tools this integration runs. The Composio session is limited to them too,
-// so a tool added to the toolkit later can't be called through it.
+// so a tool added to the toolkit later can't be called through it. In December 2026 Granola
+// deprecated list_meetings and query_granola_meetings in favor of search_meetings, which now backs
+// both List recent meetings (browsing by date) and Search meetings (with a query).
 const GRANOLA = {
-  listMeetings: "GRANOLA_MCP_LIST_MEETINGS",
+  searchMeetings: "GRANOLA_MCP_SEARCH_MEETINGS",
   getMeetings: "GRANOLA_MCP_GET_MEETINGS",
   getTranscript: "GRANOLA_MCP_GET_MEETING_TRANSCRIPT",
-  query: "GRANOLA_MCP_QUERY_GRANOLA_MEETINGS",
 } as const;
 type GranolaTool = (typeof GRANOLA)[keyof typeof GRANOLA];
 
 const COMPOSIO_TIMEOUT_MS = 8_000;
 const READ_TIMEOUT_MS = 15_000;
-const SEARCH_TIMEOUT_MS = 25_000; // Granola answers with its own model: about 11 seconds in testing.
 // Connect runs in the foreground (background mode made VoiceOS on Mac show its generic "{}"
 // confirmation, #69), so it waits briefly: long enough for a browser that's already signed in to
 // Granola, and under the 20 seconds after which VoiceOS wants background mode.
@@ -359,11 +359,11 @@ function meetingElements(xml: string): RawMeeting[] {
   // Since December 2026 a list gives each meeting's link once, as
   // url_template="https://notes.granola.ai/d/{id}?…" on <meetings_data>, instead of a url per meeting.
   const urlTemplate = xmlTag(xml, "meetings_data")?.url_template;
-  return [...xml.matchAll(/<meeting\s([^>]*)>([\s\S]*?)<\/meeting>/g)].map(([, attributes, body]) => ({
-    attributes: xmlAttributes(attributes),
-    body,
-    urlTemplate,
-  }));
+  return [...xml.matchAll(/<meeting\s([^>]*)>([\s\S]*?)<\/meeting>/g)]
+    .map(([, attributes, body]) => ({ attributes: xmlAttributes(attributes), body, urlTemplate }))
+    // Upcoming calendar events (evt_ IDs) have no notes yet. search_meetings only adds them when the
+    // range reaches past now, which the tools avoid, but they're never meetings to list.
+    .filter(({ attributes }) => !attributes.id?.startsWith("evt_"));
 }
 
 interface Meeting {
@@ -418,7 +418,7 @@ function cardDate(iso: string): string {
   return `${day}, ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
 }
 
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
+const plural = (n: number, word: string, many = `${word}s`): string => `${n} ${n === 1 ? word : many}`;
 
 function checkMeetingIds(ids: string[]): string[] {
   const unique = [...new Set(ids.map((id) => id.trim()))];
@@ -453,6 +453,35 @@ const RANGE_WORDS: Record<(typeof TIME_RANGES)[number], string> = {
 };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
+// A calendar day in this computer's time zone, as YYYY-MM-DD.
+const localDay = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+const addDays = (d: Date, days: number): Date => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
+
+// search_meetings takes from_date and to_date. A range that reaches past now also returns upcoming
+// calendar events, so a range ending today ends at the current time instead.
+function rangeDates(
+  range: (typeof TIME_RANGES)[number],
+  start: string | undefined,
+  end: string | undefined,
+  now = new Date()
+): { from_date: string; to_date: string } {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const monday = addDays(today, -((today.getDay() + 6) % 7));
+  const untilNow = (day: string): string => (day >= localDay(today) ? now.toISOString() : day);
+  switch (range) {
+    case "this_week":
+      return { from_date: localDay(monday), to_date: now.toISOString() };
+    case "last_week":
+      return { from_date: localDay(addDays(monday, -7)), to_date: localDay(addDays(monday, -1)) };
+    case "custom":
+      return { from_date: start ?? "", to_date: untilNow(end ?? "") };
+    case "last_30_days":
+      return { from_date: localDay(addDays(today, -30)), to_date: now.toISOString() };
+  }
+}
+
 server.registerTool(
   "list_recent_meetings",
   {
@@ -472,20 +501,16 @@ server.registerTool(
   },
   async ({ time_range = "last_30_days", start_date, end_date, limit = 10 }, extra) =>
     handle(extra, "Getting your Granola meetings…", "List meetings", async () => {
-      const args: Record<string, unknown> = { time_range };
-      if (time_range === "custom") {
-        if (!start_date || !end_date || !DAY.test(start_date) || !DAY.test(end_date)) {
-          throw new GranolaError("INVALID_INPUT", "For a custom range, give both a start_date and an end_date as YYYY-MM-DD.");
-        }
-        args.custom_start = start_date;
-        args.custom_end = end_date;
+      if (time_range === "custom" && (!start_date || !end_date || !DAY.test(start_date) || !DAY.test(end_date))) {
+        throw new GranolaError("INVALID_INPUT", "For a custom range, give both a start_date and an end_date as YYYY-MM-DD.");
       }
 
-      const xml = granolaText(await runGranola(GRANOLA.listMeetings, args));
-      const all = meetingElements(xml).map(toMeeting).sort(newestFirst);
-      const meetings = all.slice(0, limit);
+      // Without a query, search_meetings browses the range newest first.
+      const args = { ...rangeDates(time_range, start_date, end_date), limit };
+      const xml = granolaText(await runGranola(GRANOLA.searchMeetings, args));
+      const meetings = meetingElements(xml).map(toMeeting).sort(newestFirst).slice(0, limit);
       const pagination = xmlTag(xml, "pagination");
-      const total = Math.max(Number(pagination?.total_count) || 0, all.length);
+      const total = Math.max(Number(pagination?.total_count) || 0, meetings.length);
 
       const card = widget("Granola meetings", [
         vHeader({ title: "Granola meetings", trailing: plural(total, "meeting") }),
@@ -617,58 +642,35 @@ server.registerTool(
 // ---------------------------------------------------------------------------
 // Tool 4: search_meetings
 // ---------------------------------------------------------------------------
-type Source = { citation: number; meeting_id: string; url: string };
-
-// Granola cites notes as [[1]](https://notes.granola.ai/d/<meeting id>?utm_source=mcp), where the ID
-// is a UUID or a not_ public note ID.
-function citedSources(answer: string): Source[] {
-  const sources = new Map<number, Source>();
-  for (const [, n, url, meetingId] of answer.matchAll(
-    /\[\[(\d+)\]\]\((https:\/\/notes\.granola\.ai\/[dt]\/([A-Za-z0-9_-]{1,64})[^)\s]*)\)/gi
-  )) {
-    if (!sources.has(Number(n))) sources.set(Number(n), { citation: Number(n), meeting_id: meetingId, url });
-  }
-  return [...sources.values()];
-}
+const SEARCH_LIMIT = 10;
 
 server.registerTool(
   "search_meetings",
   {
     title: "Search meetings",
     description:
-      "Ask Granola a question about the user's meetings and get an answer with numbered citations to the meetings it came from. Use for open questions such as what was decided, who owns an action item, or what was said about a topic. The cited meeting IDs come back in sources. Takes about 10 seconds.",
+      "Search the user's Granola meetings by topic, person or keyword and get the best matches, each with its ID and an excerpt from its notes. Use when the user asks about a topic, decision, action item or person across meetings and doesn't name one meeting; then read the top matches with get_meeting_notes, or get_transcript for exact quotes, before answering. Searches titles, summaries and private notes, not transcripts.",
     inputSchema: {
-      query: z.string().min(1).describe("The question or topic, in the user's words"),
-      meeting_ids: z
-        .array(z.string())
-        .max(10)
-        .optional()
-        .describe("Optional meeting IDs (UUIDs) to limit the search to"),
+      query: z.string().min(1).max(500).describe("What the meetings were about, in the user's words"),
     },
     annotations: { readOnlyHint: true },
   },
-  async ({ query, meeting_ids }, extra) =>
+  async ({ query }, extra) =>
     handle(extra, "Searching your Granola meetings…", "Search", async () => {
-      const args: Record<string, unknown> = { query };
-      if (meeting_ids?.length) args.document_ids = checkMeetingIds(meeting_ids);
+      // to_date stops at now, so Granola doesn't add upcoming calendar events with no notes yet.
+      const args = { query, limit: SEARCH_LIMIT, to_date: new Date().toISOString() };
+      const xml = granolaText(await runGranola(GRANOLA.searchMeetings, args));
+      // Granola ranks matches by relevance, so keep its order.
+      const meetings = meetingElements(xml).map((raw) => ({
+        ...toMeeting(raw),
+        match: (xmlText(raw.body, "match") ?? "").replace(/\s+/g, " ").trim(),
+      }));
 
-      const raw = granolaText(await runGranola(GRANOLA.query, args, SEARCH_TIMEOUT_MS));
-      // The note tells assistants to call a tool this integration doesn't have.
-      // Both notes are for other assistants: one says to call a tool this integration doesn't have,
-      // the other says Granola deprecated this tool. Neither is part of the answer.
-      const answer = raw.replace(/<(transcript_note|deprecation_notice)>[\s\S]*?<\/\1>/g, "").trim();
-      if (!answer) throw new GranolaError("GRANOLA_ERROR", "Granola didn't return an answer. Try asking another way.");
-      const sources = citedSources(answer);
-
-      const plain = answer.replace(/\s*\[\[\d+\]\]\([^)]*\)/g, "");
-      const bullets = bulletLines(plain).slice(0, 3).map((title): RowItem => ({ title }));
-      const lead = plain.split("\n").find((line) => line.trim() && !/^\s*[-*]\s/.test(line)) ?? "";
-      const body = lead ? [vNote(lead), ...(bullets.length ? [vList(bullets)] : [])] : bullets.length ? [vList(bullets)] : [vNote(plain)];
       const card = widget("Granola search", [
-        vHeader({ title: "Granola search", trailing: sources.length ? plural(sources.length, "source") : undefined, subtitle: query }),
-        ...body,
+        vHeader({ title: "Granola search", trailing: plural(meetings.length, "match", "matches"), subtitle: query }),
+        meetings.length ? vList(meetings.map(meetingRow)) : vEmpty({ title: "No meetings matched" }),
       ]);
-      return result({ query, answer, sources, content_note: CONTENT_NOTE }, card);
+      return result({ query, count: meetings.length, meetings, content_note: CONTENT_NOTE }, card);
     })
 );
 
