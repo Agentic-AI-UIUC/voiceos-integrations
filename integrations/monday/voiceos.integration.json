@@ -48,7 +48,7 @@
           "title": "Connect Monday.com",
           "children": [
             { "type": "text", "text": "Continue in your browser to link Monday.com through Composio. This card checks for approval while open. If already connected, we will verify your saved connection now.", "color": "muted" },
-            { "type": "text", "text": "First time connecting this Monday.com account? An admin needs to install the app once.", "color": "muted" },
+            { "type": "text", "text": "First time connecting this Monday.com account? An admin needs to install the app once.", "variant": "subtitle", "color": "default" },
             { "type": "actions", "items": [
               { "label": "Install app (admin)", "role": "openUrl", "value": "https://auth.monday.com/oauth2/authorize?client_id=96b038435fc029e045f9ba800e66fefa&response_type=install" },
               { "label": "Copy install link", "role": "copy", "value": "https://auth.monday.com/oauth2/authorize?client_id=96b038435fc029e045f9ba800e66fefa&response_type=install" }
