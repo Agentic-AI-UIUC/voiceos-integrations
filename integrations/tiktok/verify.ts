@@ -206,7 +206,10 @@ try {
   for (const t of tools) {
     const entry = manifest.tools.find((m: any) => m.name === t.name);
     const { $schema: _s, ...schema } = t.inputSchema as Record<string, unknown>;
-    check(entry && entry.description === t.description && JSON.stringify(entry.inputSchema) === JSON.stringify(schema), `${t.name}: the manifest carries the server's description and schema`);
+    // The manifest's description is the Actions panel's short line (100 characters or less, UIUC-25); the server's
+    // tools/list keeps the full model-facing description with the conversation rules.
+    check(entry && JSON.stringify(entry.inputSchema) === JSON.stringify(schema), `${t.name}: the manifest carries the server's schema`);
+    check(entry && entry.description.length > 0 && entry.description.length <= 100 && entry.description !== t.description, `${t.name}: the manifest's panel line is ${entry?.description?.length ?? "?"} characters (100 or less)`);
     check((t.description ?? "").length > 40 && (t.description ?? "").includes("Use when"), `${t.name} has a model-facing description that says when to use it`);
   }
 

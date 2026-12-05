@@ -46,6 +46,8 @@ const APPROVED: Record<string, [string, "user" | "agent", number | null]> = {
   post_photos: ["Post photo carousel to TikTok", "user", 180_000],
 };
 const WRITES = ["upload_video", "publish_video", "upload_photos", "post_photos"];
+/** The model-facing description (tools/list, in server.ts); the manifest carries the short panel line instead. */
+const modelDescription = (name: string): string => (TOOL_META as any)[name].description;
 const PHOTO_TOOLS = ["find_recent_images", "prepare_photo_post", "upload_photos", "post_photos"];
 const PHOTO_DISABLED_REASON = "Photo carousels need the media relay, which isn't set up yet.";
 
@@ -250,7 +252,9 @@ describe("tools", () => {
       expect(t.name).toMatch(/^[a-z][a-z0-9_]*$/);
       expect(t.title).toBe(APPROVED[t.name][0]);
       expect(t.title).toBe((TOOL_META as any)[t.name].title);
-      expect(t.description).toBe(served.description);
+      // The manifest carries the short panel line (UIUC-25); tools/list serves the full model-facing description.
+      expect(t.description).toBe((TOOL_META as any)[t.name].panel);
+      expect(served.description).toBe(modelDescription(t.name));
       const { $schema: _a, ...schema } = served.inputSchema as any;
       expect(t.inputSchema).toEqual(schema);
       expect(t.inputSchema.type).toBe("object");
@@ -269,10 +273,20 @@ describe("tools", () => {
     }
   });
 
-  test("every description says what the tool does and when to use it, without steering the agent (share review)", () => {
+  test("every Actions-panel description is 100 characters or less, plain and user-facing (UIUC-25)", () => {
+    // The club CI's own check (.github/workflows/ci.yml): the panel cuts a description off after two lines.
+    const steering = /\bnever\b|\bdon't\b|\bstop\b|\bverbatim\b|your reply|spoken yes|go straight|\bUse when\b|Agent-only/i;
+    for (const t of tools) {
+      expect({ tool: t.name, length: t.description.length, ok: t.description.length > 0 && t.description.length <= 100 }).toEqual({ tool: t.name, length: t.description.length, ok: true });
+      expect({ tool: t.name, steering: t.description.match(steering)?.[0] ?? null }).toEqual({ tool: t.name, steering: null });
+      expect(t.description).toMatch(/\.$/);
+    }
+  });
+
+  test("every model-facing description says what the tool does and when to use it, without steering the agent (share review)", () => {
     // Phrasings the share review rejected on October 28, 2026, and their kin.
     const steering = /\bnever\b|\bdon't\b|\bstop\b|\bverbatim\b|your reply|spoken yes|go straight/i;
-    for (const t of tools) {
+    for (const t of tools.map((x) => ({ name: x.name, description: modelDescription(x.name) }))) {
       // "Use when …": the exact phrase VoiceOS's tooling and #16's review checks look for.
       expect(t.description).toContain("Use when");
       // Our own cap: VoiceOS 0.1.40 doesn't cut descriptions (manifest schema: string min 1; the tool catalog sends
@@ -502,8 +516,8 @@ describe("conversation: the transcript hook and the rules the agent reads", () =
   });
 
   test("the write descriptions carry the conversation contract: vocabulary, latest wins, the video in progress, one line naming it", () => {
-    const up = byName.upload_video.description;
-    const post = byName.publish_video.description;
+    const up = modelDescription("upload_video");
+    const post = modelDescription("publish_video");
     for (const words of ["draft", "send it to my phone", "I'll finish it in the app", "turns a post card back into drafts"]) expect(up).toContain(words);
     for (const words of ["post, publish, put it up, go live or share it on my profile", "make it a post", "actually post it", "query_creator_info"]) {
       expect(post).toContain(words);
@@ -517,23 +531,23 @@ describe("conversation: the transcript hook and the rules the agent reads", () =
     // question, with privacy left empty: TikTok's audit wants no audience preselected (QA, PR 47), so the agent is no
     // longer told to fill in SELF_ONLY when the user asks for more than the account allows.
     for (const name of WRITES) {
-      expect(byName[name].description).toContain("calling this again at once with it applied: the old card is gone once the user speaks");
-      expect(byName[name].description).toMatch(/approval is by clicking/i);
+      expect(modelDescription(name)).toContain("calling this again at once with it applied: the old card is gone once the user speaks");
+      expect(modelDescription(name)).toMatch(/approval is by clicking/i);
       // A widget's receipt refuses a spoken yes, so the photo writes can promise it sends nothing. A native card (the
       // video writes) has no receipt; what a yes in words does there is VoiceOS's call, so they make no such promise.
-      if (NATIVE_CARD_TOOLS.has(name as WriteTool)) expect(byName[name].description).not.toContain("a yes in words sends nothing");
-      else expect(byName[name].description).toContain("a yes in words sends nothing");
+      if (NATIVE_CARD_TOOLS.has(name as WriteTool)) expect(modelDescription(name)).not.toContain("a yes in words sends nothing");
+      else expect(modelDescription(name)).toContain("a yes in words sends nothing");
     }
     for (const name of ["publish_video", "post_photos"]) {
-      expect(byName[name].description).toMatch(/show the card with privacy empty as the question/);
+      expect(modelDescription(name)).toMatch(/show the card with privacy empty as the question/);
       const privacyText = byName[name].inputSchema.properties.privacy_level.description;
       expect(privacyText).toContain("show the card with privacy_level empty, so the user picks");
-      for (const text of [byName[name].description, privacyText]) expect(text).not.toMatch(/Only me card|card with SELF_ONLY/);
+      for (const text of [modelDescription(name), privacyText]) expect(text).not.toMatch(/Only me card|card with SELF_ONLY/);
     }
     expect(CAPABILITY_GUIDANCE).toContain("a request for public shows the card again with privacy left empty");
     expect(CAPABILITY_GUIDANCE).not.toContain("Only me card");
-    expect(byName.query_creator_info.description).toContain("make it a post");
-    expect(byName.fetch_publish_status.description).toMatch(/can't become a post.*offer to post the same video directly/);
+    expect(modelDescription("query_creator_info")).toContain("make it a post");
+    expect(modelDescription("fetch_publish_status")).toMatch(/can't become a post.*offer to post the same video directly/);
     const privacy = byName.publish_video.inputSchema.properties.privacy_level.description;
     for (const [words, level] of [["just me", "SELF_ONLY"], ["Friends", "MUTUAL_FOLLOW_FRIENDS"], ["Followers", "FOLLOWER_OF_CREATOR"], ["everyone", "PUBLIC_TO_EVERYONE"]]) {
       expect(privacy).toContain(words);
