@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.granola-composio",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "name": "Granola",
   "summary": "Ask about your Granola meetings: recent meetings, notes, transcripts and search, via Composio.",
   "description": "Read your Granola meeting notes and transcripts by voice, list recent meetings, and ask questions across them. Runs through Composio, so the integration never handles your Granola sign-in.",
@@ -35,7 +35,7 @@
     {
       "name": "COMPOSIO_API_KEY",
       "title": "Composio API key",
-      "description": "API key from your Composio dashboard (Settings, API Keys). Needs session and connected-account access.",
+      "description": "Composio API key (Settings, API Keys). It needs Session management (read and write), Session tool execution (write), read access to Tools, Toolkits and Auth configs, and read and write access to Connected accounts.",
       "type": "password",
       "required": true
     },
@@ -51,7 +51,7 @@
     {
       "name": "list_recent_meetings",
       "title": "List recent meetings",
-      "description": "List the user's Granola meetings with their IDs, titles, dates and participants, newest first. Use when the user asks what meetings they had, wants to pick a meeting, or you need a meeting ID for get_meeting_notes or get_transcript. Defaults to the last 30 days.",
+      "description": "List your recent Granola meetings with their dates and participants (last 30 days by default).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -85,7 +85,7 @@
     {
       "name": "get_meeting_notes",
       "title": "Get meeting notes",
-      "description": "Get Granola's notes for specific meetings: the AI summary, the user's own notes, participants and date. Use when the user asks for a meeting's notes, summary, decisions or action items and you have its ID from list_recent_meetings or search_meetings. Takes up to 10 meeting IDs.",
+      "description": "Read a Granola meeting's AI summary, your own notes and who attended.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -107,7 +107,7 @@
     {
       "name": "get_transcript",
       "title": "Get transcript",
-      "description": "Get the word-for-word transcript of one Granola meeting. Use only when the user wants exact wording or what someone literally said; for summaries use get_meeting_notes or search_meetings. Needs a meeting ID from list_recent_meetings or search_meetings. Very long transcripts are cut short.",
+      "description": "Get the word-for-word transcript of a Granola meeting.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -124,7 +124,7 @@
     {
       "name": "search_meetings",
       "title": "Search meetings",
-      "description": "Ask Granola a question about the user's meetings and get an answer with numbered citations to the meetings it came from. Use for open questions such as what was decided, who owns an action item, or what was said about a topic. The cited meeting IDs come back in sources. Takes about 10 seconds.",
+      "description": "Ask a question about your Granola meetings and get an answer with the meetings it came from.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -150,7 +150,7 @@
     {
       "name": "connect_account",
       "title": "Connect Granola",
-      "description": "Connect the user's Granola account by signing in through Composio in the browser. Use when the user asks to connect, link, or sign in to Granola, or after a Granola tool says the connection is missing or expired. If Granola is already connected, it only verifies that.",
+      "description": "Sign in to Granola in your browser to connect it to VoiceOS.",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -197,7 +197,7 @@
     {
       "name": "connection_status",
       "title": "Granola account",
-      "description": "Show whether Granola is connected, with Connect, Disconnect and Refresh controls. Use when the user asks about their Granola account, connection status, or an expired or revoked sign-in. Read only: it never starts a sign-in.",
+      "description": "Show whether Granola is connected, with Connect, Disconnect and Refresh buttons.",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -207,7 +207,7 @@
     {
       "name": "disconnect_account",
       "title": "Disconnect Granola",
-      "description": "Disconnect the user's Granola account: revokes access where Composio supports it and removes the connection. Use only when the user explicitly asks to disconnect, unlink or sign out of Granola. Never changes anything in Granola.",
+      "description": "Disconnect your Granola account from VoiceOS. Nothing in Granola changes.",
       "inputSchema": {
         "type": "object",
         "properties": {}

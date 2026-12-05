@@ -86,6 +86,19 @@ describe("manifest", () => {
     expect(readFileSync(join(ROOT, "run.cmd"), "utf8")).toContain("server.ts");
   });
 
+  // CI fails a PR over 100 characters, because the VoiceOS Actions panel cuts them off (UIUC-25).
+  test("keeps every action description to 100 characters or less", () => {
+    for (const tool of manifest.tools) {
+      expect(tool.description.trim().length).toBeGreaterThan(0);
+      expect(tool.description.length).toBeLessThanOrEqual(100);
+    }
+  });
+
+  test("tells the user which permissions the Composio key needs", () => {
+    const key = manifest.preferences.find((p: any) => p.name === "COMPOSIO_API_KEY");
+    expect(key.description).toContain("Session tool execution (write)");
+  });
+
   test("declares exactly the four approved tools plus the three account tools", () => {
     expect(manifest.tools.map((t: any) => t.name)).toEqual([...APPROVED_TOOLS, ...ACCOUNT_TOOLS]);
   });
@@ -147,12 +160,15 @@ describe("connected account", () => {
     await server.client.close();
   });
 
-  test("the server exposes the same tools, descriptions and inputs as the manifest", async () => {
+  // The manifest's descriptions are short, for the Actions panel (UIUC-25). The agent gets the full
+  // instructions from the MCP tool descriptions in server.ts.
+  test("the server exposes the same tools and inputs as the manifest, with fuller descriptions for the agent", async () => {
     const { tools } = await server.client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...APPROVED_TOOLS, ...ACCOUNT_TOOLS].sort());
     for (const tool of tools) {
       const declared = manifest.tools.find((t: any) => t.name === tool.name);
-      expect(tool.description).toBe(declared.description);
+      expect(tool.description).toContain("Use ");
+      expect(tool.description!.length).toBeGreaterThan(declared.description.length);
       expect(Object.keys(tool.inputSchema.properties ?? {}).sort()).toEqual(Object.keys(declared.inputSchema.properties).sort());
     }
   });
@@ -163,11 +179,15 @@ describe("connected account", () => {
     expect(lastArguments(server, "GRANOLA_MCP_LIST_MEETINGS")).toEqual({ time_range: "last_30_days" });
     expect(r.body.meetings.map((m: any) => m.id)).toEqual([IDS.standup, IDS.planning, IDS.retro]);
     expect(r.body).toMatchObject({ count: 3, total: 3, has_more: false });
+    // Links come from <meetings_data url_template>, and the date from meeting_at (Dec 2026 format).
     expect(r.body.meetings[1]).toMatchObject({
       title: "Q4 Planning & Budget",
       participants: "Shah, Priya (note creator) from Acme (priya@example.com), Sam Lee (sam@example.com)",
-      url: `https://notes.granola.ai/d/${IDS.planning}`,
+      url: `https://notes.granola.ai/d/${IDS.planning}?utm_source=mcp`,
     });
+    for (const m of r.body.meetings) expect(m.date).toMatch(/^[A-Z][a-z]{2} \d{1,2}, (\d{4}, )?\d{1,2}:\d{2}\s[AP]M$/);
+    expect(r.html).toContain(`href="https://notes.granola.ai/d/${IDS.standup}?utm_source=mcp"`);
+    expect(r.text).not.toContain("deprecat");
     expect(r.block.type).toBe("widget");
     expect(r.html).toContain("Daily standup");
     expect(r.html).toContain("Q4 Planning &amp; Budget");
@@ -199,6 +219,23 @@ describe("connected account", () => {
     expect(r.isError).toBe(true);
     expect(r.body.code).toBe("INVALID_INPUT");
     expect(executed(server).length).toBe(before);
+  });
+
+  // QA's Dec 4 bug: list returns not_ IDs, which notes and transcript used to refuse.
+  test("get_meeting_notes and get_transcript accept the not_ ID that list_recent_meetings returns", async () => {
+    const list = await run(server, "list_recent_meetings", {});
+    const id = list.body.meetings[0].id;
+    expect(id).toMatch(/^not_/);
+
+    const notes = await run(server, "get_meeting_notes", { meeting_ids: [id] });
+    expect(notes.isError).toBe(false);
+    expect(lastArguments(server, "GRANOLA_MCP_GET_MEETINGS")).toEqual({ meeting_ids: [id] });
+    expect(notes.body.meetings[0]).toMatchObject({ id, title: "Daily standup", private_notes: "" });
+    expect(notes.body.meetings[0].url).toBe(`https://notes.granola.ai/d/${id}?utm_source=mcp`);
+
+    const transcript = await run(server, "get_transcript", { meeting_id: id });
+    expect(transcript.isError).toBe(false);
+    expect(lastArguments(server, "GRANOLA_MCP_GET_MEETING_TRANSCRIPT")).toEqual({ meeting_id: id });
   });
 
   test("get_meeting_notes returns the summary, private notes and participants, without Granola's instructions", async () => {
@@ -301,13 +338,17 @@ describe("connected account", () => {
     expect(r.isError).toBe(false);
     expect(lastArguments(server, "GRANOLA_MCP_QUERY_GRANOLA_MEETINGS")).toEqual({ query: "What did we decide about the beta?" });
     expect(r.body.answer.startsWith("The team agreed to ship the beta on Dec 1.")).toBe(true);
-    expect(r.body.answer).toContain(`[[1]](https://notes.granola.ai/d/${IDS.planning})`);
+    expect(r.body.answer).toContain(`[[1]](https://notes.granola.ai/d/${IDS.planning}?utm_source=mcp)`);
     expect(r.text).not.toContain("search_transcripts");
+    // Granola's deprecation note is for assistants, not part of the answer or the card.
+    expect(r.text).not.toContain("deprecat");
+    // One cited meeting has a UUID and one a not_ ID: both formats come back as sources.
     expect(r.body.sources).toEqual([
-      { citation: 1, meeting_id: IDS.planning, url: `https://notes.granola.ai/d/${IDS.planning}` },
-      { citation: 2, meeting_id: IDS.standup, url: `https://notes.granola.ai/d/${IDS.standup}` },
+      { citation: 1, meeting_id: IDS.planning, url: `https://notes.granola.ai/d/${IDS.planning}?utm_source=mcp` },
+      { citation: 2, meeting_id: IDS.standup, url: `https://notes.granola.ai/d/${IDS.standup}?utm_source=mcp` },
     ]);
     expect(r.html).toContain("2 sources");
+    expect(r.html).toContain("The team agreed to ship the beta");
     expect(r.html).not.toContain("[[1]]");
   });
 
