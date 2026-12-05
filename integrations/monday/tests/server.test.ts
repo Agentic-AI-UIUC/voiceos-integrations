@@ -154,7 +154,7 @@ describe("account tools contract", () => {
         expect(actual.inputSchema.required).toEqual(declared.inputSchema.required);
       } else {
         const roles = declared.confirmation.root.footer[0].items.map((item: { role: string }) => item.role);
-        expect(roles.filter((role: string) => role === "confirm" || role === "cancel").sort()).toEqual(["cancel", "confirm"]);
+        expect(roles).toEqual(actual.name === "connect_account" ? ["openUrl", "copy", "cancel", "confirm"] : ["cancel", "confirm"]);
         expect(declared.execution.mode).toBe("sync");
       }
     }
@@ -578,6 +578,7 @@ describe("connection status", () => {
     ["EXPIRED", "Your Monday.com authorization expired. Connect again to authorize."],
     ["REVOKED", "Your Monday.com authorization was revoked. Connect again to authorize."],
     ["INITIATED", "Finish authorizing Monday.com in your browser, then refresh. If Monday says ‘App is not installed’ or approval does not finish, an admin of this Monday.com account likely needs to install the app once: " + INSTALL_URL],
+    ["FAILED", "Monday.com authorization did not complete. If Monday says ‘App is not installed’ or approval does not finish, an admin of this Monday.com account likely needs to install the app once: " + INSTALL_URL],
   ])("reports %s status accurately without notifications", async (status, message) => {
     state({ ...IDENTITY, accountId: "ca_test" });
     scenario({ accountStatus: status });
@@ -600,6 +601,7 @@ describe("OAuth connection", () => {
     expect(card).toMatchObject({ type: "widget", label: "Monday.com connection status" });
     expect(card.html).toContain('type: "voiceos:invokeTool", name: "connection_status"');
     expect(card.html).toContain("voiceos:openUrl");
+    expect(card.html).toContain(`<p id="install">Install link:`);
     expect(card.html).toContain(INSTALL_URL.replace("&", "&amp;"));
     const pending = (await invoke("connection_status")).body;
     expect(pending.status).toBe("Authorization pending");

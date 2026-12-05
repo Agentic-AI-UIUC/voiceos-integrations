@@ -2911,7 +2911,7 @@ function pendingAccountCard(message: string) {
   </style>
   <header><span>Monday.com</span><span id="status">Authorization pending</span></header>
   <p id="message" role="status" aria-live="polite"></p>
-  <p id="install" hidden>Install link: <a id="install-link" href="${installHref}">${installHref}</a></p>
+  <p id="install">Install link: <a id="install-link" href="${installHref}">${installHref}</a></p>
   <script>(() => {
     const status = document.getElementById("status");
     const message = document.getElementById("message");
@@ -2921,7 +2921,9 @@ function pendingAccountCard(message: string) {
     let requestTimeout;
     let timer;
     let finished = false;
-    message.textContent = ${initialMessage};
+    const installSuffix = ${JSON.stringify(": " + MONDAY_INSTALL_URL)};
+    const show = text => { message.textContent = text.replace(installSuffix, "."); };
+    show(${initialMessage});
     const install = document.getElementById("install");
     document.getElementById("install-link").addEventListener("click", event => {
       event.preventDefault();
@@ -2933,7 +2935,6 @@ function pendingAccountCard(message: string) {
       if (!canInvoke || finished || document.hidden || requestId) return;
       if (Date.now() >= deadline) {
         message.textContent = "Approval has not finished. This Monday.com account likely needs a one-time install by an admin. After that, ask VoiceOS to check your Monday.com connection.";
-        install.hidden = false;
         return;
       }
       requestId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("_");
@@ -2953,10 +2954,7 @@ function pendingAccountCard(message: string) {
         canInvoke = !!data.capabilities?.invokeTool;
         document.documentElement.dataset.theme = data.theme?.mode ?? "dark";
         if (canInvoke) checkStatus();
-        else if (!finished) {
-          message.textContent = "After approving in your browser, ask VoiceOS to check your Monday.com connection. If it does not connect, an admin of this Monday.com account likely needs to install the app once.";
-          install.hidden = false;
-        }
+        else if (!finished) message.textContent = "After approving in your browser, ask VoiceOS to check your Monday.com connection. If it does not connect, an admin of this Monday.com account likely needs to install the app once.";
         return;
       }
       if (!requestId || data.type !== "voiceos:toolResult" || data.requestId !== requestId ||
@@ -2970,7 +2968,8 @@ function pendingAccountCard(message: string) {
         finished = !["Authorization pending", "INITIATED", "INITIALIZING", "PENDING"].includes(result.status);
         if (finished) {
           status.textContent = result.status;
-          message.textContent = result.message;
+          show(result.message);
+          install.hidden = result.connected;
         }
       }
       if (!finished) timer = setTimeout(checkStatus, 5000);
@@ -3159,7 +3158,9 @@ server.registerTool(
                 ? `Finish authorizing Monday.com in your browser, then refresh. ${MONDAY_INSTALL_HINT}`
                 : status === "Authorization pending"
                   ? `Finish authorizing Monday.com in your browser. This card checks for approval while open. ${MONDAY_INSTALL_HINT}`
-                  : "Monday.com is disconnected. Connect to authorize in your browser.";
+                  : status === "FAILED"
+                    ? `Monday.com authorization did not complete. ${MONDAY_INSTALL_HINT}`
+                    : "Monday.com is disconnected. Connect to authorize in your browser.";
         return { connected: Boolean(connected), status, message };
       },
       false,

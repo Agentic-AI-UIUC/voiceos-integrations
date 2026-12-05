@@ -63,7 +63,7 @@
       "name": "connection_status",
       "visibility": "agent",
       "title": "Monday.com account",
-      "description": "Show whether Monday.com is connected, with Connect, Disconnect, and Refresh controls.",
+      "description": "Show whether your Monday.com account is connected.",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
       "uiCallable": true
     },
@@ -94,7 +94,7 @@
     {
       "name": "get_boards",
       "title": "Get Monday.com boards",
-      "description": "Find your Monday.com boards by name, workspace, state, or visibility.",
+      "description": "Find your Monday.com boards by ID, workspace, state, or visibility.",
       "inputSchema": {
         "type": "object",
         "properties": {
