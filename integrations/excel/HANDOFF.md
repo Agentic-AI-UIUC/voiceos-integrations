@@ -59,3 +59,13 @@ All six action targets are editable with labels above inputs. Related fields sha
 ## Scoped 1.0.6 candidate
 
 [November 16 review fixes](docs/review-fixes-1.0.6.md): address-only confirmation routing, unsupported chart-title removal, strict JSON/empty-matrix rejection. Local version is 1.0.6; SDK remains 0.28.0. Share page now reports 1.0.6 and screenshots 07/17 are refreshed in docs/screenshots/2026-11-16. Author-run live evidence and remaining SDK packaging drift are documented in the linked report. Local suite: 227 pass, one explicit renderer-audit skip, zero failures. Historical evidence above remains separately labeled.
+
+## 1.0.7 release preparation (December 5, 2026)
+
+All ten manifest action descriptions are now 44-70 characters (maximum 100), with a regression test. Detailed agent routing instructions and input descriptions remain in server.ts. MCP, package and manifest versions are aligned at 1.0.7; the SDK version-check suppression remains enabled.
+
+The author republished and installed the shared 1.0.7 release, then successfully listed two worksheets at 13:14 on December 5. The 301 download failure did not recur on that Windows installation. See docs/release-1.0.7/README.md for original screenshots and sanitized log evidence. Keep #25 and #27 open for QA; this smoke test passed an explicit workbook ID and did not test a write timeout.
+
+Before removing the existing integration for the fresh-install check, preserve its owned entry and Setup values securely. Installing your own share previously changed ownership classification; do not erase the authoring copy. Prefer a separate test profile/device. Record the installed version, successful download, ten discovered tools and a read result. If installation still returns 301, report the share ID, time, platform/app version, exact steps and error to the VoiceOS team. Do not include credentials in that report.
+
+Validation for this revision: 228 tests passed, one installed-renderer audit skipped, zero failures; 758 assertions across eleven files using Bun 1.3.14. The bundled VoiceOS Bun path no longer exists, so the runner was supplied through a temporary npm exec package. No live provider calls or VoiceOS UI automation were performed.

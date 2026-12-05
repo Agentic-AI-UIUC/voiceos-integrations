@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.microsoft-excel",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "name": "Microsoft Excel",
   "summary": "View workbooks, read and update cell ranges, manage worksheets, append table rows, and create charts via Composio.",
   "description": "Access Microsoft 365 Excel spreadsheets stored in OneDrive or SharePoint Online using Composio-managed OAuth. Inspect workbook metadata, list and manage worksheets, read and update cell ranges, append data to tables, and generate charts.",
@@ -91,7 +91,7 @@
     {
       "name": "excel_get_workbook",
       "title": "Get workbook",
-      "description": "Retrieve overview metadata and worksheets for an Excel workbook in OneDrive/SharePoint via Composio. Use when the user asks what sheets are in the workbook, wants to view workbook details, or inspect the default spreadsheet.",
+      "description": "Use when the user asks for workbook details.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -113,7 +113,7 @@
     {
       "name": "excel_get_worksheet",
       "title": "Get worksheet",
-      "description": "Get details and properties of a specific worksheet in an Excel workbook by name or ID. Use when the user asks about a particular sheet's position or visibility.",
+      "description": "Use when the user asks for details of a worksheet.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -142,7 +142,7 @@
     {
       "name": "excel_get_range",
       "title": "Get cell range",
-      "description": "Read cell values and dimensions from an Excel worksheet range (e.g. 'A1:C10', 'Sheet1!B2:E6', or 'VoiceOS QA'!A1:B4) via Composio. Use when the user asks to read data, view cells, check a table, or inspect specific numbers or labels from an Excel sheet.",
+      "description": "Use when the user asks to read cells in a worksheet range.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -175,7 +175,7 @@
     {
       "name": "excel_list_worksheets",
       "title": "List worksheets",
-      "description": "List all worksheet tabs in an Excel workbook with their names, positions, and visibility. Use when the user asks what tabs or sheets exist in the spreadsheet.",
+      "description": "Use when the user asks to list worksheet tabs.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -197,7 +197,7 @@
     {
       "name": "excel_create_worksheet",
       "title": "Create worksheet",
-      "description": "Create a new worksheet tab in an Excel workbook. Use when the user asks to add, insert, or create a new sheet or tab. Before confirming, resolve the default workbook with Get workbook and include its returned ID so the user sees the destination. Cancel runs no action.",
+      "description": "Use when the user asks to create a worksheet.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -280,7 +280,7 @@
     {
       "name": "excel_rename_worksheet",
       "title": "Rename worksheet",
-      "description": "Rename an existing worksheet tab in an Excel workbook. Use when the user asks to rename a sheet or change its tab title. Before confirming, resolve the default workbook with Get workbook and include its returned ID so the user sees the destination. Cancel runs no action.",
+      "description": "Use when the user asks to rename a worksheet.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -378,7 +378,7 @@
     {
       "name": "excel_delete_worksheet",
       "title": "Delete worksheet",
-      "description": "Delete a worksheet tab from an Excel workbook. This action permanently deletes sheet data. Use when the user specifically requests to delete or remove a sheet. Before confirming, resolve the default workbook with Get workbook and include its returned ID so the user sees the destination. Cancel runs no action.",
+      "description": "Use when the user asks to permanently delete a worksheet and its data.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -462,7 +462,7 @@
     {
       "name": "excel_update_range",
       "title": "Update cell range",
-      "description": "Write or update Excel cell values. Use when the user asks to write numbers, set values, or update cells in a sheet. When preparing a confirmation, put only the A1 cell address (e.g. A1:B4) in range and put the worksheet name in worksheet_name. Do not include the sheet name in range; the full cell address must remain visible.",
+      "description": "Use when the user asks to write or update cell values.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -570,7 +570,7 @@
     {
       "name": "excel_add_table_rows",
       "title": "Add table rows",
-      "description": "Append new data rows to an existing Excel table (e.g. 'ReleaseQATable' on 'Release QA Verified'). Use when the user asks to insert or append rows to a table. Before confirming, resolve the default workbook with Get workbook and include its returned ID so the user sees the destination. Cancel runs no action.",
+      "description": "Use when the user asks to append rows to an existing Excel table.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -693,7 +693,7 @@
     {
       "name": "excel_create_chart",
       "title": "Create chart",
-      "description": "Create an Excel chart from worksheet cells. Use when the user asks to create, insert, or plot a chart or graph. When preparing a confirmation, put only the A1 cell address (e.g. A1:B4) in range and put the worksheet name in worksheet_name. Do not include the sheet name in range; the full cell address must remain visible.",
+      "description": "Use when the user asks to create a chart from worksheet cells.",
       "inputSchema": {
         "type": "object",
         "properties": {

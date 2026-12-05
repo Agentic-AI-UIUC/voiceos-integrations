@@ -13,10 +13,10 @@ export function renderCustom(options: Parameters<typeof renderBaseCustom>[0]) {
   return card;
 }
 
-const server = new McpServer({ name: "microsoft-excel", version: "1.0.6" });
+const server = new McpServer({ name: "microsoft-excel", version: "1.0.7" });
 const ACCENT = "#107c41"; // Microsoft Excel brand green
 const COMPOSIO_BASE_URL = "https://backend.composio.dev";
-const BUILD_ID = "excel-review-v12-strict-values";
+const BUILD_ID = "excel-review-v13-short-descriptions";
 
 export const APPROVED_COMPOSIO_ACTIONS = {
   excel_get_workbook: "EXCEL_GET_WORKBOOK",
