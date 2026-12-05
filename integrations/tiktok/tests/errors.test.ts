@@ -7,6 +7,7 @@ import {
   isAuthShaped,
   normalizeError,
   privacyLabel,
+  scrub,
   tiktokErrorFrom,
 } from "../src/errors.ts";
 
@@ -222,4 +223,41 @@ test("privacyLabel", () => {
   expect(privacyLabel("self_only")).toBe("Only me");
   expect(privacyLabel("FOLLOWER_OF_CREATOR")).toBe("Followers");
   expect(privacyLabel("WHATEVER")).toBe("WHATEVER");
+});
+
+describe("failure text that says why, safely (QA, PR 47)", () => {
+  test("scrub keeps the words and drops URLs, keys, connection ids and folder paths", () => {
+    expect(scrub("PUT https://temp.example.r2.cloudflarestorage.com/k?X-Amz-Signature=abc failed")).toBe("PUT <url> failed");
+    expect(scrub("key ak_ABCDEFGHIJKL for ca_zD12345678")).toBe("key <key> for <connection>");
+    expect(scrub("ENOENT: no such file or directory, open '/Users/maya/Movies/TikTok QA/clip.mp4'")).toBe("ENOENT: no such file or directory, open 'clip.mp4'");
+    expect(scrub("C:\\Users\\maya\\Videos\\clip.mp4 is in use")).toBe("clip.mp4 is in use");
+    // API routes and protocol names aren't paths on the user's disk.
+    expect(scrub("required for POST /api/v3/files/upload/request.")).toBe("required for POST /api/v3/files/upload/request.");
+    expect(scrub("HTTP/1.1 403 AccessDenied")).toBe("HTTP/1.1 403 AccessDenied");
+    expect(scrub("x".repeat(300), 20)).toHaveLength(20);
+  });
+
+  test("TikTok's own upload refusal shows TikTok's code and words on the card", () => {
+    const e = tiktokErrorFrom({ code: "invalid_file_upload", message: "The file does not meet API specifications.", log_id: "2026120400001" });
+    expect(e.code).toBe("UPLOAD_FAILED");
+    expect(e.card).toBe("Nothing was posted. TikTok said invalid_file_upload: The file does not meet API specifications. Try again in a minute, or export the video again if it keeps failing.");
+  });
+
+  test("an UPLOAD_FAILED with no detail still reads as before", () => {
+    expect(new TikTokError("UPLOAD_FAILED", {}).card).toBe("Nothing was posted. Try again in a minute, or export the video again if it keeps failing.");
+  });
+
+  test("a timeout and a dropped connection say so", () => {
+    expect(new TikTokError("UPLOAD_FAILED", { reason: "timeout", step: "put" }).card).toBe("Nothing was posted. Failed while sending the video to Composio's storage. It ran out of time. Try again on a faster connection.");
+    expect(new TikTokError("UPLOAD_FAILED", { reason: "network", step: "request", cause: "TypeError: fetch failed (ECONNRESET)" }).card).toBe(
+      "Nothing was posted. Failed while asking Composio for an upload slot: TypeError: fetch failed (ECONNRESET). The connection dropped. Check the network, then try again.",
+    );
+  });
+
+  test("Composio's per-key permission refusal is a setup message naming the fix", () => {
+    const e = normalizeError({ composioStatus: 403, slug: "APIKey_InsufficientPermissions", message: 'This route requires "tool_execution" write access, but the key has no access for "tool_execution".' });
+    expect(e.code).toBe("NOT_CONFIGURED");
+    expect(e.detail).toMatchObject({ reason: "key_permission", permission: "tool_execution" });
+    expect(e.card).toBe("Your Composio API key can't run tools. In platform.composio.dev > API Keys, create a key with Tool execution (Legacy) set to Write (or Write All), then paste it in the integration's settings.");
+  });
 });

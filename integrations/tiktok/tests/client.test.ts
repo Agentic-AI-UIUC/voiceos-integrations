@@ -917,6 +917,101 @@ describe("stageFile (plan §5.3–5.4)", () => {
   });
 });
 
+// Composio's real answer to a key without a permission (2026-12-04, a read-only project key on /files/upload/request).
+const NO_TOOL_EXECUTION = {
+  status: 403,
+  json: {
+    error: {
+      message: 'This API key does not have the permissions required for POST /api/v3/files/upload/request. This route requires "tool_execution" write access, but the key has no access for "tool_execution".',
+      code: 812,
+      slug: "APIKey_InsufficientPermissions",
+      status: 403,
+      request_id: "723d439a-70ed-4315-bd49-741ec65db350",
+      suggested_fix: 'Grant the "tool_execution" permission with at least "write" access to this API key, or use a key that already has it.',
+    },
+  },
+};
+
+describe("upload failures say why (QA, PR 47)", () => {
+  test("a refused PUT names the step, the HTTP status and the storage host's code and message", async () => {
+    mock.onRoute("PUT", /^\/presigned\//, () => ({ status: 403, text: "<Error><Code>AccessDenied</Code><Message>Request has expired</Message></Error>" }));
+    const f = tempVideo("expired.mp4", 1_000);
+    const { client, clock } = setup();
+    const e = await failure(client.stageFile(f.path, "video/mp4", "TIKTOK_UPLOAD_VIDEO", clock.now() + 60_000));
+    expect(e.code).toBe("UPLOAD_FAILED");
+    expect(e.detail).toMatchObject({ reason: "put_failed", step: "put", status: 403, provider_code: "AccessDenied", provider: "AccessDenied: Request has expired", nothing_sent: true });
+    expect(e.card).toBe("Nothing was posted. Failed while sending the video to Composio's storage (HTTP 403): AccessDenied: Request has expired. Try again in a minute, or export the video again if it keeps failing.");
+    expect(e.toJSON().detail).toBe(e.card); // the agent reads the same line
+  });
+
+  test("a failed upload request carries Composio's slug, message and request id", async () => {
+    mock.onRoute("POST", "/files/upload/request", () => ({ status: 400, json: { error: { slug: "BadRequest", message: "md5 must be a hex digest", status: 400, request_id: "req_abc123" } } }));
+    const f = tempVideo("bad-request.mp4", 1_000);
+    const { client, clock } = setup();
+    const e = await failure(client.stageFile(f.path, "video/mp4", "TIKTOK_UPLOAD_VIDEO", clock.now() + 60_000));
+    expect(e.detail).toMatchObject({ reason: "request_failed", step: "request", status: 400, provider_code: "BadRequest", provider: "BadRequest: md5 must be a hex digest", request_id: "req_abc123" });
+    expect(e.card).toContain("Failed while asking Composio for an upload slot (HTTP 400): BadRequest: md5 must be a hex digest.");
+    expect(mock.calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+
+  test("a dropped PUT says the connection dropped, with the transport's own error", async () => {
+    mock.onRoute("PUT", /^\/presigned\//, () => reply.drop());
+    const f = tempVideo("dropped-why.mp4", 1_000);
+    const { client, clock } = setup();
+    const e = await failure(client.stageFile(f.path, "video/mp4", "TIKTOK_UPLOAD_VIDEO", clock.now() + 60_000));
+    expect(e.detail).toMatchObject({ reason: "network", step: "put" });
+    expect(typeof e.detail.cause).toBe("string");
+    expect(e.card).toContain("Failed while sending the video to Composio's storage");
+    expect(e.card).toContain("The connection dropped. Check the network, then try again.");
+  });
+
+  test("anything else thrown keeps its own name and message (not a bare \"error\"), with the folder path scrubbed", async () => {
+    const { client, clock } = setup();
+    const e = await failure(client.stageFile(join(dir, "gone.mp4"), "video/mp4", "TIKTOK_UPLOAD_VIDEO", clock.now() + 60_000));
+    expect(e.detail).toMatchObject({ reason: "error", step: "read" });
+    expect(String(e.detail.cause)).toContain("ENOENT");
+    expect(String(e.detail.cause)).toContain("gone.mp4");
+    expect(e.card).toContain("Failed while reading the video file: ");
+    for (const text of [e.card, String(e.detail.cause)]) expect(text).not.toContain(dir);
+  });
+
+  test("a key without Tool execution write access is a setup problem with the exact fix, not a rejected key", async () => {
+    mock.onRoute("POST", "/files/upload/request", () => NO_TOOL_EXECUTION);
+    const f = tempVideo("no-permission.mp4", 1_000);
+    const { client, clock } = setup();
+    const e = await failure(client.stageFile(f.path, "video/mp4", "TIKTOK_UPLOAD_VIDEO", clock.now() + 60_000));
+    expect(e.code).toBe("NOT_CONFIGURED");
+    expect(e.detail).toMatchObject({ reason: "key_permission", permission: "tool_execution", status: 403 });
+    expect(e.card).toContain("Your Composio API key can't run tools.");
+    expect(e.card).toContain("Tool execution (Legacy) set to Write (or Write All)");
+  });
+
+  test("the same refusal on a tool run or the account check reads the same way", async () => {
+    mock.onRoute("POST", "/tools/execute/TIKTOK_GET_USER_STATS", () => NO_TOOL_EXECUTION);
+    const { client, clock } = setup();
+    const run = await failure(client.exec("TIKTOK_GET_USER_STATS", {}, { deadline: clock.now() + 20_000 }));
+    expect(run.code).toBe("NOT_CONFIGURED");
+    expect(run.detail.reason).toBe("key_permission");
+    mock.reset();
+    mock.onRoute("GET", "/connected_accounts", () => ({ ...NO_TOOL_EXECUTION, json: { error: { ...NO_TOOL_EXECUTION.json.error, message: 'This route requires "connected_accounts" read access, but the key has no access for "connected_accounts".' } } }));
+    const check = await failure(setup().client.assertAccount(new AbortController().signal, { fresh: true }));
+    expect(check.code).toBe("NOT_CONFIGURED");
+    expect(check.detail).toMatchObject({ reason: "key_permission", permission: "connected_accounts" });
+    expect(check.card).toContain("can't use connected_accounts");
+  });
+
+  test("the log line says why too, and carries no URL, key, account id or path", async () => {
+    mock.onRoute("PUT", /^\/presigned\//, () => ({ status: 403, text: "<Error><Code>SignatureDoesNotMatch</Code><Message>bad sig for https://x.example/k?X-Amz-Signature=abc</Message></Error>" }));
+    const f = tempVideo("logged-why.mp4", 1_000);
+    const { client, clock } = setup();
+    const lines = await captureLogs(() => client.stageFile(f.path, "video/mp4", "TIKTOK_UPLOAD_VIDEO", clock.now() + 60_000));
+    const stage = lines.find((l) => l.includes("stage TIKTOK_UPLOAD_VIDEO"))!;
+    expect(stage).toContain("UPLOAD_FAILED");
+    expect(stage).toContain("reason=put_failed step=put status=403 provider=SignatureDoesNotMatch");
+    for (const secret of [mock.apiKey, mock.connectedAccountId, dir, "X-Amz-Signature", "/presigned/"]) expect(lines.join("\n")).not.toContain(secret);
+  });
+});
+
 describe("logging (contract rule 2)", () => {
   test("logs the presigned host once per process, never the URL, the key or the account id", async () => {
     const other = startMockComposio(); // a host this process hasn't logged yet

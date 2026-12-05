@@ -11,13 +11,17 @@
  *   failure Composio reports without TikTok's own error code.
  * - Writes go out on a fresh connection (`keepalive: false`). On Bun 1.3.13, when a reused keep-alive socket
  *   closes before any answer, fetch re-sends the request once by itself; for a write that is a second upload.
- * - Logs (stderr): slug, duration, our code and the Composio/TikTok log ids. Nothing else.
+ * - Logs (stderr): slug, duration, our code and the Composio/TikTok log ids; for a failed upload also its step, HTTP
+ *   status and the provider's code, scrubbed of URLs, keys, ids and paths. Nothing else.
+ * - Runs on Bun and on Node: VoiceOS 0.1.45 starts integrations on Electron's Node, which has no `Bun` global
+ *   (QA, PR 47: `Bun.file` there failed every upload), so files are read through node:fs only.
  */
 import { createHash } from "node:crypto";
+import * as fs from "node:fs";
 import { open } from "node:fs/promises";
 import { basename } from "node:path";
 import { TIKTOK_TOOLKIT_VERSION, type Config } from "./config.ts";
-import { TikTokError, isAuthShaped, normalizeError, tiktokErrorFrom, type NormalizeContext, type TikTokErrorCode } from "./errors.ts";
+import { TikTokError, composioPermission, isAuthShaped, normalizeError, scrub, tiktokErrorFrom, type NormalizeContext, type TikTokErrorCode } from "./errors.ts";
 import { log } from "./proc.ts";
 import TKR from "./receiptCoreScript.ts";
 import type { Clock, StagedFile } from "./types.ts";
@@ -82,7 +86,20 @@ interface LogIds {
   composio?: string;
   tiktok?: string;
 }
-type BunFileLike = ReturnType<typeof Bun.file>;
+/** Where an upload stopped: reading the file, Composio's upload request, or the PUT to its storage. */
+type UploadStep = "read" | "request" | "put";
+/** What a failed upload says about itself (QA, PR 47): the step, the HTTP status, and the provider's own words. */
+interface UploadFailure {
+  step: UploadStep;
+  status?: number;
+  /** Composio's or the storage host's code and message, scrubbed. */
+  provider?: string;
+  provider_code?: string;
+  /** Composio's request id, for its support. */
+  request_id?: string;
+  /** A thrown error's name and message, scrubbed. */
+  cause?: string;
+}
 
 const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
 const safeId = (v: unknown) => (typeof v === "string" && /^[A-Za-z0-9._:-]{1,80}$/.test(v) ? v : undefined);
@@ -164,8 +181,50 @@ function lostReadError(lost: Lost, slug: string): TikTokError {
   return new TikTokError("TIKTOK_SERVER", { slug, reason: "network" });
 }
 
-const uploadFailed = (reason: string, status?: number) =>
-  new TikTokError("UPLOAD_FAILED", { reason, ...(status !== undefined ? { status } : {}), nothing_sent: true });
+const uploadFailed = (reason: string, f: UploadFailure) => {
+  const detail: Record<string, unknown> = { reason, step: f.step };
+  for (const [k, v] of Object.entries(f)) if (k !== "step" && v !== undefined && v !== "") detail[k] = v;
+  return new TikTokError("UPLOAD_FAILED", { ...detail, nothing_sent: true });
+};
+
+/** A thrown error as "Name: message (cause)", scrubbed: fetch's "fetch failed" only means something with its cause. */
+function causeOf(e: unknown): string {
+  const err = e as { name?: unknown; message?: unknown; code?: unknown; cause?: { code?: unknown; message?: unknown } } | undefined;
+  const head = [err?.name, err?.message].filter((x) => typeof x === "string" && x).join(": ") || String(e);
+  const inner = err?.cause && typeof err.cause === "object" ? (err.cause.code ?? err.cause.message) : err?.code;
+  return scrub(inner && typeof inner === "string" && !head.includes(inner) ? `${head} (${inner})` : head, 140);
+}
+
+/** Composio's own error envelope ({ error: { slug, message, request_id } }) on a failed upload request, scrubbed. */
+function composioSaid(json: unknown): Pick<UploadFailure, "provider" | "provider_code" | "request_id"> {
+  const e = isObject(json) ? (isObject(json.error) ? json.error : typeof json.error === "string" ? { message: json.error } : json) : undefined;
+  if (!e) return {};
+  const code = typeof e.slug === "string" ? e.slug : typeof e.code === "string" || typeof e.code === "number" ? String(e.code) : undefined;
+  const message = typeof e.message === "string" ? e.message : undefined;
+  return {
+    ...(code || message ? { provider: scrub([code, message].filter(Boolean).join(": "), 140) } : {}),
+    ...(code ? { provider_code: scrub(code, 60) } : {}),
+    ...(safeId(e.request_id) ? { request_id: safeId(e.request_id) } : {}),
+  };
+}
+
+/** The storage host's answer to a failed PUT (S3/R2 and Azure answer in XML: <Code> and <Message>), scrubbed. */
+function storageSaid(body: string): Pick<UploadFailure, "provider" | "provider_code"> {
+  const code = /<Code>([^<]{1,80})<\/Code>/i.exec(body)?.[1]?.trim();
+  const message = /<Message>([^<]{1,300})<\/Message>/i.exec(body)?.[1]?.trim();
+  const text = code || message ? [code, message].filter(Boolean).join(": ") : body.replace(/<[^>]*>/g, " ").trim();
+  return { ...(text ? { provider: scrub(text, 140) } : {}), ...(code ? { provider_code: scrub(code, 60) } : {}) };
+}
+
+/** A 401/403 from Composio's own endpoints: a rejected key, or (per-key permissions) a key missing a permission. */
+function keyRefusal(a: Answer): TikTokError {
+  const e = isObject(a.json?.error) ? a.json.error : {};
+  if (/InsufficientPermission/i.test(String(e.slug ?? "")) || /does not have the permissions/i.test(String(e.message ?? ""))) {
+    const permission = composioPermission(e.message);
+    return new TikTokError("NOT_CONFIGURED", { reason: "key_permission", status: a.status, ...(permission ? { permission } : {}) });
+  }
+  return new TikTokError("NOT_CONFIGURED", { reason: "key_rejected", status: a.status });
+}
 
 /** The presigned URL, if it's safe to send the file to: https, or plain http on loopback (the test mock). */
 function uploadTarget(raw: unknown): URL | undefined {
@@ -287,7 +346,7 @@ export class ComposioClient {
       slug: "connected_accounts",
       retry,
     });
-    if (a.status === 401 || a.status === 403) throw new TikTokError("NOT_CONFIGURED", { reason: "key_rejected", status: a.status });
+    if (a.status === 401 || a.status === 403) throw keyRefusal(a);
     if (!a.ok) throw composioError(a, { slug: "connected_accounts", composioOwn: true });
     if (!Array.isArray(a.json?.items)) throw new TikTokError("TIKTOK_SERVER", { slug: "connected_accounts", reason: "unreadable_response" });
     return a.json.items;
@@ -480,41 +539,55 @@ export class ComposioClient {
   /**
    * Stages a local video for `file_to_upload` (plan §5.3–5.4): streaming MD5, then POST /files/upload/request,
    * then (unless MD5 dedup already holds it) a streamed PUT to the presigned URL with content-type = mimetype
-   * (+ x-ms-blob-type: BlockBlob on Azure) and no API key. Any failure → UPLOAD_FAILED {nothing_sent: true};
-   * a missing or rejected key → NOT_CONFIGURED.
+   * (+ x-ms-blob-type: BlockBlob on Azure) and no API key. Any failure → UPLOAD_FAILED {nothing_sent: true}
+   * with the step it stopped at, the HTTP status and the provider's words (QA, PR 47); a missing, rejected or
+   * under-permissioned key → NOT_CONFIGURED.
    */
   async stageFile(path: string, mimetype: string, toolSlug: string, deadline: number, signal?: AbortSignal): Promise<StagedFile> {
     this.apiKey();
     const started = this.clock.now();
     let code = "ok";
+    let failure = "";
     let size = 0;
+    let step: UploadStep = "read";
     try {
-      if (deadline - this.clock.now() < MIN_REQUEST_MS) throw uploadFailed("timeout");
-      const file = Bun.file(path);
+      if (deadline - this.clock.now() < MIN_REQUEST_MS) throw uploadFailed("timeout", { step });
       const name = basename(path);
       const md5 = await this.md5Of(path, deadline, signal);
+      // A Blob that reads the file from disk as it's sent, never the whole file in memory: node:fs, so it works on
+      // Node too (VoiceOS 0.1.45 runs integrations on Electron's Node, where `Bun.file` doesn't exist).
+      const file = await fs.openAsBlob(path);
       size = file.size;
+      step = "request";
       const left = deadline - this.clock.now();
-      if (left < MIN_REQUEST_MS) throw uploadFailed("timeout");
+      if (left < MIN_REQUEST_MS) throw uploadFailed("timeout", { step });
       const r = await this.attempt(
         "POST",
         "/files/upload/request",
         { toolkit_slug: "tiktok", tool_slug: toolSlug, filename: name, mimetype, md5 },
         { timeoutMs: Math.min(PER_REQUEST_TIMEOUT_MS, left), signal },
       );
-      if (r.lost) throw uploadFailed(r.lost);
+      if (r.lost) throw uploadFailed(r.lost, { step });
       const a = r.answer;
-      if (a.status === 401 || a.status === 403) throw new TikTokError("NOT_CONFIGURED", { reason: "key_rejected", status: a.status });
-      if (!a.ok || !isObject(a.json) || typeof a.json.key !== "string" || !a.json.key) throw uploadFailed("request_failed", a.status);
+      if (a.status === 401 || a.status === 403) throw keyRefusal(a);
+      if (!a.ok || !isObject(a.json) || typeof a.json.key !== "string" || !a.json.key) {
+        throw uploadFailed("request_failed", { step, status: a.status, ...(a.ok ? { provider: "Composio's answer had no upload key" } : composioSaid(a.json)) });
+      }
+      step = "put";
       const presigned = a.json.new_presigned_url ?? a.json.newPresignedUrl;
       if (presigned) await this.putFile(presigned, file, mimetype, a.json.metadata?.storage_backend, deadline, signal);
       return { name, mimetype, s3key: a.json.key };
     } catch (e) {
-      const err = e instanceof TikTokError && (e.code === "UPLOAD_FAILED" || e.code === "NOT_CONFIGURED") ? e : uploadFailed("error");
+      const err = e instanceof TikTokError && (e.code === "UPLOAD_FAILED" || e.code === "NOT_CONFIGURED") ? e : uploadFailed("error", { step, cause: causeOf(e) });
       code = err.code;
+      const d = err.detail;
+      failure =
+        ` reason=${String(d.reason ?? "")}${d.step ? ` step=${String(d.step)}` : ""}${typeof d.status === "number" ? ` status=${d.status}` : ""}` +
+        `${d.provider_code ? ` provider=${String(d.provider_code).replace(/\s+/g, "_")}` : ""}${d.request_id ? ` request_id=${String(d.request_id)}` : ""}` +
+        `${d.permission ? ` permission=${String(d.permission)}` : ""}${d.cause ? ` cause="${String(d.cause).replace(/"/g, "'")}"` : ""}`;
       throw err;
     } finally {
-      log(`stage ${safeSlug(toolSlug)} ${Math.max(0, this.clock.now() - started)}ms ${code} ${(size / 1_048_576).toFixed(1)}MB`);
+      log(`stage ${safeSlug(toolSlug)} ${Math.max(0, this.clock.now() - started)}ms ${code} ${(size / 1_048_576).toFixed(1)}MB${failure}`);
     }
   }
 
@@ -531,8 +604,8 @@ export class ComposioClient {
     try {
       const buf = Buffer.allocUnsafe(4 << 20);
       for (;;) {
-        if (signal?.aborted) throw uploadFailed("aborted");
-        if (this.clock.now() > deadline) throw uploadFailed("timeout");
+        if (signal?.aborted) throw uploadFailed("aborted", { step: "read" });
+        if (this.clock.now() > deadline) throw uploadFailed("timeout", { step: "read" });
         const { bytesRead } = await handle.read(buf, 0, buf.length, null);
         if (!bytesRead) break;
         hash.update(buf.subarray(0, bytesRead));
@@ -543,32 +616,33 @@ export class ComposioClient {
     return hash.digest("hex");
   }
 
-  private async putFile(rawUrl: unknown, file: BunFileLike, mimetype: string, backend: unknown, deadline: number, signal?: AbortSignal) {
+  private async putFile(rawUrl: unknown, file: Blob, mimetype: string, backend: unknown, deadline: number, signal?: AbortSignal) {
     const target = uploadTarget(rawUrl);
-    if (!target) throw uploadFailed("insecure_upload_url");
+    if (!target) throw uploadFailed("insecure_upload_url", { step: "put", provider: "Composio's upload URL wasn't https" });
     if (!loggedUploadHosts.has(target.host)) {
       loggedUploadHosts.add(target.host);
       log(`composio upload host ${target.host}`); // host only: the URL carries a signature
     }
     const left = deadline - this.clock.now();
-    if (left < MIN_REQUEST_MS) throw uploadFailed("timeout");
+    if (left < MIN_REQUEST_MS) throw uploadFailed("timeout", { step: "put" });
     const headers: Record<string, string> = { "content-type": mimetype }; // must match what was presigned
     if (backend === "azure_blob_storage") headers["x-ms-blob-type"] = "BlockBlob";
     const timeout = AbortSignal.timeout(Math.floor(left));
     let res: Response;
+    let answer = "";
     try {
       res = await this.doFetch(target.href, {
         method: "PUT",
         headers,
-        body: file, // Bun streams a BunFile body with its Content-Length
+        body: file, // a file-backed Blob: Bun and Node both stream it from disk with its Content-Length
         redirect: "error",
         signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       });
-      await res.arrayBuffer().catch(() => undefined); // drain the (empty or XML) answer
-    } catch {
-      throw uploadFailed(signal?.aborted ? "aborted" : timeout.aborted ? "timeout" : "network");
+      answer = await res.text().catch(() => ""); // drain the (empty or XML) answer; a refusal explains itself in it
+    } catch (e) {
+      throw uploadFailed(signal?.aborted ? "aborted" : timeout.aborted ? "timeout" : "network", { step: "put", cause: causeOf(e) });
     }
-    if (!res.ok) throw uploadFailed("put_failed", res.status);
+    if (!res.ok) throw uploadFailed("put_failed", { step: "put", status: res.status, ...storageSaid(answer.slice(0, 4096)) });
   }
 }
 

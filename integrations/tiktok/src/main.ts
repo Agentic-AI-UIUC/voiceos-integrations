@@ -9,6 +9,8 @@
  *                               wait 5 s per poll
  */
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { argument, loadConfig } from "./config.ts";
 import { sweepStaleWorkDirs } from "./images.ts";
 import { createDeps, createServer, type Deps } from "./mcpServer.ts";
@@ -65,5 +67,19 @@ export async function main(argv: string[] = process.argv.slice(2), env: Record<s
   process.on("SIGINT", shutdown);
 }
 
-// Only when run directly (`bun server.ts` / `bun src/main.ts`), so tests and the build can import this file.
-if (import.meta.main) await main();
+/**
+ * This file is the one the runtime started. Bun and Node 22.18+ say so in import.meta.main; on an older Node (an
+ * older Electron in some VoiceOS build) it's undefined, so compare the entry script's real path instead.
+ */
+function startedDirectly(): boolean {
+  if (typeof import.meta.main === "boolean") return import.meta.main;
+  try {
+    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+// Only when run directly (`bun server.ts`, `node server.ts`, VoiceOS 0.1.45's Electron Node), so tests and the
+// build can import this file.
+if (startedDirectly()) await main();

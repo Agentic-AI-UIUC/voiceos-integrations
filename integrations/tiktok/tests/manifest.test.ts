@@ -553,6 +553,15 @@ describe("what the share package runs", () => {
     }
   });
 
+  test("server.ts never calls the Bun global: VoiceOS 0.1.45 runs it on Electron's Node, which has none (QA, PR 47)", () => {
+    // Bun.file in the upload and Bun.spawn for every helper process threw there: each write came back
+    // "Nothing was posted" and sips, osascript, ffmpeg and PowerShell all looked missing. node: modules work on both.
+    const bundle = readFileSync(join(ROOT, "server.ts"), "utf8");
+    const uses = [...bundle.matchAll(/(?<![\w.$])Bun\s*\.\s*([A-Za-z_$][\w$]*)/g)].map((m) => `Bun.${m[1]}`);
+    expect(uses).toEqual([]);
+    expect(bundle).not.toMatch(/from\s*["']bun(?::[a-z]+)?["']/);
+  });
+
   test("server.ts is the generated bundle and carries its dependencies: a shared install has no node_modules", () => {
     // Bun's automatic install takes the latest release for a bare import (zod 4.6.7 instead of the pinned
     // 3.25.76 on 2026-10-28) and fails outright on a version-pinned one.

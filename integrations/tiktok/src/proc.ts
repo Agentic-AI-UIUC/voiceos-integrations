@@ -3,7 +3,13 @@
  * command, and `qlmanage` can hang for minutes (plan §6.13), so every spawn
  * carries its own deadline. Output is captured, never inherited: stdout is
  * the MCP wire.
+ *
+ * node:child_process, not `Bun.spawn`: VoiceOS 0.1.45 runs integrations on Electron's Node, which has no `Bun`
+ * global, and there every `Bun.spawn` threw, so sips, osascript, ffmpeg, pbcopy and the Windows PowerShell jobs
+ * all looked missing (QA, PR 47). node:child_process works the same on Bun and on Node.
  */
+import { spawn, type ChildProcess } from "node:child_process";
+import { constants } from "node:os";
 import type { Clock, RunOptions, RunResult, Runner } from "./types.ts";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -14,7 +20,7 @@ const UTF8 = /utf-?8/i;
  * VoiceOS starts integrations with no LANG or LC_* at all (12 variables, checked on 0.1.40), and macOS tools
  * then read and print text as MacRoman: pbcopy turned "Café 🎉" into "Caf√© …", and osascript and `defaults`
  * garble non-ASCII names the same way. Every child gets a UTF-8 locale; a UTF-8 one the user has is kept.
- * Passed explicitly, because Bun.spawn's default is the environment as it was at startup.
+ * Passed explicitly, so a child never sees more than this list.
  *
  * The integration's own settings never reach a child. VoiceOS injects them as environment variables
  * (src/config.ts loadConfig: COMPOSIO_API_KEY, COMPOSIO_USER_ID, COMPOSIO_CONNECTED_ACCOUNT_ID, MEDIA_RELAY_TOKEN),
@@ -32,45 +38,70 @@ function childEnv(base: Record<string, string | undefined>): Record<string, stri
   return env;
 }
 
-export const run: Runner = async (cmd: string[], opts: RunOptions = {}): Promise<RunResult> => {
-  let timedOut = false;
-  let proc: ReturnType<typeof Bun.spawn>;
-  try {
-    proc = Bun.spawn(cmd, {
-      cwd: opts.cwd,
-      env: childEnv(process.env),
-      stdin: opts.stdin !== undefined ? new TextEncoder().encode(opts.stdin) : "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-  } catch (error) {
-    // ENOENT and friends: the tool doesn't exist on this machine.
-    return { code: 127, stdout: "", stderr: (error as Error).message, timedOut: false };
-  }
-  const timer = setTimeout(() => {
-    timedOut = true;
-    try {
-      proc.kill(9);
-    } catch {
-      /* already gone */
-    }
-  }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-  try {
-    const [stdout, stderr, code] = await Promise.all([
-      new Response(proc.stdout as ReadableStream).text(),
-      new Response(proc.stderr as ReadableStream).text(),
-      proc.exited,
-    ]);
-    return {
-      code: timedOut ? 124 : code,
-      stdout: stdout.length > MAX_OUTPUT ? stdout.slice(0, MAX_OUTPUT) : stdout,
-      stderr: stderr.slice(0, 64 * 1024),
-      timedOut,
+const MAX_STDERR = 64 * 1024;
+
+/** Output kept up to `max` bytes; the rest is read and dropped, so a chatty child never blocks on a full pipe. */
+function collect(stream: NodeJS.ReadableStream | null, max: number): () => string {
+  const chunks: Buffer[] = [];
+  let kept = 0;
+  stream?.on("data", (chunk: Buffer) => {
+    if (kept >= max) return;
+    const part = chunk.length > max - kept ? chunk.subarray(0, max - kept) : chunk;
+    chunks.push(part);
+    kept += part.length;
+  });
+  return () => Buffer.concat(chunks).toString("utf8");
+}
+
+export const run: Runner = (cmd: string[], opts: RunOptions = {}): Promise<RunResult> =>
+  new Promise<RunResult>((resolve) => {
+    let timedOut = false;
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (r: RunResult) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(r);
     };
-  } finally {
-    clearTimeout(timer);
-  }
-};
+    let child: ChildProcess;
+    try {
+      child = spawn(cmd[0], cmd.slice(1), {
+        cwd: opts.cwd,
+        env: childEnv(process.env),
+        stdio: [opts.stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
+        shell: false,
+        windowsHide: true,
+      });
+    } catch (error) {
+      // A bad argument list: nothing ran.
+      return finish({ code: 127, stdout: "", stderr: (error as Error).message, timedOut: false });
+    }
+    const stdout = collect(child.stdout, MAX_OUTPUT);
+    const stderr = collect(child.stderr, MAX_STDERR);
+    // ENOENT and friends arrive as an event: the tool doesn't exist on this machine.
+    child.on("error", (error) => finish({ code: 127, stdout: "", stderr: error.message, timedOut: false }));
+    child.on("close", (code, signal) => {
+      const bySignal = signal ? 128 + (constants.signals[signal] ?? 0) : 1;
+      finish({ code: timedOut ? 124 : (code ?? bySignal), stdout: stdout(), stderr: stderr(), timedOut });
+    });
+    // A killed child's own helpers (qlmanage's) can hold its pipes open: past the deadline, don't wait for them.
+    child.on("exit", () => {
+      if (timedOut) finish({ code: 124, stdout: stdout(), stderr: stderr(), timedOut });
+    });
+    if (opts.stdin !== undefined && child.stdin) {
+      child.stdin.on("error", () => {}); // a child that exits without reading its input
+      child.stdin.end(Buffer.from(opts.stdin, "utf8"));
+    }
+    timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        /* already gone */
+      }
+    }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  });
 
 export const realClock: Clock = {
   now: () => Date.now(),

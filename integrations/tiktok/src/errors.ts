@@ -38,6 +38,52 @@ const trim = (v: unknown, max = 200) => {
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 };
 
+/**
+ * Provider or error text made safe to show and log (QA, PR 47: an upload failure has to say why): one line, no URL
+ * (a presigned URL carries its signature), no API key, no connected-account id and no folder path (a file name
+ * stays), at most `max` characters. Used for the card, the model's copy and stderr alike.
+ */
+export function scrub(v: unknown, max = 160): string {
+  const t = s(v)
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, "<url>")
+    .replace(/\b(?:ak|ck|uak|sk|pk)_[A-Za-z0-9_-]{6,}/g, "<key>")
+    .replace(/\bca_[A-Za-z0-9_-]{4,}/g, "<connection>")
+    .replace(FS_PATH_QUOTED, (m, q: string) => `${q}${lastPart(m.slice(1, -1)) || "<folder>"}${q}`)
+    .replace(FS_PATH_BARE, (m) => lastPart(m) || "<folder>");
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+}
+// A file-system path (a drive, a UNC share, ~/, or a Mac or Linux root folder), quoted (it may hold spaces) or bare.
+// API routes such as /api/v3/files/upload/request aren't paths on the user's disk and stay.
+const FS_PATH_QUOTED = /(['"])(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|\/(?:Users|home|private|var|tmp|Volumes|mnt|media|root|Library|Applications|opt)(?=[\\/]))[^'"]*\1/g;
+const FS_PATH_BARE = /(?<=^|[\s(=])(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|\/(?:Users|home|private|var|tmp|Volumes|mnt|media|root|Library|Applications|opt)(?=[\\/]))[^\s'"]*/g;
+const lastPart = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? "";
+
+/** Where an upload stopped (src/client.ts stageFile), in the card's words. */
+const UPLOAD_STEP: Record<string, string> = {
+  read: "reading the video file",
+  request: "asking Composio for an upload slot",
+  put: "sending the video to Composio's storage",
+};
+/** What to do next, by reason. */
+const UPLOAD_NEXT: Record<string, string> = {
+  timeout: "It ran out of time. Try again on a faster connection.",
+  network: "The connection dropped. Check the network, then try again.",
+  aborted: "It was stopped. Try again.",
+};
+
+/** The upload failure in a line: the step, the HTTP status, and what Composio, the storage host or TikTok said. */
+function uploadFailureLine(d: Detail): string {
+  const step = UPLOAD_STEP[s(d.step)];
+  const status = typeof d.status === "number" ? `HTTP ${d.status}` : "";
+  const tiktok = s(d.tiktok_code) ? `TikTok said ${scrub([d.tiktok_code, d.message].filter(Boolean).join(": "), 110)}` : "";
+  const said = tiktok || (s(d.provider) ? scrub(d.provider, 110) : s(d.cause) ? scrub(d.cause, 110) : "");
+  const where = step ? `Failed while ${step}` : "";
+  const head = [where, status && (where ? `(${status})` : status)].filter(Boolean).join(" ");
+  return [head, said].filter(Boolean).join(head && said ? ": " : "");
+}
+
 interface Copy {
   /** Card headline, ≤ 60 chars. */
   title: string;
@@ -60,9 +106,11 @@ const COPY: Record<TikTokErrorCode, Copy> = {
     title: "Set up TikTok",
     spoken: "TikTok isn't set up yet.",
     card: (d) =>
-      d.reason === "key_rejected"
-        ? "Composio didn't accept the API key. Paste a project API key (not ck_ or uak_) in the integration's settings."
-        : "Add your Composio API key and connected account id in the integration's settings.",
+      d.reason === "key_permission"
+        ? `Your Composio API key can't ${d.permission === "tool_execution" || d.permission === undefined ? "run tools" : `use ${s(d.permission)}`}. In platform.composio.dev > API Keys, create a key with Tool execution (Legacy) set to Write (or Write All), then paste it in the integration's settings.`
+        : d.reason === "key_rejected"
+          ? "Composio didn't accept the API key. Paste a project API key (not ck_ or uak_) in the integration's settings."
+          : "Add your Composio API key and connected account id in the integration's settings.",
   },
   NOT_CONNECTED: {
     title: "Connect TikTok",
@@ -240,7 +288,12 @@ const COPY: Record<TikTokErrorCode, Copy> = {
   UPLOAD_FAILED: {
     title: "Upload didn't go through",
     spoken: "The video didn't upload.",
-    card: () => "Nothing was posted. Try again in a minute, or export the video again if it keeps failing.",
+    // QA, PR 47: "Nothing was posted" alone couldn't tell the staging request from the presigned PUT, a sandbox
+    // limit, the format or a scope. The card names the step, the HTTP status and the provider's own words.
+    card: (d) => {
+      const line = uploadFailureLine(d);
+      return `Nothing was posted.${line ? ` ${line.replace(/[.\s]+$/, "")}.` : ""} ${UPLOAD_NEXT[s(d.reason)] ?? "Try again in a minute, or export the video again if it keeps failing."}`;
+    },
   },
   TOKEN_STALE: {
     title: "Confirmation expired",
@@ -387,7 +440,7 @@ export const FAIL_REASON_MAP: Record<string, { code: TikTokErrorCode; retry: "no
 export function tiktokErrorFrom(err: { code?: unknown; message?: unknown; log_id?: unknown }): TikTokError {
   const raw = s(err?.code).trim();
   const code = TIKTOK_CODE_MAP[raw] ?? "UNKNOWN";
-  const detail: Detail = { tiktok_code: raw || undefined, message: trim(err?.message) || raw || undefined };
+  const detail: Detail = { tiktok_code: raw || undefined, message: scrub(err?.message, 200) || raw || undefined };
   if (typeof err?.log_id === "string" && err.log_id) detail.log_id = err.log_id;
   if (code === "SCOPE_MISSING") detail.scope = scopeFromMessage(s(err?.message));
   return new TikTokError(code, detail);
@@ -425,9 +478,20 @@ function scanText(text: string): TikTokError | undefined {
   return undefined;
 }
 
+/** The permission a Composio 403 names ("This route requires \"tool_execution\" write access"), if it names one. */
+export function composioPermission(message: unknown): string | undefined {
+  return /requires\s+"?([a-z_]+)"?\s+(?:write|read)\s+access/i.exec(s(message))?.[1]?.toLowerCase();
+}
+
 /** Composio's own refusals (connection, key, rate limit), by its slug. `source: "composio"`: Composio answered them itself. */
 function fromComposioSlug(slug: string, message: string): TikTokError | undefined {
   const source = "composio";
+  // A key that works but lacks a permission (Composio's per-key permissions; new keys are read-only by default).
+  // Checked before the ApiKey match below, which would call it a rejected key.
+  if (/InsufficientPermission/i.test(slug)) {
+    const permission = composioPermission(message);
+    return new TikTokError("NOT_CONFIGURED", { reason: "key_permission", ...(permission ? { permission } : {}), source });
+  }
   if (/ConnectedAccountNotFound|NoConnectedAccount|ConnectedAccount_NotFound/i.test(slug)) return new TikTokError("NOT_CONNECTED", { message, source });
   if (/Expired/i.test(slug)) return new TikTokError("AUTH_EXPIRED", { message, source });
   if (/Inactive|Disabled|Revoked/i.test(slug)) return new TikTokError("AUTH_REVOKED", { message, source });
