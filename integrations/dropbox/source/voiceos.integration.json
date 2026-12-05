@@ -1,0 +1,843 @@
+{
+  "schemaVersion": 1,
+  "id": "com.voiceos.generated.dropbox",
+  "version": "2.0.27",
+  "name": "Dropbox",
+  "summary": "Find, read, upload, organize, version and share Dropbox files through Composio OAuth2.",
+  "supportedPlatforms": [
+    "darwin",
+    "win32"
+  ],
+  "publisher": {
+    "id": "pub_user",
+    "name": "Made in VoiceOS"
+  },
+  "runtime": {
+    "kind": "local-mcp",
+    "command": "/bin/zsh",
+    "args": [
+      "run.sh"
+    ]
+  },
+  "permissions": [
+    {
+      "kind": "network",
+      "domains": [
+        "backend.composio.dev",
+        "*.r2.cloudflarestorage.com"
+      ]
+    },
+    {
+      "kind": "background"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "COMPOSIO_API_KEY",
+      "title": "Composio API key",
+      "description": "Your Composio project API key. Save it here; never paste Dropbox tokens. Reload after saving.",
+      "type": "password",
+      "required": true
+    },
+    {
+      "name": "COMPOSIO_CONNECTED_ACCOUNT_ID",
+      "title": "Dropbox connected account ID (manual fallback)",
+      "description": "Optional: an active Dropbox OAuth2 connection ID from Composio (normally ca_...). Leave blank when using the Connect Dropbox voice tool. This is not a project, playground, or user ID.",
+      "type": "text",
+      "required": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "list_files",
+      "title": "List files in folder",
+      "description": "List files in a Dropbox folder. Use when the user asks to browse a folder.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "default": ""
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "search_files",
+      "title": "Search files and folders",
+      "description": "Search Dropbox files and folders. Use when the user asks to find an item.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string"
+          },
+          "max_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_metadata",
+      "title": "Get file or folder metadata",
+      "description": "Get Dropbox file or folder details. Use when the user asks about an item.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_file",
+      "title": "Read a file",
+      "description": "Read a Dropbox file. Use when the user asks for its contents.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "execution": {
+        "mode": "background"
+      }
+    },
+    {
+      "name": "upload_file",
+      "title": "Upload File",
+      "description": "Upload an existing local file to Dropbox. Use when the user asks to upload a saved file.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Full existing local file path under your home Desktop, Documents, Downloads, Pictures, Movies, Videos, or Music folder, without surrounding quotes or brackets. Supports binary Word/PDF/image files up to 50 MiB; never invent a file reference."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "add",
+              "overwrite"
+            ],
+            "default": "add"
+          }
+        },
+        "required": [
+          "path",
+          "file"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Upload File",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "sm",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Add stops if the destination exists. Overwrite replaces its contents.",
+                  "color": "muted"
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{path}}",
+                  "label": "Destination path",
+                  "required": true
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{file}}",
+                  "label": "Local file",
+                  "required": true
+                },
+                {
+                  "type": "text",
+                  "text": "Selected file: {{file}}",
+                  "color": "muted"
+                },
+                {
+                  "type": "select",
+                  "bind": "{{mode}}",
+                  "label": "Upload behavior",
+                  "value": "add",
+                  "options": [
+                    {
+                      "label": "Add (no replace)",
+                      "value": "add"
+                    },
+                    {
+                      "label": "Overwrite",
+                      "value": "overwrite"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Upload File",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "create_folder",
+      "title": "Create folder",
+      "description": "Create a Dropbox folder. Use when the user asks for a new folder.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Create folder",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Review the destination path, then create this folder.",
+                  "color": "muted"
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{path}}",
+                  "label": "Destination path",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Create folder",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "copy_item",
+      "title": "Copy file or folder",
+      "description": "Copy a Dropbox file or folder. Use when the user asks to duplicate an item.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from_path": {
+            "type": "string"
+          },
+          "to_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_path",
+          "to_path"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Copy file or folder",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Review the exact source and destination before continuing.",
+                  "color": "muted"
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{from_path}}",
+                  "label": "Source path",
+                  "required": true
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{to_path}}",
+                  "label": "Destination path",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Copy file or folder",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "move_item",
+      "title": "Move file or folder",
+      "description": "Move or rename a Dropbox item. Use when the user asks to move an item.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from_path": {
+            "type": "string"
+          },
+          "to_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_path",
+          "to_path"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Move file or folder",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Review the exact source and destination before continuing.",
+                  "color": "muted"
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{from_path}}",
+                  "label": "Source path",
+                  "required": true
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{to_path}}",
+                  "label": "Destination path",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Move file or folder",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "delete_item",
+      "title": "Delete file or folder",
+      "description": "Delete a Dropbox file or folder. Use when the user asks to remove an item.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Delete file or folder",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Deletes this item and everything inside it. Recovery depends on your Dropbox plan.",
+                  "color": "muted"
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{path}}",
+                  "label": "File or folder path",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Delete file or folder",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "list_revisions",
+      "title": "List file revisions",
+      "description": "List Dropbox file revisions. Use when the user asks for version history.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "restore_revision",
+      "title": "Restore file to specific revision",
+      "description": "Restore a Dropbox file revision. Use when the user asks to revert a file.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "rev": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "path",
+          "rev"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Restore file to specific revision",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Replaces the current file with the exact revision below.",
+                  "color": "muted"
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{path}}",
+                  "label": "File or folder path",
+                  "required": true
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{rev}}",
+                  "label": "Revision ID",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Restore file to specific revision",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "create_shared_link",
+      "title": "Create shared link",
+      "description": "Create a Dropbox shared link. Use when the user asks to share an item.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Create shared link",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Creates a link using the default access settings for your Dropbox account.",
+                  "color": "muted"
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{path}}",
+                  "label": "File or folder path",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Create shared link",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "list_shared_links",
+      "title": "List shared links",
+      "description": "List Dropbox shared links. Use when the user asks for existing links.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "revoke_shared_link",
+      "title": "Revoke shared link",
+      "description": "Revoke a Dropbox shared link. Use when the user asks to remove link access.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Revoke shared link",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "People using this link will lose access through it.",
+                  "color": "muted"
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{url}}",
+                  "label": "Shared link",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Revoke shared link",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "connect_account",
+      "title": "Connect Dropbox",
+      "description": "Connect Dropbox with OAuth2. Use when the user asks to link an account.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Connect Dropbox",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Open secure Composio OAuth2 authorization in your browser and connect Dropbox.",
+                  "color": "muted"
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Connect Dropbox",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "connection_status",
+      "title": "Dropbox account status",
+      "description": "Check Dropbox connection status. Use when the user asks if Dropbox is connected.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "disconnect_account",
+      "title": "Disconnect Dropbox",
+      "description": "Disconnect Dropbox. Use when the user asks to unlink an account.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Disconnect Dropbox",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Disconnect this Dropbox account in Composio. Your Dropbox files will remain.",
+                  "color": "muted"
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Disconnect Dropbox",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "icon": "icon.png",
+  "setupGuide": {
+    "title": "Connect Dropbox with Composio OAuth2",
+    "collapsedByDefault": false,
+    "blocks": [
+      {
+        "type": "text",
+        "text": "Save your Composio project API key, then ask VoiceOS to connect Dropbox. Voice Connect/Disconnect requires Connected accounts Read and write access; creating an OAuth config also requires Auth configs Read and write access. Approve the confirmation card and authorize Dropbox in your browser. Ask for Dropbox connection status to verify. You can ask VoiceOS to disconnect Dropbox. Fallback: run npm run setup in this integration folder to use the local Connect/Disconnect page, then copy its active connected account ID (normally ca_...) into Setup and Reload. A pg-test-... identifier is not a connected account ID."
+      }
+    ]
+  }
+}
