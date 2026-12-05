@@ -874,23 +874,34 @@ describe("upload_video (drafts)", () => {
     expect(h.clipboard).toEqual([]);
   });
 
-  test("CONFIRMATION_REQUIRED for a missing, edited or reused receipt: nothing reaches Composio", async () => {
+  test("the drafts card is native: no receipt, VoiceOS's Send to drafts button is the approval (QA, PR 47)", async () => {
+    const h = await harness();
+    const ft = await h.fileToken();
+    // No receipt at all, or a made-up one (the schema has no such input since 1.4.0): both send.
+    const plain = await h.call("upload_video", { file_token: ft, caption: "a" });
+    expect(plain.j).toMatchObject({ ok: true, outcome: "inbox" });
+    const stray = await h.call("upload_video", { file_token: ft, caption: "a", confirmation_receipt: "tkr1.made-up" });
+    expect(stray.j).toMatchObject({ ok: true, outcome: "inbox" });
+    expect(h.client.staged).toHaveLength(2);
+  });
+
+  test("CONFIRMATION_REQUIRED when the card showed another video than its token, or a stale token: nothing reaches Composio", async () => {
     const h = await harness();
     const ft = await h.fileToken();
     const before = h.client.execs.length;
-    const missing = await h.call("upload_video", { file_token: ft, caption: "a" });
-    const edited = await h.call("upload_video", { ...h.signed("upload_video", { file_token: ft, caption: "a" }), caption: "b" });
-    const good = h.signed("upload_video", { file_token: ft, caption: "a" });
+    const renamed = await h.call("upload_video", { file_token: ft, caption: "a", file_name: "someone_else.mp4" });
+    const longer = await h.call("upload_video", { file_token: ft, caption: "a", duration_label: "9:59" });
+    const good = { file_token: ft, caption: "a" };
     await h.call("upload_video", good);
     const used = h.client.execs.length + h.client.staged.length;
-    const reused = await h.call("upload_video", good);
-    for (const [res, reason] of [[missing, "missing"], [edited, "mismatch"], [reused, "reused"]] as const) {
+    const stale = await h.call("upload_video", { ...good, file_token: "ft1.bogus" });
+    for (const [res, code, reason] of [[renamed, "CONFIRMATION_REQUIRED", "card_mismatch"], [longer, "CONFIRMATION_REQUIRED", "card_mismatch"], [stale, "TOKEN_STALE", undefined]] as const) {
       expect(res.r.isError).toBe(true);
-      expect(res.j).toMatchObject({ outcome: "refused", nothing_sent: true, error: { code: "CONFIRMATION_REQUIRED", reason, nothing_sent: true } });
+      expect(res.j).toMatchObject({ outcome: "refused", nothing_sent: true, error: { code, ...(reason ? { reason } : {}), nothing_sent: true } });
       expect(res.blocks).toHaveLength(1);
       // VoiceOS's task panel prints a failed task's text verbatim: plain words only; the JSON is structuredContent.
       expect(res.r.content).toHaveLength(1);
-      expect(res.r.content[0]!.text).toContain("Nothing reached TikTok");
+      expect(res.r.content[0]!.text).toMatch(/Nothing (reached TikTok|was sent)/);
       expect(res.r.content[0]!.text).not.toContain("{");
       expect(res.r.structuredContent).toBe(res.j);
     }
@@ -898,23 +909,24 @@ describe("upload_video (drafts)", () => {
     expect(h.client.execs.length + h.client.staged.length).toBe(used);
     // Refusals are recorded too, so "did it go up?" answers about the latest attempt.
     expect(h.deps.ledger.size).toBe(4);
-    expect(h.deps.ledger.latest()).toMatchObject({ stage: "failed", error_code: "CONFIRMATION_REQUIRED", media: { names: [], count: 0 } });
+    expect(h.deps.ledger.latest()).toMatchObject({ stage: "failed", error_code: "TOKEN_STALE", media: { names: [], count: 0 } });
   });
 
   test("after a refused write, fetch_publish_status reports the older upload that reached TikTok, plus one clause about the refusal", async () => {
     const h = await harness();
     const ft = await h.fileToken();
-    // Only a refusal so far: that's what there is to report.
-    await h.call("upload_video", { file_token: ft });
+    // Only a refusal so far: that's what there is to report. (A card that named another video than its token.)
+    const mismatched = { file_token: ft, file_name: "someone_else.mp4" };
+    await h.call("upload_video", mismatched);
     const first = await h.call("fetch_publish_status", {});
     expect(first.j).toMatchObject({ state: "failed", stage: "failed", error: { code: "CONFIRMATION_REQUIRED" } });
     expect(first.j.summary).toContain("It didn't go up");
-    await h.call("upload_video", h.signed("upload_video", { file_token: ft }));
-    await h.call("upload_video", { file_token: ft }); // no receipt: a spoken or typed "yes"
+    await h.call("upload_video", { file_token: ft });
+    await h.call("upload_video", mismatched);
     const st = await h.call("fetch_publish_status", {});
     expect(st.j).toMatchObject({ state: "inbox", names: ["final_export.mp4"], newer_not_sent: { what: "video draft", error_code: "CONFIRMATION_REQUIRED" } });
     expect(st.j.summary).toStartWith('"final_export" is in your TikTok inbox.');
-    expect(st.j.summary).toContain("Also: a newer video draft attempt just now wasn't sent (it needs the card's button clicked");
+    expect(st.j.summary).toContain("Also: a newer video draft attempt just now wasn't sent (the card didn't match the video; ask again and check the card");
   });
 
   test("a stale file_token, a moved file and an over-long caption are refused before anything is sent", async () => {
@@ -954,30 +966,14 @@ describe("upload_video (drafts)", () => {
     }
   });
 
-  test("a card's preview has to be the one minted for its file_token; leaving it out is fine", async () => {
+  test("a native video card shows no moving preview, so a preview isn't an input: one passed anyway never reaches the handler", async () => {
+    // The widget drew find_recent_videos' preview frames and the server checked they were this file's
+    // (previewMisleads, still used for the photo stack). A native card can't draw them.
     const h = await harness({ videos: [video("Downloads/final_export.mp4"), video("Desktop/private_take.mp4")] });
     const [a, b] = (await h.call("find_recent_videos", {})).j.videos as Array<{ file_token: string; preview: string }>;
-    // Another file's frames, or this file's frames with another duration, could mislead: refused before anything is sent.
-    for (const preview of [b.preview, a.preview.replace(/^p1\.23~/, "p1.42~")]) {
-      const res = await h.call("upload_video", h.signed("upload_video", { file_token: a.file_token, preview }));
-      expect(res.j).toMatchObject({ outcome: "refused", nothing_sent: true, error: { code: "CONFIRMATION_REQUIRED", reason: "card_mismatch" } });
-    }
-    const direct = await h.call("publish_video", h.signed("publish_video", {
-      file_token: a.file_token, post_token: h.post(a.file_token), preview: b.preview, creator_nickname: "Maya Makes", privacy_options: ["SELF_ONLY"], privacy_level: "SELF_ONLY",
-    }));
-    expect(direct.j.error).toMatchObject({ code: "CONFIRMATION_REQUIRED", reason: "card_mismatch" });
-    expect(h.client.execs).toHaveLength(0);
-    expect(h.client.staged).toHaveLength(0);
-    // A garbled copy only hides frames on the card (each frame has a checksum), so it isn't a reason to refuse.
-    expect((await h.call("upload_video", h.signed("upload_video", { file_token: a.file_token, preview: "p1~AAAAAAAAAA" }))).j.ok).toBe(true);
-    // Its own preview (any surrounding spaces aside), or none at all, goes through.
-    expect((await h.call("upload_video", h.signed("upload_video", { file_token: a.file_token, preview: ` ${a.preview} ` }))).j.ok).toBe(true);
-    expect((await h.call("upload_video", h.signed("upload_video", { file_token: b.file_token }))).j.ok).toBe(true);
-    // A token minted without a preview can't be shown with one.
-    h.previews.off = true;
-    const plain = (await h.call("find_recent_videos", {})).j.videos[0].file_token;
-    const res = await h.call("upload_video", h.signed("upload_video", { file_token: plain, preview: a.preview }));
-    expect(res.j.error).toMatchObject({ code: "CONFIRMATION_REQUIRED", reason: "card_mismatch" });
+    const { tools: listed } = await h.mcp.listTools();
+    for (const name of ["upload_video", "publish_video"]) expect(Object.keys((listed.find((x: any) => x.name === name) as any).inputSchema.properties)).not.toContain("preview");
+    expect((await h.call("upload_video", { file_token: a.file_token, preview: b.preview })).j).toMatchObject({ ok: true, outcome: "inbox" });
   });
 
   test("the completion card and 'did it go up?' show the sent video's poster frame; it stays out of the data and the logs", async () => {
@@ -990,7 +986,7 @@ describe("upload_video (drafts)", () => {
     console.error = (...a: unknown[]) => void logs.push(a.map(String).join(" "));
     let up: Awaited<ReturnType<typeof h.call>>;
     try {
-      up = await h.call("upload_video", h.signed("upload_video", { file_token: ft }));
+      up = await h.call("upload_video", { file_token: ft });
     } finally {
       console.error = original;
     }
@@ -1004,7 +1000,7 @@ describe("upload_video (drafts)", () => {
     expect(status.mock.calls.at(-1)![0]).toMatchObject({ state: "inbox", poster });
     expect(JSON.stringify({ ...st.j, _voiceos_glance: undefined })).not.toContain("data:image");
     // A refused write has no poster (nothing was sent); "did it go up?" still shows the video that went, with its frame.
-    await h.call("upload_video", { file_token: ft });
+    await h.call("upload_video", { file_token: ft, file_name: "someone_else.mp4" });
     expect(done.mock.calls.at(-1)![0].poster).toBeUndefined();
     await h.call("fetch_publish_status", {});
     expect(status.mock.calls.at(-1)![0]).toMatchObject({ state: "inbox", poster });

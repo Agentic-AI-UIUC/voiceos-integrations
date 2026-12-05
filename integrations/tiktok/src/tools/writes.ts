@@ -32,8 +32,9 @@ import { bytes } from "../format.ts";
 import type { LedgerPatch, NewLedgerEntry } from "../ledger.ts";
 import type { Deps } from "../mcpServer.ts";
 import { log } from "../proc.ts";
-import { acceptReceipt, receiptCore } from "../receipts.ts";
+import { NATIVE_CARD_TOOLS, acceptReceipt, receiptCore } from "../receipts.ts";
 import { SHOW_POST } from "../reminders.ts";
+import { foldTags } from "../tagFold.ts";
 import { leadWithWords, fail, ok, parseResult, type ToolResult } from "../results.ts";
 import { POST_TTL_MS, restat } from "../tokens.ts";
 import { focusFromWrite } from "../session.ts";
@@ -158,15 +159,17 @@ export function coverMsOf(v: unknown): string {
 }
 
 /**
- * The arguments a write is checked and sent with, made from the ones the receipt verified. Only signed fields
- * reach TikTok: the card folds hashtags and mentions into the signed caption (photos: description) and stages
- * both as "", so they are dropped here and never sent or appended by the server, whatever they hold; TikTok gets
- * the caption or description exactly as signed. Audience words become TikTok's privacy code and a worded cover
- * time its milliseconds (the card does both before minting; this covers a receipt signed over the words), before
- * the direct-post rules check them. A cover that can't be read stays as it came, for directRules to refuse.
+ * The arguments a write is checked and sent with. The photo widgets fold hashtags and mentions into the signed
+ * description on the card and stage both as "", so for them they are dropped here and never sent or appended by
+ * the server; TikTok gets the description exactly as signed. The video writes confirm on native cards, which run no
+ * script: the card shows Hashtags and Mentions as their own fields, and the server folds what the user approved
+ * into the caption here, the way the card used to (src/tagFold.ts, TKC.foldTags). Audience words become TikTok's
+ * privacy code and a worded cover time its milliseconds, before the direct-post rules check them. A cover that
+ * can't be read stays as it came, for directRules to refuse.
  */
 export function sendable(tool: WriteTool, args: Args): Args {
-  const { hashtags: _hashtags, mentions: _mentions, ...out } = args;
+  const { hashtags, mentions, ...out } = args;
+  if (NATIVE_CARD_TOOLS.has(tool) && (present(hashtags) || present(mentions))) out.caption = foldTags(out.caption, hashtags, mentions);
   if (MODE[tool] === "direct" && present(out.privacy_level)) out.privacy_level = privacyCodeOf(out.privacy_level);
   if (tool === "publish_video" && present(out.cover_ms)) {
     const ms = coverMsOf(out.cover_ms);
@@ -179,14 +182,15 @@ export function sendable(tool: WriteTool, args: Args): Args {
 // 1. On arrival
 // ---------------------------------------------------------------------------
 
-/** Every check that can refuse a write before anything leaves the Mac. Throws a TikTokError; the receipt is spent by then. */
+/** Every check that can refuse a write before anything leaves the Mac. Throws a TikTokError; a receipt is spent by then. */
 export function accept(tool: WriteTool, args: Args, deps: Deps): Accepted {
   const kind = KIND[tool];
   const mode = MODE[tool];
   if (kind === "photos" && !deps.relay.configured) throw new TikTokError("RELAY_NOT_CONFIGURED", { nothing_sent: true });
-  // First, before any token check or network call: verify the card's receipt and spend it (persisted).
-  acceptReceipt(tool, args, deps.spent as never, deps.clock.now());
-  // Then everything reads the signed fields alone, with the user's words for privacy and the cover read as codes.
+  // First, before any token check or network call: a widget's receipt is verified and spent (persisted). A native
+  // card (the video writes) has none: VoiceOS runs the tool only after its own Post or Send button is clicked.
+  if (!NATIVE_CARD_TOOLS.has(tool)) acceptReceipt(tool, args, deps.spent as never, deps.clock.now());
+  // Then everything reads the approved fields, with the user's words for privacy and the cover read as codes.
   args = sendable(tool, args);
   const a: Accepted = {
     tool, kind, mode, args,
@@ -201,7 +205,9 @@ export function accept(tool: WriteTool, args: Args, deps: Deps): Accepted {
     a.privacy = directRules(a, deps);
     a.accountLabel = a.post.creator_nickname;
   } else {
-    a.accountLabel = clipText(cleanText(args.account_label), 40) || undefined;
+    // The photo widget's account label comes from the agent. The video drafts card no longer shows one: nothing
+    // verifies it before a draft is sent (syafino, PR 47 review of 1.3.2), so no unchecked account is shown.
+    a.accountLabel = NATIVE_CARD_TOOLS.has(tool) ? undefined : clipText(cleanText(args.account_label), 40) || undefined;
   }
   if (a.file) videoChecks(a);
   if (a.file) restat(a.file);

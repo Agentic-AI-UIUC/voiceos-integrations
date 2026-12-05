@@ -14,7 +14,8 @@ import { log } from "../proc.ts";
 import type { Deps } from "../mcpServer.ts";
 import { errorJson, ok, type ToolResult } from "../results.ts";
 import type { ToolExtra } from "../tools.ts";
-import type { LedgerEntry, PublishStatus, VideoDetails, VideoSummary, Widget } from "../types.ts";
+import type { LedgerEntry, PublishStatus, VideoDetails, VideoSummary, Widget, WriteTool } from "../types.ts";
+import { NATIVE_CARD_TOOLS } from "../receipts.ts";
 import { READ_BUDGET_MS, compactObject, field, guarded, httpsUrl, isDefined, listOf, num, readExec, signalOf, str, truthy } from "./common.ts";
 
 /** Covers fetched for a list: the rows a card shows (4 today), and spares. */
@@ -765,9 +766,13 @@ function newerClause(e: LedgerEntry, now: number): string {
   const when = Number.isFinite(at) ? ` ${ago(at, now)}` : "";
   const name = spokenTitle(e);
   const what = name ? `${sendWhat(e)} of “${name}”` : `${sendWhat(e)} attempt`;
+  // A video write's card is native (no receipt), so its only CONFIRMATION_REQUIRED is a card that showed another
+  // video than its token; a photo widget's is also a missing receipt (a yes in words).
   const why =
     e.error_code === "CONFIRMATION_REQUIRED"
-      ? "it needs the card's button clicked, a yes in words sends nothing"
+      ? NATIVE_CARD_TOOLS.has(e.tool as WriteTool)
+        ? "the card didn't match the video; ask again and check the card"
+        : "it needs the card's button clicked, a yes in words sends nothing"
       : e.error_code === INTERRUPTED
         ? "the TikTok tools restarted during its upload"
         : entryError(e).title.toLowerCase();

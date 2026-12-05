@@ -31,6 +31,14 @@ import type { Clock, WriteTool } from "./types.ts";
 
 export const RECEIPT_TTL_MS = 600_000;
 
+/**
+ * The writes whose confirmation is a native VoiceOS card (`type: "card"`), not a widget: the two video writes (QA, PR
+ * 47: a widget gets no Cancel). A native card runs no script, so it can't mint a receipt; for these the click on the
+ * card's own button is the approval VoiceOS gives, and the server checks everything else it always did. The photo
+ * writes keep their widgets and their receipts.
+ */
+export const NATIVE_CARD_TOOLS: ReadonlySet<WriteTool> = new Set<WriteTool>(["upload_video", "publish_video"]);
+
 /** Why a receipt was refused: the five TKR.verify reasons, plus "reused". */
 export type ReceiptRefusal = "missing" | "malformed" | "future" | "expired" | "mismatch" | "reused";
 

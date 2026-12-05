@@ -21,6 +21,8 @@ import { TRANSCRIPT_HOOK, isHookTool } from "../src/conversation.ts";
 import { hostMatches } from "../src/covers.ts";
 import { CAPABILITY_GUIDANCE, createDeps, createServer } from "../src/mcpServer.ts";
 import { TOOL_META, photoToolsEnabled } from "../src/tools.ts";
+import { NATIVE_CARD_TOOLS } from "../src/receipts.ts";
+import type { WriteTool } from "../src/types.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const raw = readFileSync(join(ROOT, "voiceos.integration.json"), "utf8");
@@ -166,10 +168,13 @@ describe("no secret in what's shared (VoiceOS share review, 2026-10-28)", () => 
     }
   });
 
-  test("confirmation cards carry no key: a receipt is a keyless digest of the exact arguments on the card", () => {
+  test("confirmation cards carry no key: a widget's receipt is a keyless digest of the exact arguments on the card", () => {
     for (const t of tools.filter((x) => x.confirmation)) {
-      expect(t.confirmation.root.html).not.toMatch(/["'][0-9a-f]{64}["']/);
-      expect(t.confirmation.root.html).toContain('"voiceos-tiktok-receipt-v1\\n"');
+      const text = JSON.stringify(t.confirmation);
+      expect(text).not.toMatch(/["'][0-9a-f]{64}["']/);
+      // The photo widgets mint receipts; the video writes' native cards run no script and carry none (QA, PR 47).
+      if (t.confirmation.root.type === "widget") expect(t.confirmation.root.html).toContain('"voiceos-tiktok-receipt-v1\\n"');
+      else expect(text).not.toContain("receipt");
     }
   });
 });
@@ -314,8 +319,10 @@ describe("tools", () => {
       const schema = byName[name].inputSchema;
       const props = schema.properties;
       expect({ name, required: [...(schema.required ?? [])].sort() }).toEqual({ name, required: required[name] });
-      // Present but not required: a spoken yes arrives without one and must get the CONFIRMATION_REQUIRED refusal.
-      expect(props.confirmation_receipt?.type).toBe("string");
+      // A widget stages a receipt, present but not required: a spoken yes arrives without one and gets the
+      // CONFIRMATION_REQUIRED refusal. A native card (the video writes) can't mint one, so it isn't an input there.
+      if (NATIVE_CARD_TOOLS.has(name as WriteTool)) expect(props.confirmation_receipt).toBeUndefined();
+      else expect(props.confirmation_receipt?.type).toBe("string");
       for (const key of toggles[name]) {
         const s = props[key];
         expect({ name, key, ok: [true, false, "true", "false"].every((v) => accepts(s, v)) && !accepts(s, "yes") && s.default === false }).toEqual({ name, key, ok: true });
@@ -348,7 +355,8 @@ describe("tools", () => {
         const s = props[key];
         expect({ name, key, ok: [["ai", "tech"], "ai, tech", "#ai #tech", ""].every((v) => accepts(s, v)) }).toEqual({ name, key, ok: true });
         expect(byName[name].inputSchema.required ?? []).not.toContain(key);
-        expect(s.description).toContain(`the card adds them to the end of the ${target}`);
+        // A widget folds them on the card; a native card shows them as chips and the server adds them when it sends.
+        expect(s.description).toContain(NATIVE_CARD_TOOLS.has(name as WriteTool) ? `the card shows them in their own field, and they go on the end of the ${target}` : `the card adds them to the end of the ${target}`);
         expect({ name, key, steering: s.description.match(steering)?.[0] ?? null }).toEqual({ name, key, steering: null });
       }
       expect(props.hashtags.description).toContain("add #ai and #tech");
@@ -370,8 +378,50 @@ describe("confirmations, background writes and the photo switch", () => {
     }
   });
 
-  test("each write has one locked widget confirmation within VoiceOS's limits, as confirm-card/ builds it", () => {
-    for (const name of WRITES) {
+  test("the video writes confirm on a native card with exactly one Cancel and one confirm button (QA, PR 47)", () => {
+    // A widget confirmation gets only VoiceOS's floating Confirm; a native card gets a footer with a real Cancel.
+    expect([...NATIVE_CARD_TOOLS].sort()).toEqual(["publish_video", "upload_video"]);
+    const confirmLabel: Record<string, string> = { upload_video: "Send to drafts", publish_video: "Post" };
+    const title: Record<string, string> = { upload_video: "Send to TikTok drafts", publish_video: "Post to TikTok" };
+    for (const name of NATIVE_CARD_TOOLS) {
+      const t = byName[name];
+      expect(t.hidePermissionToggle).toBe(true);
+      expect(t.confirmation).toEqual(buildConfirmation(name));
+      expect(t.confirmation.schemaVersion).toBe(1);
+      const root = t.confirmation.root;
+      expect(root.type).toBe("card");
+      expect(root.title).toBe(title[name]);
+      expect(root.title).not.toMatch(/\{\{/); // VoiceOS shows titles as written
+      const blocks = (node: any): any[] => (!node || typeof node !== "object" ? [] : [node, ...[...(node.children ?? []), ...(node.footer ?? [])].flatMap(blocks)]);
+      const items = blocks(root).filter((b) => b.type === "actions").flatMap((b) => b.items);
+      expect(items.map((i: any) => i.role).sort()).toEqual(["cancel", "confirm"]);
+      expect(items.find((i: any) => i.role === "cancel").label).toBe("Cancel");
+      expect(items.find((i: any) => i.role === "confirm").label).toBe(confirmLabel[name]);
+      // Actions only in the footer, and nothing a native card can't hold next to them.
+      expect(root.footer).toEqual([{ type: "actions", items }]);
+      expect(blocks({ children: root.children }).some((b) => ["actions", "button", "widget", "canvas", "image"].includes(b.type))).toBe(false);
+      // Only VoiceOS 0.1.45's native block types, each binding an input of this tool.
+      const types = new Set(["card", "stack", "text", "keyValue", "textField", "chips", "select", "toggle", "actions"]);
+      for (const b of blocks(root)) if (b.type) expect({ name, type: b.type, ok: types.has(b.type) }).toEqual({ name, type: b.type, ok: true });
+      const props = Object.keys(t.inputSchema.properties);
+      for (const m of JSON.stringify(t.confirmation).matchAll(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g)) expect({ name, bind: m[1], declared: props.includes(m[1]) }).toEqual({ name, bind: m[1], declared: true });
+      // What the user edits is what's sent: the caption, hashtags and mentions are fields; the post card picks
+      // privacy from TikTok's four levels and has every interaction and disclosure switch.
+      const binds = blocks(root).filter((b) => typeof b.bind === "string").map((b) => `${b.type}:${b.bind}`);
+      expect(binds).toEqual(expect.arrayContaining(["textField:{{caption}}", "chips:{{hashtags}}", "chips:{{mentions}}"]));
+      if (name === "publish_video") {
+        const select = blocks(root).find((b) => b.type === "select");
+        expect(select).toMatchObject({ bind: "{{privacy_level}}", required: true });
+        expect(select.options.map((o: any) => o.value).sort()).toEqual(["FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "PUBLIC_TO_EVERYONE", "SELF_ONLY"]);
+        for (const key of ["allow_comment", "allow_duet", "allow_stitch", "is_aigc", "commercial_disclosure", "brand_organic", "brand_content"]) expect(binds).toContain(`toggle:{{${key}}}`);
+      } else {
+        expect(binds).toContain("toggle:{{copy_caption}}");
+      }
+    }
+  });
+
+  test("the photo writes keep one locked widget confirmation within VoiceOS's limits, as confirm-card/ builds it", () => {
+    for (const name of WRITES.filter((n) => !NATIVE_CARD_TOOLS.has(n as WriteTool))) {
       const t = byName[name];
       expect(t.hidePermissionToggle).toBe(true);
       expect(t.confirmation).toEqual(buildConfirmation(name as any));
@@ -395,8 +445,8 @@ describe("confirmations, background writes and the photo switch", () => {
     }
   });
 
-  test("every value a card reads or stages is an input of that tool, and every card stages the receipt", () => {
-    for (const name of WRITES) {
+  test("every value a widget reads or stages is an input of that tool, and every widget stages the receipt", () => {
+    for (const name of WRITES.filter((n) => !NATIVE_CARD_TOOLS.has(n as WriteTool))) {
       const t = byName[name];
       const props = Object.keys(t.inputSchema.properties);
       const html: string = t.confirmation.root.html;
@@ -417,7 +467,7 @@ describe("confirmations, background writes and the photo switch", () => {
     const core = script.slice(start, script.indexOf("\nexport default TKR;"));
     expect(start).toBeGreaterThanOrEqual(0);
     expect(RECEIPT_CORE_JS).toBe(core);
-    for (const name of WRITES) expect(byName[name].confirmation.root.html).toContain(core);
+    for (const name of WRITES.filter((n) => !NATIVE_CARD_TOOLS.has(n as WriteTool))) expect(byName[name].confirmation.root.html).toContain(core);
   });
 
   test("writes are background tasks, which needs the background permission", () => {
@@ -468,7 +518,11 @@ describe("conversation: the transcript hook and the rules the agent reads", () =
     // longer told to fill in SELF_ONLY when the user asks for more than the account allows.
     for (const name of WRITES) {
       expect(byName[name].description).toContain("calling this again at once with it applied: the old card is gone once the user speaks");
-      expect(byName[name].description).toContain("a yes in words sends nothing");
+      expect(byName[name].description).toMatch(/approval is by clicking/i);
+      // A widget's receipt refuses a spoken yes, so the photo writes can promise it sends nothing. A native card (the
+      // video writes) has no receipt; what a yes in words does there is VoiceOS's call, so they make no such promise.
+      if (NATIVE_CARD_TOOLS.has(name as WriteTool)) expect(byName[name].description).not.toContain("a yes in words sends nothing");
+      else expect(byName[name].description).toContain("a yes in words sends nothing");
     }
     for (const name of ["publish_video", "post_photos"]) {
       expect(byName[name].description).toMatch(/show the card with privacy empty as the question/);

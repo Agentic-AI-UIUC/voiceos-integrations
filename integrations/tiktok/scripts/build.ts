@@ -3,8 +3,9 @@
  *  - server.ts: a self-contained bundle of src/. It is what VoiceOS runs, and one of the five files
  *    Publish ships (with widgetKit.ts, voiceos.integration.json, package.json and icon.png).
  *  - voiceos.integration.json: names, descriptions and input schemas from the running server's
- *    tools/list; titles, visibility and execution from TOOL_META; the four confirmation widgets from
- *    confirm-card/build.ts, embedded unchanged.
+ *    tools/list; titles, visibility and execution from TOOL_META; the confirmations from
+ *    confirm-card/build.ts, embedded unchanged (native cards with Cancel for the video writes, widgets for
+ *    the photo writes).
  *  - voiceos.integration.preview.json and the preview block of studio-meta.json: READ tools only.
  *
  *   bun run build
@@ -51,7 +52,7 @@ if (Bun.version !== BUILD_BUN_VERSION) {
 const manifestPath = join(root, "voiceos.integration.json");
 const existing = JSON.parse(readFileSync(manifestPath, "utf8"));
 
-/** The four acting tools (src/types.ts WriteTool): each gets a widget confirmation and a locked Asks-first toggle. */
+/** The four acting tools (src/types.ts WriteTool): each gets a confirmation card and a locked Asks-first toggle. */
 const WRITE_TOOLS: ReadonlySet<string> = new Set<WriteTool>(["upload_video", "publish_video", "upload_photos", "post_photos"]);
 const PHOTO_DISABLED_REASON = "Photo carousels need the media relay, which isn't set up yet.";
 
