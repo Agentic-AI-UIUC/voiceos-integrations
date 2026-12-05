@@ -50,7 +50,7 @@ beforeEach(()=>{calls=[];mode='';booking=initialBooking();});
 afterAll(async()=>{await client.close();await server.close();globalThis.fetch=originalFetch;rmSync(testHome,{recursive:true,force:true});for(const k of envKeys){if(originalEnv[k]===undefined)delete process.env[k];else process.env[k]=originalEnv[k];}});
 async function call(name:string,args:any={}){const r:any=await client.callTool({name,arguments:args});return {...r,data:JSON.parse(r.content[0].text)};}
 const create=(extra:any={})=>({title:'QA',start:'2027-03-15T09:00:00-05:00',name:'QA',email:'qa@example.com',eventTypeId:'42',duration:15,...extra});
-const edit=(extra:any={})=>({bookingId:'qa-uid',title:'QA meeting',startTime:'2027-03-15T09:00:00-05:00',currentStartTime:'2027-03-15T09:00:00-05:00',attendeeName:'QA',newStartTime:'2027-03-15T10:00:00-05:00',...extra});
+const edit=(extra:any={})=>({bookingId:'qa-uid',title:'QA meeting',startTimeLabel:'Mon, Mar 15 · 9:00 AM CDT',startTime:'2027-03-15T09:00:00-05:00',currentStartTime:'2027-03-15T09:00:00-05:00',attendeeName:'QA',newStartTime:'2027-03-15T10:00:00-05:00',...extra});
 const writes=()=>calls.filter(c=>['CAL_CANCEL_BOOKING_VIA_UID','CAL_RESCHEDULE_BOOKING_BY_UID','CAL_POST_NEW_BOOKING_REQUEST'].includes(c.slug));
 
 test('manifest and MCP expose the same tools',async()=>expect((await client.listTools()).tools.map(t=>t.name).sort()).toEqual((await Bun.file(new URL('./voiceos.integration.json',import.meta.url)).json()).tools.map((t:any)=>t.name).sort()));

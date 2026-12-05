@@ -139,6 +139,10 @@
             "type": "string",
             "description": "Exact value from get_bookings; verified against the booking before execution."
           },
+          "startTimeLabel": {
+            "type": "string",
+            "description": "Copy startTimeLabel from get_bookings for the confirmation card."
+          },
           "attendeeName": {
             "type": "string",
             "description": "Attendee name for confirmation."
@@ -151,7 +155,8 @@
         "required": [
           "bookingId",
           "title",
-          "startTime"
+          "startTime",
+          "startTimeLabel"
         ]
       },
       "confirmation": {
@@ -166,7 +171,7 @@
             },
             {
               "type": "text",
-              "text": "{{startTime}}"
+              "text": "{{startTimeLabel}}"
             },
             {
               "type": "textField",
