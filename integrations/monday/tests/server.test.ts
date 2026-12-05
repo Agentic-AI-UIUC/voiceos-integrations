@@ -168,7 +168,10 @@ describe("account tools contract", () => {
     const items: { role: string; url?: string; value?: string }[] = card.footer[0].items;
     expect(items.filter(item => item.role === "confirm")).toHaveLength(1);
     expect(items.filter(item => item.role === "cancel")).toHaveLength(1);
-    expect(items).toContainEqual(expect.objectContaining({ role: "openUrl", url: INSTALL_URL }));
+    // VoiceOS's card handler opens `value` for openUrl; a `url` key is dropped by its schema.
+    const openUrl = items.find(item => item.role === "openUrl");
+    expect(openUrl?.value).toBe(INSTALL_URL);
+    expect(openUrl).not.toHaveProperty("url");
     expect(items).toContainEqual(expect.objectContaining({ role: "copy", value: INSTALL_URL }));
     expect(card.children).toContainEqual(expect.objectContaining({ type: "text", text: "First time connecting this Monday.com account? An admin needs to install the app once." }));
     expect(JSON.stringify(manifest.setupGuide)).toContain(INSTALL_URL);
