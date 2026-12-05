@@ -1,6 +1,6 @@
 // Preloaded into the server for offline tests: replaces fetch with a fake Composio and logs each
-// call to stderr. Responses copy the shapes Granola returned in a live run on Nov 7, 2026, with
-// made-up meetings.
+// call to stderr. Responses copy the shapes Granola returned in live runs on Nov 7 and Dec 4, 2026,
+// with made-up meetings.
 // MOCK_CONNECTION: "active" (default), "none" or "expired". Connecting and disconnecting change it.
 // MOCK_SIGN_IN: "complete" (default), "pending" or "failed".
 // MOCK_REVOKE: "ok" (default) or "unsupported".
@@ -75,26 +75,64 @@ const meetings: Fixture[] = [
   },
 ];
 
-const DEPRECATION = (tool: string, instead: string) =>
-  `<deprecation_notice>${tool} is deprecated. For new requests, use ${instead}. If it is missing from your integration, ask the user to enable it.</deprecation_notice>`;
-
-// The December 2026 list format: no url or date per meeting, a url_template on <meetings_data>.
-const listXml = (items: Fixture[]) => `<pagination has_more="false" total_count="${items.length}" remaining_count="0" />
-${DEPRECATION("list_meetings", "search_meetings without keywords")}
-<requested_range time_range="last_30_days" timezone="America/Chicago" start="2026-10-08T00:00:00-05:00" end="2026-11-07T15:35:16.714-06:00" end_inclusive="true">Queried meetings.</requested_range>
+// search_meetings, the December 2026 format: the link once as url_template on <meetings_data>, no
+// url or date per meeting, and a <match> excerpt per meeting when there's a query. A range that
+// reaches past now starts with upcoming calendar events, which have evt_ IDs and no notes.
+type Found = Fixture & { match?: string };
+const searchXml = (page: Found[], total: number, upcoming: boolean, query: boolean) => `<pagination has_more="${page.length < total}" total_count="${total}" completion_status="${page.length < total ? "partial" : "exhausted"}" />
+${upcoming ? `<upcoming_meetings count="1">
+<meeting id="evt_9upcoming9999" title="Board prep" meeting_at="2099-01-05T10:00:00.000-06:00" organizer="Sam Lee (sam@example.com)">
+<known_participants>
+Sam Lee (sam@example.com)
+</known_participants>
+</meeting>
+</upcoming_meetings>` : ""}
 ${ADVISORY}
-<meetings_data connected_user_email="priya@example.com" workspace_name="Priya&apos;s Workspace" from="Oct 28, 2026" to="Nov 6, 2026" count="${items.length}" omitted_meeting_defaults="captured_by_me=true listed_as_participant=true is_workspace_visible=false" url_template="https://notes.granola.ai/d/{id}?utm_source=mcp">
+<meetings_data connected_user_email="priya@example.com" workspace_name="Priya&apos;s Workspace" count="${page.length}" url_template="https://notes.granola.ai/d/{id}?utm_source=mcp">
+${query ? "<match_guidance>Matches come from titles, summaries and private notes. Before answering, call search_transcripts for what was said.</match_guidance>" : ""}
 <folders />
-${items
+${page
   .map(
-    (m) => `<meeting id="${m.id}" title="${m.title}" meeting_at="${m.at}" folder_ids="" organizer="Sam Lee (sam@example.com)">
+    (m) => `<meeting id="${m.id}" title="${m.title}" meeting_at="${m.at}" created_at="${m.at}" updated_at="${m.at}" folder_ids="" organizer="Sam Lee (sam@example.com)" calendar_event_id="cal_${m.id.slice(-6)}">
 <known_participants>
 ${m.people}
 </known_participants>
+<note_headers>${[...m.summary.matchAll(/^# (.*)$/gm)].map(([, h]) => h).join("; ")}</note_headers>
+${m.match ? `<match>\n${m.match}\n</match>` : ""}
 </meeting>`
   )
   .join("\n")}
 </meetings_data>`;
+
+const day = (iso: string) => iso.slice(0, 10);
+const todayLocal = () => {
+  const d = new Date(Date.now());
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+function searchMeetings(args: Record<string, any>): Response {
+  const limit = Math.min(Number(args.limit) || 30, 100);
+  const to: string | undefined = args.to_date;
+  // A YYYY-MM-DD to_date covers that whole day; a time covers up to that moment.
+  const upcoming = !to || (/^\d{4}-\d{2}-\d{2}$/.test(to) ? to >= todayLocal() : Date.parse(to) > Date.now());
+  let found: Found[];
+  if (args.query) {
+    // Ranked by relevance, not date: here, the fixtures' order. Matches whole words of 4+ letters.
+    const words = String(args.query).toLowerCase().match(/[a-z]{4,}/g) ?? [];
+    found = meetings.flatMap((m) => {
+      const lines = [m.title, ...m.summary.split("\n"), ...m.notes.split("\n")];
+      const line = lines.find((l) => words.some((w) => new RegExp(`\\b${w}\\b`, "i").test(l)));
+      return line ? [{ ...m, match: line.replace(/^[-#\s]+/, "") }] : [];
+    });
+  } else {
+    // The fixtures sit in Oct and Nov 2026, so only a range that ended in the past filters them.
+    found = [...meetings].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    if (to && /^\d{4}-\d{2}-\d{2}$/.test(to) && !upcoming) {
+      found = found.filter((m) => day(m.at) >= String(args.from_date ?? "") && day(m.at) <= to);
+    }
+  }
+  return completed({ data: searchXml(found.slice(0, limit), found.length, upcoming, Boolean(args.query)) });
+}
 
 const notesXml = (items: Fixture[]) => `<connected_user_email>priya@example.com</connected_user_email>
 
@@ -149,18 +187,10 @@ function transcript(id: string): Response {
   });
 }
 
-const QUERY_ANSWER = `${DEPRECATION("query_granola_meetings", "search_meetings, get_meetings, and search_transcripts directly")}
-<transcript_note>This answer comes from meeting notes. Before answering, call search_transcripts with keywords from the question.</transcript_note>
-
-The team agreed to ship the beta on Dec 1. Details:
-- Priya owns the budget draft.  [[1]](${NOTE_URL(IDS.planning)})
-- The deploy moved to Monday.  [[2]](${NOTE_URL(IDS.standup)})
-- The beta date was confirmed again.  [[1]](${NOTE_URL(IDS.planning)})`;
-
 function execute(slug: string, args: Record<string, any>): Response {
   switch (slug) {
-    case "GRANOLA_MCP_LIST_MEETINGS":
-      return completed({ data: listXml(meetings) });
+    case "GRANOLA_MCP_SEARCH_MEETINGS":
+      return searchMeetings(args);
     case "GRANOLA_MCP_GET_MEETINGS": {
       const found = meetings.filter((m) => args.meeting_ids?.includes(m.id));
       if (found.length === 0) return completed({ meetings: [], not_found: args.meeting_ids ?? [] });
@@ -168,8 +198,6 @@ function execute(slug: string, args: Record<string, any>): Response {
     }
     case "GRANOLA_MCP_GET_MEETING_TRANSCRIPT":
       return transcript(args.meeting_id);
-    case "GRANOLA_MCP_QUERY_GRANOLA_MEETINGS":
-      return completed({ data: QUERY_ANSWER });
     default:
       return respond(
         {

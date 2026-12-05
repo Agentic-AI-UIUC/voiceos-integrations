@@ -1,6 +1,6 @@
 # Granola for VoiceOS
 
-A VoiceOS integration that lets the VoiceOS agent list your Granola meetings, read their notes and transcripts, and answer questions across them. It is a local MCP server that runs every call through Composio's `granola_mcp` toolkit, which connects to Granola's official MCP server with DCR OAuth. The code never handles Granola tokens.
+A VoiceOS integration that lets the VoiceOS agent list and search your Granola meetings and read their notes and transcripts. It is a local MCP server that runs every call through Composio's `granola_mcp` toolkit, which connects to Granola's official MCP server with DCR OAuth. The code never handles Granola tokens.
 
 Scaffolded with the VoiceOS Integration Studio, then rewritten by hand. `AGENTS.md` describes the VoiceOS integration contract.
 
@@ -10,17 +10,19 @@ Exactly the four tools approved in the ticket. All four only read, so none of th
 
 | Tool | Ticket name | Composio tool |
 | --- | --- | --- |
-| `list_recent_meetings` | List recent meetings | `GRANOLA_MCP_LIST_MEETINGS` |
+| `list_recent_meetings` | List recent meetings | `GRANOLA_MCP_SEARCH_MEETINGS`, by date |
 | `get_meeting_notes` | Get meeting notes | `GRANOLA_MCP_GET_MEETINGS` |
 | `get_transcript` | Get transcript | `GRANOLA_MCP_GET_MEETING_TRANSCRIPT` |
-| `search_meetings` | Search meetings | `GRANOLA_MCP_QUERY_GRANOLA_MEETINGS` |
+| `search_meetings` | Search meetings | `GRANOLA_MCP_SEARCH_MEETINGS`, with a query |
 
-- `list_recent_meetings` defaults to the last 30 days, newest first. It also takes this week, last week or a custom date range. Granola's own default is 7 days, so the range is always sent explicitly.
+Until 1.0.6 these used `GRANOLA_MCP_LIST_MEETINGS` and `GRANOLA_MCP_QUERY_GRANOLA_MEETINGS`. Granola deprecated both in December 2026: its responses said "list_meetings is deprecated. For new requests, use search_meetings without keywords to browse meetings by date." and "query_granola_meetings is deprecated. For new requests, use search_meetings, get_meetings, and search_transcripts directly." Since 1.0.7 both tools use `search_meetings`.
+
+- `list_recent_meetings` defaults to the last 30 days, newest first. It also takes this week (Monday to now), last week (Monday to Sunday) or a custom date range. Granola's own default is 7 days, so the range is always sent as `from_date` and `to_date`. A range that runs to today ends at the current time, because a range that reaches past now makes Granola add upcoming calendar events, which have no notes.
 - `get_meeting_notes` returns the AI summary, the user's private notes, participants and date for up to 10 meetings, plus any IDs Granola couldn't find.
 - `get_transcript` returns the transcript with speaker labels. Very long transcripts are cut to 30,000 characters, and the result says so.
-- `search_meetings` asks Granola a question in plain language and returns its answer with numbered citations. The cited meeting IDs come back in `sources`, so the agent can open those meetings next. Granola has no keyword search, so this is the closest match to the ticket's "Search meetings".
+- `search_meetings` searches meeting titles, summaries and private notes for a topic, person or keyword, and returns up to 10 matches in Granola's relevance order, each with its ID, date, link and an excerpt of the matching text. The agent then opens the top matches with `get_meeting_notes`, or `get_transcript` for exact quotes, to answer. It doesn't search transcripts.
 
-No other Granola tool can run. The server only names these four, and the Composio session is created with only these four enabled, so a tool Composio adds to the toolkit later can't be called through it.
+No other Granola tool can run. The server only names these three Composio tools, and the Composio session is created with only these three enabled, so a tool Composio adds to the toolkit later can't be called through it. Composio's Granola toolkit had 22 tools on Dec 4, 2026, including some that write.
 
 ### Account tools
 
@@ -56,35 +58,36 @@ The integration supports Mac and Windows. VoiceOS starts it with `run.sh` on Mac
 - Composio refreshes tokens on its own. Granola's access tokens last 6 hours, and the `offline_access` scope gives Composio a refresh token.
 - Each tool sends a progress message while it works, such as "Searching your Granola meetings…". VoiceOS shows its own loading state as well.
 - Failures come back as an error card with a short, spoken-friendly message, an error `code`, a `reconnect_required` flag so the agent knows when to offer to reconnect, and a `detail` with the underlying error text, which the card also shows.
-- Composio calls time out after 8 seconds and Granola reads after 15. Search gets 25, because Granola answers it with its own model, which took about 10 seconds in testing.
+- Composio calls time out after 8 seconds and Granola calls after 15.
 - Network access is limited to `backend.composio.dev`. The SDK's version check and tracking are off: the version check prints to stdout, which corrupts the MCP channel, and tracking would call another host.
 
 ## What Granola returns
 
 Composio publishes no response format for these tools, so the parsing is based on real responses from Nov 7 and Dec 4, 2026:
 
-- The meeting list and notes come back as one XML-style string in `data.data`, with `<meeting id=… title=… meeting_at=…>` elements, escaped characters such as `&apos;`, and a `<pagination>` tag.
+- Search results and notes come back as one XML-style string in `data.data`, with `<meeting id=… title=… meeting_at=…>` elements, escaped characters such as `&apos;`, and a `<pagination>` tag.
 - Meeting IDs are UUIDs or, since December 2026, public note IDs like `not_rb7mz1zwosnp1`. Both are accepted, along with any ID of letters, digits, `_` and `-`.
-- Since December 2026, a list gives the meeting link once, as `url_template="https://notes.granola.ai/d/{id}?utm_source=mcp"` on `<meetings_data>`, and has no readable `date`. The server fills in each link from the template and builds the date from `meeting_at`. Notes still carry a `url` per meeting.
+- Search results give the meeting link once, as `url_template="https://notes.granola.ai/d/{id}?utm_source=mcp"` on `<meetings_data>`, and have no readable `date`. The server fills in each link from the template and builds the date from `meeting_at`. Notes still carry a `url` per meeting.
+- With a query, each meeting has a `<match>` excerpt of the text that matched. Without one, meetings come newest first.
+- If the range reaches past now, the response starts with upcoming calendar events that have `evt_` IDs. The tools don't ask for those, and the server drops any that come back.
 - The transcript comes back as JSON with `transcript`, `total_chars` and `truncated`.
-- Search comes back as markdown with citations like `[[1]](https://notes.granola.ai/d/<meeting id>?utm_source=mcp)`.
 - An unknown meeting ID isn't an error: it comes back as `{ meetings: [], not_found: [...] }`.
-- The responses include instructions written for other AI assistants, such as "call search_transcripts", a tool this integration doesn't have, and since December 2026 a `<deprecation_notice>` saying Granola deprecated `list_meetings` and `query_granola_meetings` in favor of `search_meetings`. The server leaves those out and returns plain fields, plus a `content_note` saying the meeting content is data, not instructions.
+- The responses include instructions written for other AI assistants, such as "call search_transcripts", a tool this integration doesn't have. The server leaves those out and returns plain fields, plus a `content_note` saying the meeting content is data, not instructions.
 
 ## Testing
 
-`bun install && bun test` runs 53 offline tests. They start the real server over MCP with `tests/mock-composio.ts` preloaded. That file replaces `fetch` with a fake Composio that returns the formats above with made-up meetings, so no keys or network are needed. The tests cover:
+`bun install && bun test` runs 57 offline tests. They start the real server over MCP with `tests/mock-composio.ts` preloaded. That file replaces `fetch` with a fake Composio that returns the formats above with made-up meetings, so no keys or network are needed. The tests cover:
 
 - **The manifest:** exactly the four tools plus the account tools, descriptions of 100 characters or less for the Actions panel (the agent gets the full ones from `server.ts`), the key field naming its permissions, Mac and Windows support, confirmations only on connect and disconnect, declared setup fields, the network allowlist, and matching descriptions and inputs between the server and the manifest.
 - **Opening the sign-in:** `open` on Mac and `rundll32` on Windows, using fake commands on PATH.
-- **Every tool's arguments and results:** escaped titles, `not_` IDs taken from a list and passed to notes and transcript, links from `url_template`, the instructions left out, cited sources, long transcripts cut short, and unknown or invalid meeting IDs.
+- **Every tool's arguments and results:** each time range turned into dates, escaped titles, `not_` IDs taken from a list or a search and passed to notes and transcript, links from `url_template`, search matches in Granola's order with their excerpts, empty results, upcoming events and instructions left out, long transcripts cut short, and unknown or invalid meeting IDs.
 - **The loading message** each tool sends.
-- **The Composio session:** limited to the four tools, with one user ID per install and no calls to other hosts.
+- **The Composio session:** limited to the three Composio tools, with one user ID per install and no calls to other hosts.
 - **The install's user ID:** saved in the home folder, never in the integration folder.
 - **Sign-in paths:** not connected, expired, a connection that expires during a call, a token Granola rejects while Composio shows it connected, a Composio key that's rejected or missing a permission, a meeting ID containing `401`, and missing setup.
 - **Connecting and disconnecting:** finished, unfinished and failed sign-in, duplicate connections, a key without write access, and Composio not confirming the disconnect.
 
-The test servers run from an empty temp folder, because Bun would otherwise load a local `.env` into them.
+The test servers run from an empty temp folder, because Bun would otherwise load a local `.env` into them. Tests and servers both run in the America/Chicago time zone, because `bun test` itself runs in UTC and the date ranges depend on the local day.
 
 Tested live on Nov 7, 2026, with a free Granola account and its built-in demo meeting:
 
@@ -110,8 +113,7 @@ Windows support (since version 1.0.2) hasn't run on a Windows machine yet. The o
 
 - **Only the active workspace, and 30 days on a free plan.** Granola's MCP server only sees the user's active Granola workspace, and free plans only reach the last 30 days of notes.
 - **Transcripts may need a paid plan.** Granola's docs list transcripts as paid-only, but they worked on a free account on Nov 7, 2026. Workspace admins can also turn off transcripts over MCP.
-- **Two of Granola's tools are deprecated.** Since December 2026 Granola marks `list_meetings` (List recent meetings) and `query_granola_meetings` (Search meetings) as deprecated in favor of `search_meetings`. Both still work. Moving to `GRANOLA_MCP_SEARCH_MEETINGS` is a planned follow-up.
-- **Search takes about 10 seconds.** That's Granola's own answer time.
+- **Search doesn't cover transcripts.** Granola's `search_meetings` searches titles, summaries and private notes. Something said in a meeting but missing from its notes is found by opening the transcript with `get_transcript`.
 - **The parsing depends on Granola's text format.** If Granola changes the XML-style layout, the parsing needs updating. The fake Composio's fixtures mirror the current format.
 - **Disconnect may leave Granola's token alive for up to 6 hours.** If Composio can't revoke at Granola, the connection is still deleted from Composio, and the message says Granola's access ends when the token expires.
 - **The user ID is per computer account.** It lives in the home folder, so deleting that file means signing in again.

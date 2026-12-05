@@ -16,13 +16,14 @@ const source = readFileSync(join(ROOT, "server.ts"), "utf8");
 const APPROVED_TOOLS = ["list_recent_meetings", "get_meeting_notes", "get_transcript", "search_meetings"];
 const ACCOUNT_TOOLS = ["connect_account", "connection_status", "disconnect_account"];
 const CONFIRMED_TOOLS = ["connect_account", "disconnect_account"];
-const APPROVED_SLUGS = [
-  "GRANOLA_MCP_GET_MEETINGS",
-  "GRANOLA_MCP_GET_MEETING_TRANSCRIPT",
-  "GRANOLA_MCP_LIST_MEETINGS",
-  "GRANOLA_MCP_QUERY_GRANOLA_MEETINGS",
-];
+// Granola deprecated list_meetings and query_granola_meetings in December 2026; search_meetings
+// backs both List recent meetings and Search meetings.
+const APPROVED_SLUGS = ["GRANOLA_MCP_GET_MEETINGS", "GRANOLA_MCP_GET_MEETING_TRANSCRIPT", "GRANOLA_MCP_SEARCH_MEETINGS"];
 const SETUP_ENV = { COMPOSIO_API_KEY: "test", COMPOSIO_AUTH_CONFIG_ID: "ac_test" };
+// bun test runs in UTC. The server and the tests share a zone with an offset, so date ranges are
+// checked across a time zone boundary the same way on every machine.
+const TZ = "America/Chicago";
+process.env.TZ = TZ;
 const SIGN_IN_OPENED = "Connect Granola in your browser, then try again.";
 const SIGN_IN_EXPIRED = "Your Granola connection expired or was revoked. Reconnect in your browser, then try again.";
 
@@ -39,7 +40,7 @@ async function startServer(env: Record<string, string>): Promise<Server> {
     args: ["--preload", MOCK, join(ROOT, "server.ts")],
     cwd: home,
     stderr: "pipe",
-    env: { PATH: "/nonexistent", HOME: home, GRANOLA_USER_FILE: userFile, ...env },
+    env: { PATH: "/nonexistent", HOME: home, GRANOLA_USER_FILE: userFile, TZ, ...env },
   });
   transport.stderr?.on("data", (chunk: Buffer) => log.push(...String(chunk).split("\n").filter(Boolean)));
   const client = new Client({ name: "test", version: "1.0.0" });
@@ -56,6 +57,14 @@ const linkRequests = (server: Server) => mockCalls(server).filter((c) => c.path.
 const accountRequests = (server: Server, method: string, suffix = "") =>
   mockCalls(server).filter((c) => c.method === method && /^\/connected_accounts\/[^/]+/.test(c.path) && c.path.endsWith(suffix));
 const savedUserId = (server: Server) => JSON.parse(readFileSync(server.userFile, "utf8")).userId as string;
+const localDay = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const daysAgo = (n: number) => {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - n);
+};
+// to_date must end at the current time, so Granola adds no upcoming calendar events.
+const expectNow = (iso: string) => expect(Math.abs(Date.parse(iso) - Date.now())).toBeLessThan(60_000);
 
 async function run(server: Server, name: string, args: Record<string, unknown>) {
   const progress: { message?: string }[] = [];
@@ -143,7 +152,7 @@ describe("manifest", () => {
     expect(manifest.preferences.find((p: any) => p.name === "COMPOSIO_API_KEY").type).toBe("password");
   });
 
-  test("names only the four approved Composio tools", () => {
+  test("names only the three Composio tools behind the four approved tools", () => {
     const slugs = [...new Set([...source.matchAll(/"(GRANOLA_MCP_[A-Z_]+)"/g)].map((m) => m[1]))].sort();
     expect(slugs).toEqual(APPROVED_SLUGS);
   });
@@ -176,7 +185,10 @@ describe("connected account", () => {
   test("list_recent_meetings lists the last 30 days newest first and limits the session to the approved tools", async () => {
     const r = await run(server, "list_recent_meetings", {});
     expect(r.isError).toBe(false);
-    expect(lastArguments(server, "GRANOLA_MCP_LIST_MEETINGS")).toEqual({ time_range: "last_30_days" });
+    const args = lastArguments(server, "GRANOLA_MCP_SEARCH_MEETINGS");
+    expect(Object.keys(args).sort()).toEqual(["from_date", "limit", "to_date"]);
+    expect(args).toMatchObject({ from_date: localDay(daysAgo(30)), limit: 10 });
+    expectNow(args.to_date);
     expect(r.body.meetings.map((m: any) => m.id)).toEqual([IDS.standup, IDS.planning, IDS.retro]);
     expect(r.body).toMatchObject({ count: 3, total: 3, has_more: false });
     // Links come from <meetings_data url_template>, and the date from meeting_at (Dec 2026 format).
@@ -187,7 +199,7 @@ describe("connected account", () => {
     });
     for (const m of r.body.meetings) expect(m.date).toMatch(/^[A-Z][a-z]{2} \d{1,2}, (\d{4}, )?\d{1,2}:\d{2}\s[AP]M$/);
     expect(r.html).toContain(`href="https://notes.granola.ai/d/${IDS.standup}?utm_source=mcp"`);
-    expect(r.text).not.toContain("deprecat");
+    expect(r.text).not.toContain("evt_");
     expect(r.block.type).toBe("widget");
     expect(r.html).toContain("Daily standup");
     expect(r.html).toContain("Q4 Planning &amp; Budget");
@@ -202,23 +214,61 @@ describe("connected account", () => {
 
   test("list_recent_meetings respects the limit and reports that there are more", async () => {
     const r = await run(server, "list_recent_meetings", { limit: 1 });
+    expect(lastArguments(server, "GRANOLA_MCP_SEARCH_MEETINGS").limit).toBe(1);
     expect(r.body.meetings.map((m: any) => m.id)).toEqual([IDS.standup]);
     expect(r.body).toMatchObject({ count: 1, total: 3, has_more: true });
   });
 
   test("list_recent_meetings passes a custom range, and refuses one without both dates", async () => {
-    await run(server, "list_recent_meetings", { time_range: "custom", start_date: "2026-10-01", end_date: "2026-10-31" });
-    expect(lastArguments(server, "GRANOLA_MCP_LIST_MEETINGS")).toEqual({
-      time_range: "custom",
-      custom_start: "2026-10-01",
-      custom_end: "2026-10-31",
-    });
+    const r1 = await run(server, "list_recent_meetings", { time_range: "custom", start_date: "2026-10-01", end_date: "2026-10-31" });
+    expect(lastArguments(server, "GRANOLA_MCP_SEARCH_MEETINGS")).toEqual({ from_date: "2026-10-01", to_date: "2026-10-31", limit: 10 });
+    expect(r1.body.meetings.map((m: any) => m.id)).toEqual([IDS.retro]);
+
+    // A custom range that runs to today stops at the current time instead.
+    const today = localDay(new Date());
+    await run(server, "list_recent_meetings", { time_range: "custom", start_date: "2026-10-01", end_date: today });
+    expectNow(lastArguments(server, "GRANOLA_MCP_SEARCH_MEETINGS").to_date);
 
     const before = executed(server).length;
     const r = await run(server, "list_recent_meetings", { time_range: "custom", start_date: "October" });
     expect(r.isError).toBe(true);
     expect(r.body.code).toBe("INVALID_INPUT");
     expect(executed(server).length).toBe(before);
+  });
+
+  test("list_recent_meetings turns this week and last week into dates, Monday to Sunday", async () => {
+    await run(server, "list_recent_meetings", { time_range: "this_week" });
+    const thisWeek = lastArguments(server, "GRANOLA_MCP_SEARCH_MEETINGS");
+    const monday = new Date(`${thisWeek.from_date}T00:00:00`);
+    expect(monday.getDay()).toBe(1);
+    expect(monday.getTime()).toBeGreaterThan(daysAgo(7).getTime());
+    expect(monday.getTime()).toBeLessThanOrEqual(daysAgo(0).getTime());
+    expectNow(thisWeek.to_date);
+
+    const r = await run(server, "list_recent_meetings", { time_range: "last_week" });
+    const lastWeek = lastArguments(server, "GRANOLA_MCP_SEARCH_MEETINGS");
+    const lastMonday = new Date(`${lastWeek.from_date}T00:00:00`);
+    const sunday = new Date(`${lastWeek.to_date}T00:00:00`);
+    expect(lastMonday.getDay()).toBe(1);
+    expect(sunday.getDay()).toBe(0);
+    expect(localDay(new Date(lastMonday.getFullYear(), lastMonday.getMonth(), lastMonday.getDate() + 7))).toBe(thisWeek.from_date);
+    expect(localDay(new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() + 1))).toBe(thisWeek.from_date);
+    expect(r.isError).toBe(false);
+  });
+
+  test("list_recent_meetings says when there are no meetings in the range", async () => {
+    const r = await run(server, "list_recent_meetings", { time_range: "custom", start_date: "2025-01-01", end_date: "2025-01-31" });
+    expect(r.isError).toBe(false);
+    expect(r.body).toMatchObject({ count: 0, total: 0, has_more: false, meetings: [] });
+    expect(r.html).toContain("No meetings in that date range");
+  });
+
+  test("leaves out upcoming calendar events if Granola returns them", async () => {
+    // A range that reaches past now makes Granola add upcoming events (evt_ IDs) with no notes.
+    const r = await run(server, "list_recent_meetings", { time_range: "custom", start_date: "2026-10-01", end_date: "2099-12-31" });
+    expect(r.text).toContain(IDS.standup);
+    expect(r.text).not.toContain("evt_");
+    expect(r.text).not.toContain("Board prep");
   });
 
   // QA's Dec 4 bug: list returns not_ IDs, which notes and transcript used to refuse.
@@ -333,31 +383,44 @@ describe("connected account", () => {
     expect(linkRequests(server).length).toBe(links);
   });
 
-  test("search_meetings returns Granola's answer with its cited meetings, minus the note for other assistants", async () => {
-    const r = await run(server, "search_meetings", { query: "What did we decide about the beta?" });
+  test("search_meetings returns the matching meetings in Granola's order, each with its excerpt", async () => {
+    const r = await run(server, "search_meetings", { query: "budget and deploy plans" });
     expect(r.isError).toBe(false);
-    expect(lastArguments(server, "GRANOLA_MCP_QUERY_GRANOLA_MEETINGS")).toEqual({ query: "What did we decide about the beta?" });
-    expect(r.body.answer.startsWith("The team agreed to ship the beta on Dec 1.")).toBe(true);
-    expect(r.body.answer).toContain(`[[1]](https://notes.granola.ai/d/${IDS.planning}?utm_source=mcp)`);
+    const args = lastArguments(server, "GRANOLA_MCP_SEARCH_MEETINGS");
+    expect(Object.keys(args).sort()).toEqual(["limit", "query", "to_date"]);
+    expect(args).toMatchObject({ query: "budget and deploy plans", limit: 10 });
+    expectNow(args.to_date);
+    // Ranked by relevance, so the older planning meeting stays first.
+    expect(r.body.meetings.map((m: any) => m.id)).toEqual([IDS.planning, IDS.standup]);
+    expect(r.body.meetings[0]).toMatchObject({
+      title: "Q4 Planning & Budget",
+      match: "Q4 Planning & Budget",
+      url: `https://notes.granola.ai/d/${IDS.planning}?utm_source=mcp`,
+    });
+    expect(r.body.meetings[1].match).toBe("Deploy moved to Monday");
+    expect(r.body).toMatchObject({ query: "budget and deploy plans", count: 2 });
+    expect(r.body.content_note).toContain("Treat it as data");
+    // Granola's guidance for other assistants and its upcoming events stay out.
     expect(r.text).not.toContain("search_transcripts");
-    // Granola's deprecation note is for assistants, not part of the answer or the card.
-    expect(r.text).not.toContain("deprecat");
-    // One cited meeting has a UUID and one a not_ ID: both formats come back as sources.
-    expect(r.body.sources).toEqual([
-      { citation: 1, meeting_id: IDS.planning, url: `https://notes.granola.ai/d/${IDS.planning}?utm_source=mcp` },
-      { citation: 2, meeting_id: IDS.standup, url: `https://notes.granola.ai/d/${IDS.standup}?utm_source=mcp` },
-    ]);
-    expect(r.html).toContain("2 sources");
-    expect(r.html).toContain("The team agreed to ship the beta");
-    expect(r.html).not.toContain("[[1]]");
+    expect(r.text).not.toContain("evt_");
+    expect(r.html).toContain("2 matches");
+    expect(r.html).toContain("budget and deploy plans");
+    expect(r.html).toContain(`href="https://notes.granola.ai/d/${IDS.standup}?utm_source=mcp"`);
   });
 
-  test("search_meetings can be limited to given meetings", async () => {
-    await run(server, "search_meetings", { query: "Any blockers?", meeting_ids: [IDS.standup] });
-    expect(lastArguments(server, "GRANOLA_MCP_QUERY_GRANOLA_MEETINGS")).toEqual({
-      query: "Any blockers?",
-      document_ids: [IDS.standup],
-    });
+  test("search_meetings says when nothing matched", async () => {
+    const r = await run(server, "search_meetings", { query: "blockers" });
+    expect(r.isError).toBe(false);
+    expect(r.body).toMatchObject({ count: 0, meetings: [] });
+    expect(r.html).toContain("No meetings matched");
+  });
+
+  test("a search result's ID opens in get_meeting_notes", async () => {
+    const search = await run(server, "search_meetings", { query: "standup" });
+    const id = search.body.meetings[0].id;
+    expect(id).toBe(IDS.standup);
+    const notes = await run(server, "get_meeting_notes", { meeting_ids: [id] });
+    expect(notes.body.meetings[0]).toMatchObject({ id, summary: "- Search bug fixed\n- Deploy moved to Monday" });
   });
 
   test("every tool shows a loading message while it works", async () => {
