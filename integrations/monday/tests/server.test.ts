@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, sym
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -629,20 +630,16 @@ describe("OAuth connection", () => {
     const [card] = started.body._voiceos_glance.blocks;
     expect(card).toMatchObject({ type: "widget", label: "Monday.com connection status" });
     expect(card.html).toContain('type: "voiceos:invokeTool", name: "connection_status"');
-    expect(() => new Function(card.html.match(/<script>([\s\S]*)<\/script>/)![1])).not.toThrow();
     // The README's QA link must match the URL the server actually emits.
     const emitted = JSON.parse(card.html.match(/const installUrl = (".*?");/)![1]);
     expect(emitted).toBe(INSTALL_URL);
     expect(readFileSync(join(ROOT, "README.md"), "utf8").match(/https:\/\/auth\.monday\.com\/[^\s)]+/g)).toEqual([emitted]);
-    expect(card.html).not.toContain(".replace(");
     expect(card.html).toContain('parent.postMessage({ type: "voiceos:openUrl", url: installUrl }');
     expect(card.html).toContain(">Install app (admin)</button>");
     expect(card.html).toContain(">Copy install link</button>");
     expect(card.html).toContain("navigator.clipboard.writeText(installUrl)");
     expect(card.html).toContain('copy.textContent = "Copied"');
     expect(card.html).toContain(`<p id="install-url" hidden>${INSTALL_URL.replace("&", "&amp;")}</p>`);
-    expect(card.html).toContain(JSON.stringify(`Approval has not finished. ${MANAGED_HINT} Then ask VoiceOS to check your Monday.com connection.`));
-    expect(card.html).toContain(JSON.stringify(`After approving in your browser, ask VoiceOS to check your Monday.com connection. ${MANAGED_HINT}`));
     const pending = (await invoke("connection_status")).body;
     expect(pending.status).toBe("Authorization pending");
     expect(pending.message).toContain(MANAGED_HINT);
@@ -651,6 +648,31 @@ describe("OAuth connection", () => {
     expect(verified.body).toMatchObject({ connected: true, status: "Connected" });
     expect(saved()).toEqual({ ...IDENTITY, accountId: "ca_pending" });
     expect(browsers()).toHaveLength(1);
+  });
+
+  test("the waiting card displays the install guidance without tool access and after the deadline", async () => {
+    state(IDENTITY);
+    const [card] = (await invoke("connect_account")).body._voiceos_glance.blocks;
+    const message = { textContent: "" };
+    const window = new EventTarget();
+    const parent = {};
+    let now = 0;
+    runInNewContext(card.html.match(/<script>([\s\S]*)<\/script>/)![1], {
+      document: Object.assign(new EventTarget(), {
+        getElementById: (id: string) => id === "message" ? message : new EventTarget(),
+        documentElement: { dataset: {} },
+      }),
+      window, parent, addEventListener: window.addEventListener.bind(window),
+      Date: { now: () => now }, clearTimeout, ResizeObserver: class { observe() {} },
+    });
+    const init = (invokeTool: boolean) => window.dispatchEvent(Object.assign(new Event("message"), {
+      source: parent, data: { type: "voiceos:init", capabilities: { invokeTool } },
+    }));
+    init(false);
+    expect(message.textContent).toBe(`After approving in your browser, ask VoiceOS to check your Monday.com connection. ${MANAGED_HINT}`);
+    now += 180_000;
+    init(true);
+    expect(message.textContent).toBe(`Approval has not finished. ${MANAGED_HINT} Then ask VoiceOS to check your Monday.com connection.`);
   });
 
   test("reuses a verified active saved connection without browser authorization", async () => {
@@ -841,6 +863,18 @@ describe("disconnect and feedback", () => {
     expect((await invoke("disconnect_account")).isError).toBe(true);
     expect(saved()).toEqual(ACTIVE);
   });
+  test("disconnect names both apps when saved and pending consents could only be disabled", async () => {
+    state({ ...ACTIVE, authConfigId: "ac_own", pending: { id: "ca_pending", url: "https://example.invalid/saved" } });
+    scenario({ accountAuthConfigIds: { ca_test: "ac_own" }, revokeHttpStatus: 400 });
+    const { body } = await invoke("disconnect_account");
+    expect(body.providerRevoked).toBe(false);
+    expect(body.message).toContain("your organization's Monday app");
+    expect(body.message).toContain("the Composio app");
+    expect(events().filter(event => event.method === "PATCH").map(event => event.path)).toEqual([
+      "/api/v3.1/connected_accounts/ca_test/status", "/api/v3.1/connected_accounts/ca_pending/status",
+    ]);
+    expect(saved()).toEqual(IDENTITY);
+  });
   test("unconfirmed revocation is not reported as success", async () => {
     scenario({ revokeStatus: "ACTIVE" });
     expect((await invoke("disconnect_account")).isError).toBe(true);
@@ -987,11 +1021,22 @@ describe("own Monday app (MONDAY_AUTH_CONFIG_ID set)", () => {
     await invoke("disconnect_account");
   });
   test("only an account from the configured auth config counts as connected", async () => {
+    state({ ...ACTIVE, authConfigId: OWN });
     for (const [accountAuthConfigId, connected] of [[undefined, false], ["ac_other", false], [OWN, true]] as const) {
       scenario({ accountAuthConfigId });
       expect((await invoke("connection_status")).body.connected).toBe(connected);
     }
     expect(browsers()).toEqual([]);
+  });
+  test("switching to a legacy account's own auth config requires fresh browser approval", async () => {
+    scenario({ accountAuthConfigId: OWN, authConfigs: [OWN] });
+    expect((await invoke("connection_status")).body).toMatchObject({ connected: false, message: OTHER_APP });
+    expect((await invoke("get_boards")).body.error).toBe(OTHER_APP);
+    expect((await invoke("connect_account")).body.status).toBe("Authorization pending");
+    expect(browsers()).toHaveLength(1);
+    expect(saved().pending.authConfigId).toBe(OWN);
+    expect((await invoke("connection_status")).body.connected).toBe(true);
+    expect(saved()).toEqual({ ...IDENTITY, accountId: "ca_pending", authConfigId: OWN });
   });
 });
 

@@ -30,9 +30,9 @@ function installHint() {
 // Switching between managed and custom (or to another auth config) requires a fresh Connect.
 function fromConfiguredApp(state: State, saved: { id: string; authConfig: { id: string } }) {
   const id = mondayAuthConfigId();
-  if (id) return saved.authConfig.id === id;
-  // Connections made before the setting record nothing and stay usable; only one made through the setting is rejected.
-  return !(state.pending?.id === saved.id ? state.pending.authConfigId : state.authConfigId);
+  const savedSetting = state.pending?.id === saved.id ? state.pending.authConfigId : state.authConfigId;
+  // Legacy connections have no saved setting and remain usable while the setting is blank.
+  return savedSetting === id && (!id || saved.authConfig.id === id);
 }
 
 // Make a verified pending account the saved one, carrying over which auth config it came from.
@@ -2836,8 +2836,7 @@ async function connect(): Promise<Output> {
 async function disconnect(): Promise<Output> {
   stopBackgroundConnectWatcher();
   const state = await load();
-  let providerRevoked = true;
-  let consentApp = "the Composio app";
+  const consentApps = new Set<string>();
   for (const id of new Set(
     [state.accountId, state.pending?.id].filter((id): id is string =>
       Boolean(id),
@@ -2860,21 +2859,22 @@ async function disconnect(): Promise<Output> {
         await api().connectedAccounts.disable(id, {
           signal: AbortSignal.timeout(8000),
         });
-      providerRevoked = false;
-      consentApp = mondayAppName(saved);
+      const app = mondayAppName(saved);
+      consentApps.add(saved.authConfig.isComposioManaged ? app : `${app} (auth config ${saved.authConfig.id})`);
     }
   }
   delete state.accountId;
   delete state.authConfigId;
   delete state.pending;
   await save(state);
+  const providerRevoked = consentApps.size === 0;
   return {
     connected: false,
     status: "Disconnected",
     providerRevoked,
     message: providerRevoked
       ? "Monday.com is disconnected. No boards, items, or memberships were changed."
-      : `Monday.com is disconnected in Composio. To also remove provider consent, uninstall ${consentApp} from your Monday.com account's installed apps. No boards, items, or memberships were changed.`,
+      : `Monday.com is disconnected in Composio. To also remove provider consent, uninstall ${[...consentApps].join(" and ")} from your Monday.com account's installed apps. No boards, items, or memberships were changed.`,
   };
 }
 

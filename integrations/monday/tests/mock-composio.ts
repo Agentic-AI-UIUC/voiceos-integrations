@@ -7,6 +7,7 @@ export type Scenario = {
   accountToolkit?: string;
   /** Connected account belongs to this custom (not Composio-managed) auth config. */
   accountAuthConfigId?: string;
+  accountAuthConfigIds?: Record<string, string>;
   /** Auth config IDs that exist in the Composio project. */
   authConfigs?: string[];
   accountHttpStatus?: number;
@@ -154,11 +155,12 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     const account = path.match(/^\/api\/v3(?:\.1)?\/connected_accounts\/([^/]+)$/);
     if (account && request.method === "GET") {
       const opened = readFileSync(eventsPath!, "utf8").includes('"kind":"browser"');
+      const authConfigId = config.accountAuthConfigIds?.[account[1]] ?? config.accountAuthConfigId;
       return config.accountHttpStatus
         ? respond({ message: config.errorMessage ?? "Test account lookup failed" }, config.accountHttpStatus)
         : respond({
           id: account[1],
-          auth_config: { id: config.accountAuthConfigId ?? "ac_test", auth_scheme: "OAUTH2", is_composio_managed: !config.accountAuthConfigId, is_disabled: false },
+          auth_config: { id: authConfigId ?? "ac_test", auth_scheme: "OAUTH2", is_composio_managed: !authConfigId, is_disabled: false },
           toolkit: { slug: config.accountToolkit ?? "monday" },
           status: config.activateAfterBrowser && opened ? "ACTIVE" : config.accountStatus ?? "ACTIVE",
           status_reason: null, is_disabled: config.accountDisabled ?? false,
