@@ -6,13 +6,13 @@ import {successCard} from './cards.ts';
 import {confirmationCard} from './confirmation.ts';
 test('all eight native confirmations bind every editable argument and have one Cancel and Confirm',()=>{
  const writes=tools.filter(t=>t.write);assert.equal(writes.length,8);
- for(const tool of writes){const card=confirmationCard(tool);assert.equal(card.root.type,'card');const fields=card.root.children[0].children.filter(c=>c.type==='textField'||c.type==='chips');assert.doesNotMatch(JSON.stringify(card),/voiceos:invokeTool|"type":"select"|"type":"widget"/);assert.deepEqual(card.root.footer.flatMap(f=>f.items).map(a=>a.role),['cancel','confirm']);assert.deepEqual(fields.map(f=>f.bind),Object.keys(tool.schema).map(k=>'{{'+k+'}}'));if(tool.name==='upload_file'){assert.deepEqual(fields.map(f=>f.type),['textField','textField','chips']);assert.deepEqual(fields[2].options.map(o=>o.value),['add','overwrite']);}else assert.ok(fields.every(f=>f.type==='textField'));}
+ for(const tool of writes){const card=confirmationCard(tool);assert.equal(card.root.type,'card');const fields=card.root.children[0].children.filter(c=>c.type==='textField'||c.type==='select');assert.doesNotMatch(JSON.stringify(card),/voiceos:invokeTool|"type":"chips"|"type":"widget"/);assert.deepEqual(card.root.footer.flatMap(f=>f.items).map(a=>a.role),['cancel','confirm']);assert.deepEqual(fields.map(f=>f.bind),Object.keys(tool.schema).map(k=>'{{'+k+'}}'));if(tool.name==='upload_file'){assert.deepEqual(fields.map(f=>f.type),['textField','textField','select']);assert.equal(fields[2].value,'add');assert.deepEqual(fields[2].options.map(o=>o.value),['add','overwrite']);}else assert.ok(fields.every(f=>f.type==='textField'));}
  for(const tool of tools.filter(t=>!t.write))assert.throws(()=>confirmationCard(tool),/Read-only/);
 });
 test('upload confirmation shows the full local path and binds native choices',()=>{
  const card=confirmationCard(tools.find(t=>t.name==='upload_file')!);
  assert.match(JSON.stringify(card),/Selected file: \{\{file\}\}/);
- assert.equal(card.root.children[0].children.find(f=>f.type==='chips').bind,'{{mode}}');
+ assert.equal(card.root.children[0].children.find(f=>f.type==='select').bind,'{{mode}}');
  assert.deepEqual(card.root.footer.flatMap(f=>f.items).map(a=>a.role),['cancel','confirm']);
 });
 

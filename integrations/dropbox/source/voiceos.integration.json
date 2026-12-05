@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.dropbox",
-  "version": "2.0.26",
+  "version": "2.0.27",
   "name": "Dropbox",
   "summary": "Find, read, upload, organize, version and share Dropbox files through Composio OAuth2.",
   "supportedPlatforms": [
@@ -51,7 +51,7 @@
     {
       "name": "list_files",
       "title": "List files in folder",
-      "description": "List files in folder via Composio OAuth2. Use when the user asks to browse a Dropbox folder. Returns provider data including pagination; never infer all pages were read. The card already shows the returned items. Keep default narration brief and do not repeat the entire list unless the user explicitly asks for those details.",
+      "description": "List files in a Dropbox folder. Use when the user asks to browse a folder.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -71,7 +71,7 @@
     {
       "name": "search_files",
       "title": "Search files and folders",
-      "description": "Search files and folders via Composio OAuth2. Use when the user asks to find Dropbox files or folders by keyword. Returns provider data including pagination; never infer all pages were read. The card already shows the returned items. Keep default narration brief and do not repeat the entire list unless the user explicitly asks for those details.",
+      "description": "Search Dropbox files and folders. Use when the user asks to find an item.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -97,7 +97,7 @@
     {
       "name": "get_metadata",
       "title": "Get file or folder metadata",
-      "description": "Get file or folder metadata via Composio OAuth2. Use when the user asks to inspect Dropbox file or folder metadata. Returns provider data including pagination; never infer all pages were read.",
+      "description": "Get Dropbox file or folder details. Use when the user asks about an item.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -114,7 +114,7 @@
     {
       "name": "read_file",
       "title": "Read a file",
-      "description": "Read a file via Composio OAuth2. Use when the user asks to read a Dropbox file; Word .docx and UTF-8 plain text files return readable text, while other binary formats return a file reference. Returns provider data including pagination; never infer all pages were read.",
+      "description": "Read a Dropbox file. Use when the user asks for its contents.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -134,7 +134,7 @@
     {
       "name": "upload_file",
       "title": "Upload File",
-      "description": "Upload File via Composio OAuth2. Use when the user asks to upload an existing local file from an allowed home folder to Dropbox; overwrite requires explicit approval. Returns provider data including pagination; never infer all pages were read.",
+      "description": "Upload an existing local file to Dropbox. Use when the user asks to upload a saved file.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -160,9 +160,6 @@
           "file"
         ],
         "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
       },
       "confirmation": {
         "schemaVersion": 1,
@@ -198,9 +195,10 @@
                   "color": "muted"
                 },
                 {
-                  "type": "chips",
+                  "type": "select",
                   "bind": "{{mode}}",
                   "label": "Upload behavior",
+                  "value": "add",
                   "options": [
                     {
                       "label": "Add (no replace)",
@@ -237,7 +235,7 @@
     {
       "name": "create_folder",
       "title": "Create folder",
-      "description": "Create folder via Composio OAuth2. Use when the user asks to create a Dropbox folder. Returns provider data including pagination; never infer all pages were read.",
+      "description": "Create a Dropbox folder. Use when the user asks for a new folder.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -249,9 +247,6 @@
           "path"
         ],
         "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
       },
       "confirmation": {
         "schemaVersion": 1,
@@ -300,7 +295,7 @@
     {
       "name": "copy_item",
       "title": "Copy file or folder",
-      "description": "Copy file or folder via Composio OAuth2. Use when the user asks to copy a Dropbox file or folder to an exact destination. Returns provider data including pagination; never infer all pages were read.",
+      "description": "Copy a Dropbox file or folder. Use when the user asks to duplicate an item.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -316,9 +311,6 @@
           "to_path"
         ],
         "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
       },
       "confirmation": {
         "schemaVersion": 1,
@@ -373,7 +365,7 @@
     {
       "name": "move_item",
       "title": "Move file or folder",
-      "description": "Move file or folder via Composio OAuth2. Use when the user asks to move or rename a Dropbox file or folder. Returns provider data including pagination; never infer all pages were read.",
+      "description": "Move or rename a Dropbox item. Use when the user asks to move an item.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -389,9 +381,6 @@
           "to_path"
         ],
         "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
       },
       "confirmation": {
         "schemaVersion": 1,
@@ -446,7 +435,7 @@
     {
       "name": "delete_item",
       "title": "Delete file or folder",
-      "description": "Delete file or folder via Composio OAuth2. Use when the user asks to delete a Dropbox file or folder; recovery depends on the account plan. Returns provider data including pagination; never infer all pages were read.",
+      "description": "Delete a Dropbox file or folder. Use when the user asks to remove an item.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -458,9 +447,6 @@
           "path"
         ],
         "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
       },
       "confirmation": {
         "schemaVersion": 1,
@@ -509,7 +495,7 @@
     {
       "name": "list_revisions",
       "title": "List file revisions",
-      "description": "List file revisions via Composio OAuth2. Use when the user asks to inspect previous versions before restoring a Dropbox file. Returns provider data including pagination; never infer all pages were read. The card already shows the returned items. Keep default narration brief and do not repeat the entire list unless the user explicitly asks for those details.",
+      "description": "List Dropbox file revisions. Use when the user asks for version history.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -531,7 +517,7 @@
     {
       "name": "restore_revision",
       "title": "Restore file to specific revision",
-      "description": "Restore file to specific revision via Composio OAuth2. Use when the user asks to restore a Dropbox file to the exact revision the user selected; if they say previous version, list revisions first, then call this tool with the selected rev from the returned data. Returns provider data including pagination; never infer all pages were read.",
+      "description": "Restore a Dropbox file revision. Use when the user asks to revert a file.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -548,9 +534,6 @@
           "rev"
         ],
         "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
       },
       "confirmation": {
         "schemaVersion": 1,
@@ -605,7 +588,7 @@
     {
       "name": "create_shared_link",
       "title": "Create shared link",
-      "description": "Create shared link via Composio OAuth2. Use when the user asks to create a shared link after approving the access change. Returns provider data including pagination; never infer all pages were read. Shared links are already available through the card Open/Copy controls. Use the returned summary for a brief reply; do not rebuild the URL or print it in a second formatted response. Reuse the exact returned URL for revocation. Never repeat a completed write because narration formatting failed.",
+      "description": "Create a Dropbox shared link. Use when the user asks to share an item.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -617,9 +600,6 @@
           "path"
         ],
         "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
       },
       "confirmation": {
         "schemaVersion": 1,
@@ -668,7 +648,7 @@
     {
       "name": "list_shared_links",
       "title": "List shared links",
-      "description": "List shared links via Composio OAuth2. Use when the user asks to inspect existing Dropbox shared links. Returns provider data including pagination; never infer all pages were read. Shared links are already available through the card Open/Copy controls. Use the returned summary for a brief reply; do not rebuild the URL or print it in a second formatted response. Reuse the exact returned URL for revocation. Never repeat a completed write because narration formatting failed.",
+      "description": "List Dropbox shared links. Use when the user asks for existing links.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -686,7 +666,7 @@
     {
       "name": "revoke_shared_link",
       "title": "Revoke shared link",
-      "description": "Revoke shared link via Composio OAuth2. Use when the user asks to revoke the exact Dropbox shared link selected by the user; if they name a file instead of a URL, list its shared links first, then call this tool with the exact returned URL. Returns provider data including pagination; never infer all pages were read.",
+      "description": "Revoke a Dropbox shared link. Use when the user asks to remove link access.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -699,9 +679,6 @@
           "url"
         ],
         "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
       },
       "confirmation": {
         "schemaVersion": 1,
@@ -750,14 +727,11 @@
     {
       "name": "connect_account",
       "title": "Connect Dropbox",
-      "description": "Connect Dropbox through Composio OAuth2. Use when the user asks to connect or authorize their Dropbox account. Opens browser consent and verifies the connection; does not change Dropbox files.",
+      "description": "Connect Dropbox with OAuth2. Use when the user asks to link an account.",
       "inputSchema": {
         "type": "object",
         "properties": {},
         "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
       },
       "confirmation": {
         "schemaVersion": 1,
@@ -800,7 +774,7 @@
     {
       "name": "connection_status",
       "title": "Dropbox account status",
-      "description": "Check this Dropbox OAuth2 connection. Use when the user asks whether Dropbox is connected or needs reauthorization. Read only; does not start OAuth or change files.",
+      "description": "Check Dropbox connection status. Use when the user asks if Dropbox is connected.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -810,14 +784,11 @@
     {
       "name": "disconnect_account",
       "title": "Disconnect Dropbox",
-      "description": "Disconnect the saved Dropbox account in Composio. Use only when the user explicitly asks to disconnect or unlink Dropbox. Does not delete Dropbox files.",
+      "description": "Disconnect Dropbox. Use when the user asks to unlink an account.",
       "inputSchema": {
         "type": "object",
         "properties": {},
         "additionalProperties": false
-      },
-      "execution": {
-        "mode": "background"
       },
       "confirmation": {
         "schemaVersion": 1,
