@@ -10,6 +10,10 @@ import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 
+// Monday only allows OAuth sign-in after an account admin installs the app once; approving sign-in does not install it.
+const MONDAY_INSTALL_URL = "https://auth.monday.com/oauth2/authorize?client_id=96b038435fc029e045f9ba800e66fefa&response_type=install";
+const MONDAY_INSTALL_HINT = `If Monday says ‘App is not installed’ or approval does not finish, an admin of this Monday.com account likely needs to install the app once: ${MONDAY_INSTALL_URL}`;
+
 const server = new McpServer({ name: "composio-monday", version: "1.0.0" });
 const stateDirectory = join(homedir(), ".voiceos");
 const stateFile = join(stateDirectory, "monday-composio-user.json");
@@ -2777,7 +2781,7 @@ async function connect(): Promise<Output> {
     status: "Authorization pending",
     authorizationUrl: state.pending.url,
     message:
-      "Monday.com authorization opened in your browser. Finish approval there. This card checks for approval while open. If Monday says ‘App is not installed’, ask an admin to install Composio's Monday app using the README link.",
+      `Monday.com authorization opened in your browser. Finish approval there. This card checks for approval while open. ${MONDAY_INSTALL_HINT}`,
   };
 }
 
@@ -2894,6 +2898,7 @@ body { margin: 0; background: transparent; color: #ce484b; font: 13px/1.4 system
 
 function pendingAccountCard(message: string) {
   const initialMessage = JSON.stringify(message).replace(/</g, "\\u003c");
+  const installHref = MONDAY_INSTALL_URL.replace(/&/g, "&amp;");
   const html = `<!doctype html><html><meta charset="utf-8">
   <style>
     :root{color-scheme:dark;--ink:#fff;--muted:#bbb}
@@ -2902,9 +2907,11 @@ function pendingAccountCard(message: string) {
     body{margin:0;padding:14px;color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
     header{display:flex;justify-content:space-between;gap:12px;font-weight:600}
     p{margin:8px 0;color:var(--muted)}
+    a{color:inherit;word-break:break-all;user-select:text}
   </style>
   <header><span>Monday.com</span><span id="status">Authorization pending</span></header>
   <p id="message" role="status" aria-live="polite"></p>
+  <p id="install" hidden>Install link: <a id="install-link" href="${installHref}">${installHref}</a></p>
   <script>(() => {
     const status = document.getElementById("status");
     const message = document.getElementById("message");
@@ -2915,12 +2922,18 @@ function pendingAccountCard(message: string) {
     let timer;
     let finished = false;
     message.textContent = ${initialMessage};
+    const install = document.getElementById("install");
+    document.getElementById("install-link").addEventListener("click", event => {
+      event.preventDefault();
+      parent.postMessage({ type: "voiceos:openUrl", url: ${JSON.stringify(MONDAY_INSTALL_URL)} }, "*");
+    });
 
     function checkStatus() {
       clearTimeout(timer);
       if (!canInvoke || finished || document.hidden || requestId) return;
       if (Date.now() >= deadline) {
-        message.textContent = "Ask VoiceOS to check your Monday.com connection.";
+        message.textContent = "Approval has not finished. This Monday.com account likely needs a one-time install by an admin. After that, ask VoiceOS to check your Monday.com connection.";
+        install.hidden = false;
         return;
       }
       requestId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("_");
@@ -2940,7 +2953,10 @@ function pendingAccountCard(message: string) {
         canInvoke = !!data.capabilities?.invokeTool;
         document.documentElement.dataset.theme = data.theme?.mode ?? "dark";
         if (canInvoke) checkStatus();
-        else if (!finished) message.textContent = "After approving in your browser, ask VoiceOS to check your Monday.com connection.";
+        else if (!finished) {
+          message.textContent = "After approving in your browser, ask VoiceOS to check your Monday.com connection. If it does not connect, an admin of this Monday.com account likely needs to install the app once.";
+          install.hidden = false;
+        }
         return;
       }
       if (!requestId || data.type !== "voiceos:toolResult" || data.requestId !== requestId ||
@@ -3140,9 +3156,9 @@ server.registerTool(
             : status === "REVOKED"
               ? "Your Monday.com authorization was revoked. Connect again to authorize."
               : ["INITIATED", "INITIALIZING", "PENDING"].includes(status)
-                ? "Finish authorizing Monday.com in your browser, then refresh."
+                ? `Finish authorizing Monday.com in your browser, then refresh. ${MONDAY_INSTALL_HINT}`
                 : status === "Authorization pending"
-                  ? "Finish authorizing Monday.com in your browser. This card checks for approval while open."
+                  ? `Finish authorizing Monday.com in your browser. This card checks for approval while open. ${MONDAY_INSTALL_HINT}`
                   : "Monday.com is disconnected. Connect to authorize in your browser.";
         return { connected: Boolean(connected), status, message };
       },

@@ -13,9 +13,18 @@ documents the required key. The server reads the environment variable supplied b
 its host. In VoiceOS, say “connect me to Monday.com” and approve the confirmation,
 then finish authorization in your browser. The pending card checks for approval.
 
-If the browser says “App is not installed,” ask a Monday.com account admin to
-install the Composio app in the Monday.com account you want to connect, then
-retry authorization. [Install Composio in Monday.com](https://auth.monday.com/oauth2/authorize?client_id=96b038435fc029e045f9ba800e66fefa&response_type=install).
+Monday only lets people sign in after an admin of that Monday account installs
+the Composio app. Otherwise the browser says “App is not installed.” To connect
+(and to QA a fresh account):
+
+1. An admin of the Monday account opens
+   [Install Composio in Monday.com](https://auth.monday.com/oauth2/authorize?client_id=96b038435fc029e045f9ba800e66fefa&response_type=install)
+   and clicks **Install**. Installing for All Workspaces is fine.
+2. Then anyone on that account says “connect me to Monday.com” in VoiceOS and
+   approves in the browser.
+
+This is needed once per Monday account, not once per user. Non-admins can send
+the link to their admin. The Connect card has buttons to open or copy it.
 
 ## Tools
 

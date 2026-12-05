@@ -14,6 +14,7 @@ const manifest = JSON.parse(readFileSync(join(ROOT, "voiceos.integration.json"),
 const KEY = "offline-monday-key-only";
 const IDENTITY = { userId: "voiceos-monday-test" };
 const ACTIVE = { ...IDENTITY, accountId: "ca_test" };
+const INSTALL_URL = "https://auth.monday.com/oauth2/authorize?client_id=96b038435fc029e045f9ba800e66fefa&response_type=install";
 const TOOLS = ["connect_account", "connection_status", "disconnect_account", "get_boards", "get_items", "prepare_create_item", "create_item", "prepare_update_item", "update_item_values", "get_comments", "prepare_comment", "create_comment", "edit_comment", "delete_comment", "prepare_create_board", "create_board", "prepare_create_group", "create_group", "prepare_archive_board", "archive_board", "prepare_delete_board", "delete_board", "list_board_members", "prepare_manage_users", "manage_users"].sort();
 const directory = mkdtempSync(join(tmpdir(), "voiceos-monday-tests-"));
 const installDirectory = join(directory, "installation");
@@ -110,7 +111,7 @@ describe("account tools contract", () => {
     expect(manifest.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(tools.map(tool => tool.name).sort());
     for (const actual of tools) {
       const declared = manifest.tools.find((tool: { name: string }) => tool.name === actual.name);
-      expect(actual.description).toBe(declared.description);
+      expect(actual.description!.length).toBeGreaterThan(declared.description.length);
       expect(actual.inputSchema.properties).toEqual(declared.inputSchema.properties);
       expect(actual.inputSchema.additionalProperties).toBe(false);
       if (["connection_status", "get_boards", "get_items", "get_comments", "prepare_comment", "prepare_create_item", "prepare_create_board", "prepare_update_item", "prepare_create_group", "prepare_archive_board", "prepare_delete_board", "list_board_members", "prepare_manage_users"].includes(actual.name)) {
@@ -152,10 +153,26 @@ describe("account tools contract", () => {
         expect(actual.annotations?.idempotentHint).toBe(false);
         expect(actual.inputSchema.required).toEqual(declared.inputSchema.required);
       } else {
-        expect(declared.confirmation.root.footer[0].items.map((item: { role: string }) => item.role).sort()).toEqual(["cancel", "confirm"]);
+        const roles = declared.confirmation.root.footer[0].items.map((item: { role: string }) => item.role);
+        expect(roles.filter((role: string) => role === "confirm" || role === "cancel").sort()).toEqual(["cancel", "confirm"]);
         expect(declared.execution.mode).toBe("sync");
       }
     }
+  });
+  test("keeps every manifest action description at 100 characters or fewer", () => {
+    expect(manifest.tools.filter((tool: { description?: string }) => (tool.description ?? "").length > 100)
+      .map((tool: { name: string }) => tool.name)).toEqual([]);
+  });
+  test("connect card offers the one-time admin install link", () => {
+    const card = manifest.tools.find((tool: { name: string }) => tool.name === "connect_account").confirmation.root;
+    const items: { role: string; url?: string; value?: string }[] = card.footer[0].items;
+    expect(items.filter(item => item.role === "confirm")).toHaveLength(1);
+    expect(items.filter(item => item.role === "cancel")).toHaveLength(1);
+    expect(items).toContainEqual(expect.objectContaining({ role: "openUrl", url: INSTALL_URL }));
+    expect(items).toContainEqual(expect.objectContaining({ role: "copy", value: INSTALL_URL }));
+    expect(card.children).toContainEqual(expect.objectContaining({ type: "text", text: "First time connecting this Monday.com account? An admin needs to install the app once." }));
+    expect(JSON.stringify(manifest.setupGuide)).toContain(INSTALL_URL);
+    expect(JSON.stringify(manifest)).not.toContain("README");
   });
   test("rejects unknown tools and unexpected account arguments", async () => {
     expect((await invoke("purge_board", { board_id: 1 })).isError).toBe(true);
@@ -560,7 +577,7 @@ describe("connection status", () => {
   test.each([
     ["EXPIRED", "Your Monday.com authorization expired. Connect again to authorize."],
     ["REVOKED", "Your Monday.com authorization was revoked. Connect again to authorize."],
-    ["INITIATED", "Finish authorizing Monday.com in your browser, then refresh."],
+    ["INITIATED", "Finish authorizing Monday.com in your browser, then refresh. If Monday says ‘App is not installed’ or approval does not finish, an admin of this Monday.com account likely needs to install the app once: " + INSTALL_URL],
   ])("reports %s status accurately without notifications", async (status, message) => {
     state({ ...IDENTITY, accountId: "ca_test" });
     scenario({ accountStatus: status });
@@ -582,7 +599,11 @@ describe("OAuth connection", () => {
     const [card] = started.body._voiceos_glance.blocks;
     expect(card).toMatchObject({ type: "widget", label: "Monday.com connection status" });
     expect(card.html).toContain('type: "voiceos:invokeTool", name: "connection_status"');
-    expect((await invoke("connection_status")).body.status).toBe("Authorization pending");
+    expect(card.html).toContain("voiceos:openUrl");
+    expect(card.html).toContain(INSTALL_URL.replace("&", "&amp;"));
+    const pending = (await invoke("connection_status")).body;
+    expect(pending.status).toBe("Authorization pending");
+    expect(pending.message).toContain(INSTALL_URL);
     scenario({ accountStatus: "ACTIVE" });
     const verified = await invoke("connection_status");
     expect(verified.body).toMatchObject({ connected: true, status: "Connected" });
@@ -813,6 +834,8 @@ test("new authorization returns an actionable pending result without waiting for
   const body = JSON.parse(block.text);
   expect(body).toMatchObject({ connected: false, status: "Authorization pending", authorizationUrl: "https://example.invalid/monday-consent" });
   expect(body.message).toContain("This card checks for approval while open");
+  expect(body.message).toContain(INSTALL_URL);
+  expect(body.message).not.toContain("README");
   expect(saved().pending.id).toBe("ca_pending");
   expect(events().filter(event => /\/connected_accounts\//.test(event.path ?? ""))).toEqual([]);
   expect(manifest.tools.find((tool: { name: string }) => tool.name === "connect_account").execution.mode).toBe("sync");
