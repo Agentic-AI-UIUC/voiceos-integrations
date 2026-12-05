@@ -252,7 +252,14 @@ const preferences = [
   },
 ];
 
-type Meta = { title: string; visibility?: string; execution?: { mode: string; estimatedDurationMs?: number }; photo?: boolean; uiCallable?: boolean };
+type Meta = { title: string; panel: string; visibility?: string; execution?: { mode: string; estimatedDurationMs?: number }; photo?: boolean; uiCallable?: boolean };
+
+/**
+ * The Actions panel cuts a description off after two lines, and the club CI fails a manifest description over
+ * 100 characters (UIUC-25). The manifest gets each tool's short `panel` line; the model-facing description, with
+ * the conversation rules, stays in server.ts and is what tools/list serves.
+ */
+const PANEL_MAX = 100;
 
 function manifestTools(live: Awaited<ReturnType<typeof liveTools>>) {
   const meta = TOOL_META as unknown as Record<string, Meta>;
@@ -275,10 +282,12 @@ function manifestTools(live: Awaited<ReturnType<typeof liveTools>>) {
     if (write !== background) throw new Error(`${name}: writes run in the background and reads don't (TOOL_META says ${m.execution?.mode ?? "sync"})`);
     // A card's button may call a read; a write is approved on its confirmation card only.
     if (m.uiCallable && write) throw new Error(`${name}: only read tools can be uiCallable`);
+    const panel = (m.panel ?? "").trim();
+    if (!panel || panel.length > PANEL_MAX) throw new Error(`${name}: its panel line is ${panel.length} characters; it must be 1-${PANEL_MAX} (UIUC-25)`);
     return {
       name,
       title: m.title,
-      description: tool.description,
+      description: panel,
       ...(m.visibility === "agent" ? { visibility: "agent" } : {}),
       ...(background ? { execution: { mode: "background", ...(m.execution?.estimatedDurationMs ? { estimatedDurationMs: m.execution.estimatedDurationMs } : {}) } } : {}),
       ...(m.photo && photosOff ? { disabled: true, disabledReason: PHOTO_DISABLED_REASON } : {}),
