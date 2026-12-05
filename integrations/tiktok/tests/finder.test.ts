@@ -610,7 +610,8 @@ describe("find_recent_videos handler: focus, reveal, card, errors", () => {
   test("'actually make it a post' after a refused draft: same video, last_intent carries the caption", async () => {
     const deps = depsWith(mac({ added }));
     const a = await call(deps, { describe: "ai data centre power" });
-    const refused = parseResult(await writeHandler("upload_video")({ file_token: a.videos[0].file_token, caption: "AI eats power #ai" }, deps, {}) as any);
+    // Refused before anything is sent: the card named another video than its token.
+    const refused = parseResult(await writeHandler("upload_video")({ file_token: a.videos[0].file_token, caption: "AI eats power #ai", file_name: "another video.mp4" }, deps, {}) as any);
     expect(refused.outcome).toBe("refused");
     const b = await call(deps, { describe: "acctualli i want it to be apost" });
     expect(b).toMatchObject({ confidence: "exact", last_intent: { mode: "draft", outcome: "refused", caption: "AI eats power #ai" } });

@@ -219,8 +219,9 @@ export const CAPABILITY_GUIDANCE =
   "or posts it directly when the user asks to post. Photo carousels of 1-35 photos work the same way, through a short-lived media relay " +
   "(they need the relay token in this integration's settings). " +
   "Direct posts are private (Only me) until TikTok audits the app, and branded content can't be private. " +
-  "Every send shows a confirmation card and goes out only when the card's button is clicked; a send without that approval is refused " +
-  "and nothing reaches TikTok. Sends run in the background and finish with a completion card. " +
+  "Every send shows a confirmation card first. A video card has Cancel beside Send to drafts or Post, and the video goes out when that " +
+  "button is clicked; a photo send that arrives without its card's approval is refused and nothing reaches TikTok. " +
+  "Sends run in the background and finish with a completion card. " +
   "Video drafts take no caption (the card can copy it to the clipboard); photo drafts keep their title and description. " +
   "It can't edit, delete or schedule posts, like or comment, read comments or messages, pick sounds, post stories, " +
   "or report analytics beyond views, likes, comments and shares. " +

@@ -21,6 +21,7 @@ import { mintReceipt, randomNonce } from "../src/receipts.ts";
 import TKR from "../src/receiptCoreScript.ts";
 import { parseResult } from "../src/results.ts";
 import { coverMsOf, privacyCodeOf, sendable } from "../src/tools/writes.ts";
+import { foldTags as serverFold } from "../src/tagFold.ts";
 import type { BundleImage, WriteTool } from "../src/types.ts";
 import { fakeRunner, put } from "./fixtures/media/fixtures.ts";
 import { startMockComposio } from "./mock-composio.ts";
@@ -254,15 +255,35 @@ describe("server: the same words, after the receipt", () => {
     for (const c of covers) expect({ c: String(c), server: coverMsOf(c) }).toEqual({ c: String(c), server: TKC.coverMs(c) });
   });
 
-  test("sendable drops hashtags and mentions and reads privacy and cover as TikTok's values", () => {
+  test("sendable reads privacy and cover as TikTok's values; the video writes fold hashtags and mentions, the photo widgets drop them", () => {
+    // The video writes confirm on native cards (no script): the card shows the tags as chips and the server folds
+    // what the user approved into the caption, the same way TKC.foldTags did on the widget.
     const out = sendable("publish_video", { caption: "c", hashtags: ["ai"], mentions: "maya", privacy_level: "Only me", cover_ms: "0:05", allow_comment: "true" });
-    expect(out).toEqual({ caption: "c", privacy_level: "SELF_ONLY", cover_ms: "5000", allow_comment: "true" });
+    expect(out).toEqual({ caption: "c #ai @maya", privacy_level: "SELF_ONLY", cover_ms: "5000", allow_comment: "true" });
     expect(sendable("publish_video", { cover_ms: 3000 }).cover_ms).toBe(3000);
     expect(sendable("publish_video", { cover_ms: "soon" }).cover_ms).toBe("soon");
+    // Tags already folded (a widget staged them as "") or already in the caption aren't added twice.
+    expect(sendable("publish_video", { caption: "c #ai", hashtags: "", mentions: "" })).toEqual({ caption: "c #ai" });
+    expect(sendable("publish_video", { caption: "c #AI", hashtags: ["ai"] })).toEqual({ caption: "c #AI" });
+    // The photo widgets fold on the card and stage both as "": the server drops them, whatever they hold.
     expect(sendable("post_photos", { description: "d", hashtags: "x", privacy_level: "friends" })).toEqual({ description: "d", privacy_level: "MUTUAL_FOLLOW_FRIENDS" });
     // Drafts carry no privacy; nothing is invented for them.
-    expect(sendable("upload_video", { caption: "c", mentions: ["@maya"] })).toEqual({ caption: "c" });
+    expect(sendable("upload_video", { caption: "c", mentions: ["@maya"] })).toEqual({ caption: "c @maya" });
     expect(sendable("upload_photos", { title: "t", privacy_level: "everyone" })).toEqual({ title: "t", privacy_level: "everyone" });
+  });
+
+  test("the server's foldTags (src/tagFold.ts) and the card's TKC.foldTags agree", () => {
+    const cases: Array<[unknown, unknown, unknown]> = [
+      ["day 3", ["machine learning", "#AI", "build-in-public!"], undefined], ["", ["#café", "日本", "under_score", "2026"], undefined],
+      ["", ["fyp😀", "＃wide"], undefined], ["", "", ["maya.makes", "@Sam_K", "@tom!", "@maya.", "jo lee"]], ["hi", ["#", "!!!", "  "], ["@", "..."]],
+      ["", "ai tech", undefined], ["", "#ai #tech", undefined], ["", "machine learning, ai", undefined], ["", ["ai, tech"], undefined],
+      ["", ["#ai #tech", "deep learning"], undefined], ["", "", "maya, sam"], ["", "", "@maya @sam"], ["", [{ tag: "x" }, null, "ok", 7], { a: 1 }],
+      ["", ["ai", "@maya"], ["#tech", "sam"]], ["", ["AI", "ai", "#Ai"], ["Maya", "maya"]], ["Late night #AI build", ["ai", "tech"], undefined],
+      ["tools #aitools", ["ai"], undefined], ["with @Maya.Makes.", "", ["maya.makes", "maya"]], ["#ai #tech", "ai, tech", ""], ["@ai", ["ai"], ["tech"]],
+      ["hello   ", ["ai"], undefined], ["hello\n", ["ai"], undefined], ["a\r\nb", ["ai"], undefined], [undefined, ["ai"], undefined],
+      ["same #ai  ", ["AI"], undefined], ["x", undefined, undefined], ["desc", ["ai"], ["maya"]], ["tab\t\u00a0", ["ai"], ["@x.y."]],
+    ];
+    for (const [text, tags, people] of cases) expect({ text, tags, people, server: serverFold(text, tags, people) }).toEqual({ text, tags, people, server: fold(text, tags, people) });
   });
 });
 
@@ -400,13 +421,13 @@ describe("end to end: a card-folded write passes the server", () => {
 });
 
 describe("end to end: the server sends only what was signed", () => {
-  test("hashtags a card didn't fold are ignored: the signed caption goes out alone", async () => {
+  test("a native card's hashtags and mentions go out folded into the caption, once each", async () => {
     const h = await harness();
     const v = await h.clip();
-    const args: Args = { file_token: v.file_token, ...(await h.creator({ file_token: v.file_token })), caption: "plain", hashtags: ["ai"], mentions: "maya", privacy_level: "SELF_ONLY" };
-    const { j } = await h.call("publish_video", { ...args, confirmation_receipt: mintReceipt("publish_video", args, Date.now()) });
+    const args: Args = { file_token: v.file_token, ...(await h.creator({ file_token: v.file_token })), caption: "plain #AI", hashtags: ["ai", "tech"], mentions: "maya", privacy_level: "SELF_ONLY" };
+    const { j } = await h.call("publish_video", args);
     expect(j.outcome).toBe("posted");
-    expect(sentArgs("TIKTOK_UPLOAD_VIDEO").caption).toBe("plain");
+    expect(sentArgs("TIKTOK_UPLOAD_VIDEO").caption).toBe("plain #AI #tech @maya");
   });
 
   test("a receipt signed over the words: the server reads 'Only me' and '0:01' the same way", async () => {
@@ -418,7 +439,7 @@ describe("end to end: the server sends only what was signed", () => {
     expect(sentArgs("TIKTOK_UPLOAD_VIDEO")).toMatchObject({ privacy_level: "SELF_ONLY", video_cover_timestamp_ms: 1000 });
   });
 
-  test("refusals, nothing sent: folded past the limit, a dropped staged caption, a word for an option the creator lacks, a cover past the end", async () => {
+  test("refusals, nothing sent: folded past the limit (card or server), a word for an option the creator lacks, a cover past the end", async () => {
     const h = await harness();
     const v = await h.clip();
     const base: Args = { file_token: v.file_token, ...(await h.creator({ file_token: v.file_token })), caption: "c", privacy_level: "SELF_ONLY" };
@@ -426,13 +447,12 @@ describe("end to end: the server sends only what was signed", () => {
     // Folding pushed it over 2,200: the card showed "over", and the server refuses as it always has.
     const long = clicked("publish_video", { ...base, caption: "x".repeat(2195), hashtags: ["ai", "tech"] });
     expect((await h.call("publish_video", long.sent)).j).toMatchObject({ nothing_sent: true, error: { code: "CAPTION_TOO_LONG" } });
-    // VoiceOS dropped the staged caption (the click came with the model's): the receipt doesn't match, and the server never folds.
-    const folded = clicked("publish_video", { ...base, hashtags: ["ai"] });
-    const dropped = await h.call("publish_video", { ...folded.sent, caption: "c", hashtags: ["ai"] });
-    expect(dropped.j).toMatchObject({ nothing_sent: true, error: { code: "CONFIRMATION_REQUIRED", reason: "mismatch" } });
-    // Signed over a word for an audience this account doesn't have: the code is checked like any other.
+    // On the native card the server folds: tags that push the caption past 2,200 are refused the same way.
+    const nativeLong = await h.call("publish_video", { ...base, caption: "x".repeat(2195), hashtags: ["ai", "tech"] });
+    expect(nativeLong.j).toMatchObject({ nothing_sent: true, error: { code: "CAPTION_TOO_LONG" } });
+    // A word for an audience this account doesn't have: the code is checked like any other.
     const wide = { ...base, privacy_level: "everyone" };
-    const widened = await h.call("publish_video", { ...wide, confirmation_receipt: mintReceipt("publish_video", wide, Date.now()) });
+    const widened = await h.call("publish_video", wide);
     expect(widened.j).toMatchObject({ nothing_sent: true, error: { code: "PRIVACY_MISMATCH", chosen: "PUBLIC_TO_EVERYONE" } });
     // The 2-second fixture has no frame at 0:05; an unreadable cover is refused too.
     for (const cover_ms of ["0:05", "soon"]) {

@@ -366,7 +366,8 @@ describe("fetch_publish_status from the user's words", () => {
     const { j } = await call(fetchPublishStatus, {});
     expect(execs.map((e) => e.args.publish_id)).toEqual([slides.publish_id]);
     expect(j).toMatchObject({ state: "posted", folder: "voice clone safety slides", newer_not_sent: { what: "video draft", error_code: "CONFIRMATION_REQUIRED" } });
-    expect(j.summary).toContain("Also: a newer video draft attempt 5 min ago wasn't sent (it needs the card's button clicked, a yes in words sends nothing).");
+    // A video card is native (no receipt): its only CONFIRMATION_REQUIRED is a card that didn't match the video.
+    expect(j.summary).toContain("Also: a newer video draft attempt 5 min ago wasn't sent (the card didn't match the video; ask again and check the card).");
     expect(j.summary.match(/Also:/g)).toHaveLength(1);
   });
 

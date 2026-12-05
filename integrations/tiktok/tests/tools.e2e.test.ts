@@ -124,20 +124,17 @@ describe("upload_video end to end", () => {
     expect(status.j).toMatchObject({ publish_id: j.publish_id, state: "inbox", kind: "video", mode: "drafts", names: ["final_export.mp4"] });
   });
 
-  test("CONFIRMATION_REQUIRED for a missing, mismatched or reused receipt makes zero Composio calls", async () => {
+  test("a native drafts card needs no receipt; a card that named another video makes zero Composio calls", async () => {
     const h = await harness();
     const [clip] = await h.videos();
-    const good = h.signed("upload_video", { file_token: clip.file_token, caption: "day 3" });
-    await h.call("upload_video", good);
+    // VoiceOS runs the tool after its own Send to drafts button: no receipt in the arguments, and it goes out.
+    const sent = await h.call("upload_video", { file_token: clip.file_token, caption: "day 3" });
+    expect(sent.j).toMatchObject({ ok: true, outcome: "inbox" });
     const before = mock.calls.length;
-    const missing = await h.call("upload_video", { file_token: clip.file_token, caption: "day 3" });
-    const mismatched = await h.call("upload_video", { ...good, caption: "day 4" });
-    const reused = await h.call("upload_video", good);
+    const renamed = await h.call("upload_video", { file_token: clip.file_token, caption: "day 3", file_name: "a_different_clip.mp4" });
     expect(mock.calls.length).toBe(before);
-    for (const [res, reason] of [[missing, "missing"], [mismatched, "mismatch"], [reused, "reused"]] as const) {
-      expect(res.r.isError).toBe(true);
-      expect(res.j).toMatchObject({ outcome: "refused", nothing_sent: true, error: { code: "CONFIRMATION_REQUIRED", reason } });
-    }
+    expect(renamed.r.isError).toBe(true);
+    expect(renamed.j).toMatchObject({ outcome: "refused", nothing_sent: true, error: { code: "CONFIRMATION_REQUIRED", reason: "card_mismatch" } });
   });
 
   test("a dropped init answer is OUTCOME_UNKNOWN, sent once and never retried", async () => {

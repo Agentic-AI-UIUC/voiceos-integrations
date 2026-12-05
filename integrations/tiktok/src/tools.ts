@@ -104,7 +104,7 @@ const META: ToolMeta[] = [
     title: "Find recent videos on this computer",
     visibility: "agent",
     description:
-      "Agent-only. Finds the video on this computer the user means (Downloads, Desktop, Movies/Videos, or one they point at) by its metadata. Use when the user refers to a video: pass their own words in describe ('the vertical one from yesterday', 'my screen recording', 'the other one'). For it, that or the same video set pick 'current'; for 'the second one' pick 2; for the Finder/File Explorer selection or QuickTime (macOS), set source. Use when the user asks to show, reveal or open the video in Finder or File Explorer: set reveal true with pick 'current'. Follow next; when confidence is ambiguous, ask its one short question. Returns a file_token and preview per video for upload_video and publish_video.",
+      "Agent-only. Finds the video on this computer the user means (Downloads, Desktop, Movies/Videos, or one they point at) by its metadata. Use when the user refers to a video: pass their own words in describe ('the vertical one from yesterday', 'my screen recording', 'the other one'). For it, that or the same video set pick 'current'; for 'the second one' pick 2; for the Finder/File Explorer selection or QuickTime (macOS), set source. Use when the user asks to show, reveal or open the video in Finder or File Explorer: set reveal true with pick 'current'. Follow next; when confidence is ambiguous, ask its one short question. Returns a file_token per video for upload_video and publish_video.",
     annotations: read("Find recent videos on this computer", false),
   },
   {
@@ -131,7 +131,7 @@ const META: ToolMeta[] = [
     execution: { mode: "background", estimatedDurationMs: 120_000 },
     write: true,
     description:
-      "Send a local video to the user's TikTok inbox (drafts); the default for videos. Use when the user says upload it to TikTok, send, draft, inbox, save it, send it to my phone or I'll finish it in the app, or turns a post card back into drafts. The latest instruction wins and keeps everything else; the video just named or shown is the one. While a card shows, any change (caption, hashtags, @tags, video) means calling this again at once with it applied: the old card is gone once the user speaks, so an acknowledgement alone leaves none. Drafts take no caption or privacy: pass the caption anyway (the user's wording, or one you wrote) so the card offers 'Copy caption'. Requires file_token and preview from find_recent_videos (pick 'current' returns the video in progress). Runs in the background; approval is by clicking the card's button: a yes in words sends nothing.",
+      "Send a local video to the user's TikTok inbox (drafts); the default for videos. Use when the user says upload it to TikTok, send, draft, inbox, save it, send it to my phone or I'll finish it in the app, or turns a post card back into drafts. The latest instruction wins and keeps everything else; the video just named or shown is the one. While a card shows, any change (caption, hashtags, @tags, video) means calling this again at once with it applied: the old card is gone once the user speaks, so an acknowledgement alone leaves none. Drafts take no caption or privacy: pass the caption anyway (the user's wording, or one you wrote) so the card offers 'Copy caption'. Requires file_token from find_recent_videos (pick 'current' returns the video in progress). Runs in the background; approval is by clicking the card's Send to drafts button.",
     annotations: write("Send video to TikTok drafts"),
   },
   {
@@ -140,7 +140,7 @@ const META: ToolMeta[] = [
     execution: { mode: "background", estimatedDurationMs: 180_000 },
     write: true,
     description:
-      "Post a video straight to the user's profile. Use when the user says post, publish, put it up, go live or share it on my profile, or turns a drafts card into a post ('make it a post', 'actually post it'). The latest instruction wins and keeps everything else; the video just named or shown is the one. While a card shows, any change or addition (caption, hashtags, @tags, privacy, AI label, comments, video) means calling this again at once with it applied: the old card is gone once the user speaks, so an acknowledgement alone leaves none. First call query_creator_info for the same file_token and pass its fields through unchanged. Requires file_token and preview from find_recent_videos (pick 'current' returns the video in progress). Public isn't allowed yet: show the card with privacy empty as the question. Runs in the background; approval is by clicking Post: a yes in words sends nothing.",
+      "Post a video straight to the user's profile. Use when the user says post, publish, put it up, go live or share it on my profile, or turns a drafts card into a post ('make it a post', 'actually post it'). The latest instruction wins and keeps everything else; the video just named or shown is the one. While a card shows, any change or addition (caption, hashtags, @tags, privacy, AI label, comments, video) means calling this again at once with it applied: the old card is gone once the user speaks, so an acknowledgement alone leaves none. First call query_creator_info for the same file_token and pass its fields through unchanged. Requires file_token from find_recent_videos (pick 'current' returns the video in progress). Public isn't allowed yet: show the card with privacy empty as the question. Runs in the background; approval is by clicking the card's Post button.",
     annotations: write("Post video to TikTok"),
   },
   {
@@ -214,20 +214,27 @@ const privacyLevel = () =>
       .default("")
       .describe("Who can see the post: empty unless the user named one that privacy_options allows (they pick it on the card). TikTok's codes or the user's own words both work, in any case: 'everyone', 'public', 'anyone': PUBLIC_TO_EVERYONE. 'Followers': FOLLOWER_OF_CREATOR. 'Friends', 'mutual friends': MUTUAL_FOLLOW_FRIENDS. 'Only me', 'just me', 'me', 'private': SELF_ONLY. Until TikTok audits this app, direct posts are Only me: when the user asks for wider, say so in a few words and show the card with privacy_level empty, so the user picks (TikTok wants no audience preselected; drafts are the other option)."),
   );
-/** hashtags and mentions: folded by the card into `target` (the signed text); the server never reads them. */
-const hashtagList = (target: string) =>
+/**
+ * hashtags and mentions. Photo widgets fold them into `target` on the card (the signed text), and the server never
+ * reads them. The video writes' native cards show them as their own fields, and the server adds them when it sends.
+ */
+const hashtagList = (target: string, native = false) =>
   lenient(
     z
       .union([z.array(z.string()), z.string()])
       .optional()
-      .describe(`Hashtags to add, # optional: a list (one per item; 'machine learning' becomes #machinelearning) or one string with commas or spaces between them. Use for 'add #ai and #tech' or 'hashtag it with travel'; the card adds them to the end of the ${target}, once each, skipping any already in it.`),
+      .describe(
+        `Hashtags to add, # optional: a list (one per item; 'machine learning' becomes #machinelearning) or one string with commas or spaces between them. Use for 'add #ai and #tech' or 'hashtag it with travel'; ${native ? "the card shows them in their own field, and they go on" : "the card adds them to"} the end of the ${target}, once each, skipping any already in it.`,
+      ),
   );
-const mentionList = (target: string) =>
+const mentionList = (target: string, native = false) =>
   lenient(
     z
       .union([z.array(z.string()), z.string()])
       .optional()
-      .describe(`Accounts to tag, @ optional: a list or one string with commas or spaces between them ('maya.makes', '@sam_k'). Use for 'tag @maya' or 'mention sam'; the card adds them to the end of the ${target}, after any hashtags, once each.`),
+      .describe(
+        `Accounts to tag, @ optional: a list or one string with commas or spaces between them ('maya.makes', '@sam_k'). Use for 'tag @maya' or 'mention sam'; ${native ? "the card shows them in their own field, and they go on" : "the card adds them to"} the end of the ${target}, after any hashtags, once each.`,
+      ),
   );
 const privacyOptions = () => lenient(z.array(z.string()).optional().describe("privacy_options from query_creator_info, passed through unchanged."));
 const nickname = () => label("creator_nickname from query_creator_info, passed through unchanged. Shown on the card.");
@@ -237,11 +244,6 @@ const warning = () => label("prepare_photo_post's warning line, passed through u
 const photoTitle = () => capped(90, "Photo post title, up to 90 characters. It fills in TikTok's editor.");
 const photoDescription = () =>
   capped(4000, "Photo post description (the caption), up to 4,000 characters including hashtags and mentions.");
-const videoPreview = () =>
-  capped(
-    1100,
-    "preview from find_recent_videos for this same video, passed through unchanged: the card shows it as a moving picture of the video. Leave it out when find_recent_videos returned none.",
-  );
 
 const stackPreview = () =>
   capped(
@@ -365,26 +367,23 @@ const SCHEMAS = {
     })
     .strict(),
 
+  // A native card (src/receipts.ts NATIVE_CARD_TOOLS): no receipt, no preview, no unchecked account label.
   upload_video: z.object({
     file_token: token("file_token from find_recent_videos; the same one when the user changes something about the card. If it's gone, find_recent_videos with pick 'current' returns the video in progress."),
-    confirmation_receipt: receipt(),
     file_name: label("The video's file name from find_recent_videos, shown on the card."),
-    preview: videoPreview(),
-    account_label: label("The TikTok account shown on the card, such as '@maya' from get_user_stats."),
     duration_label: label("duration_label from find_recent_videos, passed through unchanged; shown on the card."),
     size_label: label("size_label from find_recent_videos, passed through unchanged; shown on the card."),
     caption: capped(2200, "The caption the user gave, or one you wrote when asked (up to 2,200 characters). TikTok drafts take no caption; the card can copy it for pasting in TikTok."),
     copy_caption: toggle("Copy the caption to the clipboard. The user turns this on on the card; leave it false."),
-    hashtags: hashtagList("caption"),
-    mentions: mentionList("caption"),
+    hashtags: hashtagList("caption", true),
+    mentions: mentionList("caption", true),
   }),
 
+  // A native card (src/receipts.ts NATIVE_CARD_TOOLS): no receipt and no preview.
   publish_video: z.object({
     post_token: token("post_token from query_creator_info, passed through unchanged."),
     file_token: token("file_token from find_recent_videos; the same one when the user changes something about the card. If it's gone, find_recent_videos with pick 'current' returns the video in progress."),
-    confirmation_receipt: receipt(),
     file_name: label("The video's file name from find_recent_videos, shown on the card."),
-    preview: videoPreview(),
     creator_nickname: nickname(),
     privacy_options: privacyOptions(),
     comment_disabled: flag("comment_disabled from query_creator_info, passed through unchanged."),
@@ -407,9 +406,9 @@ const SCHEMAS = {
         .optional()
         .describe("Cover frame: the time in the video the user named, such as '0:05', '1:02', '5s', '5.5 seconds' or '2.5' (seconds), or a whole number of milliseconds (3000 is 3 s)."),
     ),
-    cover_label: label("Leave it out: the card shows the cover_ms time itself ('0:05'), and replaces a label that names another time."),
-    hashtags: hashtagList("caption"),
-    mentions: mentionList("caption"),
+    cover_label: label("Leave it out: the card shows cover_ms as you pass it, so pass the time the way the user said it ('0:05')."),
+    hashtags: hashtagList("caption", true),
+    mentions: mentionList("caption", true),
   }),
 
   upload_photos: z.object({

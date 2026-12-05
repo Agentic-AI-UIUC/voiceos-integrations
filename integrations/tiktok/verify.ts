@@ -11,11 +11,11 @@
  *  - handshake; tools/list equals the manifest both ways (names, descriptions, schemas); every
  *    description says when to use it
  *  - every READ preview fixture returns text and 1–3 glance blocks without an error
- *  - a full video-drafts write: find_recent_videos → upload_video carrying the receipt its card would
- *    stage (minted by the same receipt core the card inlines) → staged upload, one TIKTOK_UPLOAD_VIDEO,
- *    status walked PROCESSING_UPLOAD → SEND_TO_USER_INBOX → completion card
- *  - the same write with no receipt (a spoken yes, or Ask before every action off) and with a spent one:
- *    CONFIRMATION_REQUIRED, and nothing reaches Composio
+ *  - the video writes confirm on native cards with exactly one Cancel and one confirm button (QA, PR 47)
+ *  - a full video-drafts write: find_recent_videos → upload_video with what its native card approves (no
+ *    receipt: VoiceOS runs the tool only after the card's Send to drafts click) → staged upload, one
+ *    TIKTOK_UPLOAD_VIDEO, status walked PROCESSING_UPLOAD → SEND_TO_USER_INBOX → completion card
+ *  - a card that named another video than its token: CONFIRMATION_REQUIRED, and nothing reaches Composio
  *  - the server's stderr never carries the key, the account id, a path or a presigned URL
  * `--package` launches only the five files Publish ships, from an empty folder with an empty Bun cache
  * (a teammate's first launch), and checks that nothing was downloaded.
@@ -30,7 +30,7 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { TIKTOK_TOOLKIT_VERSION } from "./src/config.ts";
-import { randomNonce, receiptCore } from "./src/receipts.ts";
+import { NATIVE_CARD_TOOLS } from "./src/receipts.ts";
 import { startMockComposio } from "./tests/mock-composio.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -48,6 +48,11 @@ check(manifest.schemaVersion === 1, "manifest schema version is v1");
 check(preview.schemaVersion === 1, "preview fixture schema version is v1");
 check(JSON.stringify(manifest.runtime) === JSON.stringify({ kind: "local-mcp", command: "bun", args: ["server.ts"] }), "runtime is VoiceOS's own `bun server.ts` launch");
 const writeFixtures = Object.keys(preview.tools ?? {}).filter((name) => WRITES.has(name));
+for (const name of NATIVE_CARD_TOOLS) {
+  const root = manifest.tools.find((t: any) => t.name === name)?.confirmation?.root;
+  const roles = (root?.footer ?? []).filter((b: any) => b.type === "actions").flatMap((b: any) => b.items.map((i: any) => i.role)).sort();
+  check(root?.type === "card" && JSON.stringify(roles) === JSON.stringify(["cancel", "confirm"]), `${name} confirms on a native card with Cancel and ${root?.footer?.[0]?.items?.find((i: any) => i.role === "confirm")?.label ?? "?"}`);
+}
 check(writeFixtures.length === 0, `no write tool has a preview fixture (VoiceOS's previewer really runs them)${writeFixtures.length ? `: ${writeFixtures.join(", ")}` : ""}`);
 
 // The fixture home: what find_recent_videos sees instead of the real ~/Downloads, ~/Desktop and ~/Movies.
@@ -258,9 +263,8 @@ try {
     return answer;
   });
 
-  // What the card stages: the agent's arguments as the bridge passes them (strings), plus the receipt the
-  // card's script mints from them with the same receipt core (src/receiptCoreScript.ts, inlined in the card;
-  // src/receipts.ts exports it as receiptCore).
+  // What the native card sends on its Send to drafts click: the agent's arguments as shown (edits applied). No
+  // receipt: a native card runs no script, and VoiceOS runs the tool only after the click.
   const approved: Record<string, unknown> = {
     file_token: video?.file_token,
     file_name: video?.name,
@@ -269,12 +273,11 @@ try {
     caption: "",
     copy_caption: "false",
   };
-  const receipt = receiptCore.mint("upload_video", approved, Date.now(), randomNonce());
   const before = { inits: mock.executes("TIKTOK_UPLOAD_VIDEO").length, polls: mock.executes("TIKTOK_FETCH_PUBLISH_STATUS").length, puts: mock.presigned.puts.length };
-  const sent = await call("upload_video", { ...approved, confirmation_receipt: receipt });
+  const sent = await call("upload_video", approved);
   const inits = mock.executes("TIKTOK_UPLOAD_VIDEO").slice(before.inits);
   const polls = mock.executes("TIKTOK_FETCH_PUBLISH_STATUS").slice(before.polls);
-  check(!sent.res.isError, `upload_video with the card's receipt succeeds${sent.res.isError ? ` (${sent.text.slice(0, 200)})` : ""}`);
+  check(!sent.res.isError, `upload_video with what its card approved succeeds${sent.res.isError ? ` (${sent.text.slice(0, 200)})` : ""}`);
   check(sent.blocks.length >= 1 && sent.blocks.length <= 3 && sent.blocks.some((b: any) => b?.type === "widget"), `upload_video returns a completion card (${sent.blocks.length} glance block(s))`);
   check(/SEND_TO_USER_INBOX|inbox/i.test(sent.text), "upload_video reports the video waiting in the TikTok inbox");
   check(mock.presigned.puts.length === before.puts + 1 && !Object.keys(mock.presigned.puts.at(-1)?.headers ?? {}).some((h) => h.toLowerCase() === "x-api-key"), "the video was staged with one presigned PUT, without the API key");
@@ -301,13 +304,11 @@ try {
   const offTopic = await hook("what's the weather tomorrow");
   check(offTopic.json.decision === "continue" && offTopic.json.additionalContext === undefined, "transcript hook stays quiet for an unrelated utterance");
 
-  // A spoken "yes" (or Ask before every action off) arrives with no receipt; a replayed one is spent.
+  // A card that named another video than the token it carries: refused before anything leaves the Mac.
   const quiet = { executes: mock.executes().length, uploads: mock.calls.filter((c) => c.path.includes("/files/upload")).length, puts: mock.presigned.puts.length };
-  const bare = await call("upload_video", approved);
-  check(/CONFIRMATION_REQUIRED/.test(bare.text), `upload_video without a receipt is refused with CONFIRMATION_REQUIRED${/CONFIRMATION_REQUIRED/.test(bare.text) ? "" : ` (${bare.text.slice(0, 160)})`}`);
-  check(bare.blocks.length >= 1 && bare.blocks.length <= 3, "the refusal comes back as a card");
-  const replay = await call("upload_video", { ...approved, confirmation_receipt: receipt });
-  check(/CONFIRMATION_REQUIRED/.test(replay.text), "a spent receipt is refused with CONFIRMATION_REQUIRED");
+  const renamed = await call("upload_video", { ...approved, file_name: "a_different_video.mp4" });
+  check(/CONFIRMATION_REQUIRED/.test(renamed.text), `a card naming another video is refused with CONFIRMATION_REQUIRED${/CONFIRMATION_REQUIRED/.test(renamed.text) ? "" : ` (${renamed.text.slice(0, 160)})`}`);
+  check(renamed.blocks.length >= 1 && renamed.blocks.length <= 3, "the refusal comes back as a card");
   const after = { executes: mock.executes().length, uploads: mock.calls.filter((c) => c.path.includes("/files/upload")).length, puts: mock.presigned.puts.length };
   check(JSON.stringify(after) === JSON.stringify(quiet), `refused writes sent nothing to Composio (${after.executes - quiet.executes} executes, ${after.uploads - quiet.uploads} upload requests, ${after.puts - quiet.puts} PUTs)`);
 

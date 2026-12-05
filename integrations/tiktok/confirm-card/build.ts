@@ -1,5 +1,7 @@
 /**
- * The four confirmation cards (plan §7.1–7.7; Studio brief "Confirmation cards").
+ * The confirmation cards (plan §7.1–7.7; Studio brief "Confirmation cards"). The two video writes confirm on native
+ * VoiceOS cards with a real Cancel (confirm-card/native.ts, QA PR 47); the two photo writes keep the widgets built
+ * here.
  *
  * VoiceOS renders a write's confirmation from the manifest before any of our
  * code runs, so each card is a static widget that learns the pending call from
@@ -21,6 +23,8 @@ import { PRIVACY_LABELS } from "../src/errors.ts";
 import { MICRO_PREVIEW_DECODER_JS } from "../src/microPreview.ts";
 import type { WriteTool } from "../src/types.ts";
 import { cardBody } from "./markup.ts";
+import { nativeConfirmation, type NativeConfirmationView } from "./native.ts";
+import { NATIVE_CARD_TOOLS } from "../src/receipts.ts";
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
@@ -60,10 +64,11 @@ export const CARD_KEYS: Record<WriteTool, string[]> = {
   ],
 };
 
-export interface ConfirmationView {
+export interface WidgetConfirmationView {
   schemaVersion: 1;
   root: { type: "widget"; html: string; height: number; confirmLabel: string; label: string };
 }
+export type ConfirmationView = WidgetConfirmationView | NativeConfirmationView;
 
 const VIEWS: Record<WriteTool, { confirmLabel: string; label: string; height: number }> = {
   // Heights are the rendered heights (measured in the preview harness, both themes), so the card doesn't jump on arrival.
@@ -79,6 +84,12 @@ for (const [name, text] of Object.entries({ RECEIPT_CORE_JS, MICRO_PREVIEW_DECOD
 }
 
 export function buildConfirmation(tool: WriteTool): ConfirmationView {
+  if (NATIVE_CARD_TOOLS.has(tool)) return nativeConfirmation(tool);
+  return buildWidgetConfirmation(tool);
+}
+
+/** A widget confirmation (the photo writes; the video writes had these up to 1.3.2, and tests still render them). */
+export function buildWidgetConfirmation(tool: WriteTool): WidgetConfirmationView {
   const view = Object.prototype.hasOwnProperty.call(VIEWS, tool) ? VIEWS[tool] : undefined;
   if (!view) throw new Error(`No confirmation card for ${String(tool)}`);
   const script = `<script>var TK_TOOL = ${JSON.stringify(tool)};\n${RECEIPT_CORE_JS}\n${MICRO_PREVIEW_DECODER_JS}\n${CARD_LOGIC_JS}\n${CARD_DOM_JS}</script>`;
