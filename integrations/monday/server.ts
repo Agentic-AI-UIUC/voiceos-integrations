@@ -2954,22 +2954,31 @@ function pendingAccountCard(message: string) {
   const installText = MONDAY_INSTALL_URL.replace(/&/g, "&amp;");
   const html = `<!doctype html><html><meta charset="utf-8">
   <style>
-    :root{color-scheme:dark;--ink:#fff;--muted:#bbb}
-    :root[data-theme=light]{color-scheme:light;--ink:#161616;--muted:#515151}
+    :root{color-scheme:dark;--ink:#fff;--muted:#bbb;--line:#3a3a3a;--panel:#ffffff0d}
+    :root[data-theme=light]{color-scheme:light;--ink:#161616;--muted:#515151;--line:#d4d4d4;--panel:#0000000a}
     *{box-sizing:border-box}
     body{margin:0;padding:14px;color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
     header{display:flex;justify-content:space-between;gap:12px;font-weight:600}
     p{margin:8px 0;color:var(--muted);overflow-wrap:anywhere}
+    .help{margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+    .help strong{display:block;color:var(--ink)}
+    .help p{margin:4px 0 10px}
+    .help small{display:block;margin-top:10px;color:var(--muted);font-size:12px}
     #install-url{word-break:break-all;user-select:text}
     .row{display:flex;gap:8px;flex-wrap:wrap}
     button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--muted);border-radius:6px;padding:4px 10px;cursor:pointer}
   </style>
   <header><span>Monday.com</span><span id="status">Authorization pending</span></header>
   <p id="message" role="status" aria-live="polite"></p>
-  ${managed ? `<div id="install">
+  <div id="install" class="help">
+    <strong>Seeing “App is not installed”?</strong>
+    ${managed ? `<p>An admin of this Monday.com account needs to install the app once. Then connect again.</p>
     <div class="row"><button type="button" id="install-open">Install app (admin)</button><button type="button" id="install-copy">Copy install link</button></div>
     <p id="install-url" hidden>${installText}</p>
-  </div>` : ""}
+    <small>Link not working? Your admin can use your own Monday app instead: Monday.com settings → “Your own Monday app” (see the README).</small>`
+    : `<p>Your admin installs your organization's Monday app once (Monday Developer Center → your app → Install). Then connect again.</p>
+    <small>Still not working? Check the auth config ID in Monday.com settings.</small>`}
+  </div>
   <script>(() => {
     const status = document.getElementById("status");
     const message = document.getElementById("message");
@@ -2980,10 +2989,12 @@ function pendingAccountCard(message: string) {
     let timer;
     let finished = false;
     const installUrl = ${managed ? script(MONDAY_INSTALL_URL) : "null"};
-    const show = text => { message.textContent = text; };
+    // The install box below carries the hint, so keep the status line short.
+    const hint = ${script(hint)};
+    const show = text => { message.textContent = String(text).split(hint).join("").replace(/\\s+/g, " ").trim(); };
     show(${script(message)});
     const install = document.getElementById("install");
-    if (install) {
+    if (installUrl) {
       document.getElementById("install-open").addEventListener("click", () => {
         parent.postMessage({ type: "voiceos:openUrl", url: installUrl }, "*");
       });
@@ -3006,7 +3017,7 @@ function pendingAccountCard(message: string) {
       clearTimeout(timer);
       if (!canInvoke || finished || document.hidden || requestId) return;
       if (Date.now() >= deadline) {
-        show(${script(`Approval has not finished. ${hint} Then ask VoiceOS to check your Monday.com connection.`)});
+        show("Approval has not finished. If Monday showed “App is not installed”, follow the steps below, then ask VoiceOS to check your Monday.com connection.");
         return;
       }
       requestId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("_");
@@ -3026,7 +3037,7 @@ function pendingAccountCard(message: string) {
         canInvoke = !!data.capabilities?.invokeTool;
         document.documentElement.dataset.theme = data.theme?.mode ?? "dark";
         if (canInvoke) checkStatus();
-        else if (!finished) show(${script(`After approving in your browser, ask VoiceOS to check your Monday.com connection. ${hint}`)});
+        else if (!finished) show("After approving in your browser, ask VoiceOS to check your Monday.com connection.");
         return;
       }
       if (!requestId || data.type !== "voiceos:toolResult" || data.requestId !== requestId ||

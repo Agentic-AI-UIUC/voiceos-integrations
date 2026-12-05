@@ -668,11 +668,16 @@ describe("OAuth connection", () => {
     const init = (invokeTool: boolean) => window.dispatchEvent(Object.assign(new Event("message"), {
       source: parent, data: { type: "voiceos:init", capabilities: { invokeTool } },
     }));
+    // The status line stays short; the separate install box carries the hint and link.
+    expect(message.textContent).not.toContain("auth.monday.com");
+    expect(message.textContent).not.toContain("App is not installed");
     init(false);
-    expect(message.textContent).toBe(`After approving in your browser, ask VoiceOS to check your Monday.com connection. ${MANAGED_HINT}`);
+    expect(message.textContent).toBe("After approving in your browser, ask VoiceOS to check your Monday.com connection.");
     now += 180_000;
     init(true);
-    expect(message.textContent).toBe(`Approval has not finished. ${MANAGED_HINT} Then ask VoiceOS to check your Monday.com connection.`);
+    expect(message.textContent).toBe("Approval has not finished. If Monday showed “App is not installed”, follow the steps below, then ask VoiceOS to check your Monday.com connection.");
+    expect(card.html).toContain("<strong>Seeing “App is not installed”?</strong>");
+    expect(card.html).toContain("Monday.com settings → “Your own Monday app”");
   });
 
   test("reuses a verified active saved connection without browser authorization", async () => {
