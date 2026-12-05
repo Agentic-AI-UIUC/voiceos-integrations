@@ -23,13 +23,21 @@
       "description": "Your project API key from the Composio dashboard. Monday credentials are managed by Composio.",
       "type": "password",
       "required": true
+    },
+    {
+      "name": "MONDAY_AUTH_CONFIG_ID",
+      "visibility": "agent",
+      "title": "Your own Monday app (optional)",
+      "description": "Leave blank to use Composio's Monday app. To use your organization's own Monday app, paste its Composio auth config ID (ac_…). See README.",
+      "type": "text",
+      "required": false
     }
   ],
   "setupGuide": {
     "title": "Connect Monday.com",
     "blocks": [
       { "type": "text", "text": "Save your Composio API key, then say ‘connect me to Monday.com’ to authorize in your browser. Say ‘disconnect Monday.com’ to unlink this installation. Connecting again verifies an existing active connection." },
-      { "type": "text", "text": "If Monday says ‘App is not installed’, an admin of that Monday account must install Composio's Monday app once, then retry Connect. Once connected, ask to list your Monday boards or read items from a board. Install link: https://auth.monday.com/oauth2/authorize?client_id=96b038435fc029e045f9ba800e66fefa&response_type=install" }
+      { "type": "text", "text": "The first Connect shows the one-time admin install step for your Monday account. Organizations that use their own Monday app can fill in the optional ‘Your own Monday app’ setting instead (see the README). Once connected, ask to list your Monday boards or read items from a board." }
     ]
   },
   "tools": [
@@ -48,11 +56,7 @@
           "title": "Connect Monday.com",
           "children": [
             { "type": "text", "text": "Continue in your browser to link Monday.com through Composio. This card checks for approval while open. If already connected, we will verify your saved connection now.", "color": "muted" },
-            { "type": "text", "text": "First time connecting this Monday.com account? An admin needs to install the app once.", "variant": "subtitle", "color": "default" },
-            { "type": "actions", "items": [
-              { "label": "Install app (admin)", "role": "openUrl", "value": "https://auth.monday.com/oauth2/authorize?client_id=96b038435fc029e045f9ba800e66fefa&response_type=install" },
-              { "label": "Copy install link", "role": "copy", "value": "https://auth.monday.com/oauth2/authorize?client_id=96b038435fc029e045f9ba800e66fefa&response_type=install" }
-            ] }
+            { "type": "text", "text": "First time connecting this Monday.com account? An admin needs to install the app once. The next step shows how.", "variant": "subtitle", "color": "default" }
           ],
           "footer": [{ "type": "actions", "items": [
             { "label": "Cancel", "role": "cancel" },

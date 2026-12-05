@@ -24,7 +24,34 @@ the Composio app. Otherwise the browser says “App is not installed.” To conn
    approves in the browser.
 
 This is needed once per Monday account, not once per user. Non-admins can send
-the link to their admin. The Connect card has buttons to open or copy it.
+the link to their admin. The waiting card shown after Connect has buttons to
+open or copy it.
+
+### Use your own Monday app (optional fallback)
+
+If your organization can't install Composio's app, connect through your own
+Monday app instead:
+
+1. In Monday, open your avatar → **Developers** → **Build app**. Under **OAuth**:
+   - Add these scopes, which cover every tool in this integration:
+     `me:read`, `boards:read`, `boards:write`, `updates:read`, `updates:write`,
+     `users:read`, `teams:read`, `workspaces:read`.
+     (Boards, groups, items and columns use `boards:*`; comments use
+     `updates:*`; people and board members use `users:read` and `teams:read`;
+     the workspace picker uses `workspaces:read`; `me:read` identifies the
+     connected user.)
+   - Set the redirect URI to `https://backend.composio.dev/api/v1/auth-apps/add`.
+2. An admin installs the app in your Monday account from the app's page
+   (Monday Developer Center → your app → **Install**).
+3. In the Composio dashboard, open **Auth Configs** and create a Monday OAuth2
+   config with your app's client ID, client secret and the same scopes. Copy its
+   `ac_…` ID.
+4. In VoiceOS, open Monday.com settings → **Your own Monday app (optional)**,
+   paste the ID, then say “connect me to Monday.com” again.
+
+In this mode the install link above does not apply, and the waiting card shows
+no install buttons. Clearing the setting returns to Composio's app; either
+switch requires connecting again.
 
 ## Tools
 

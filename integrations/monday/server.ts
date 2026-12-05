@@ -11,8 +11,27 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 
 // Monday only allows OAuth sign-in after an account admin installs the app once; approving sign-in does not install it.
-const MONDAY_INSTALL_URL = "https://auth.monday.com/oauth2/authorize?client_id=96b038435fc029e045f9ba800e66fefa&response_type=install";
-const MONDAY_INSTALL_HINT = `If Monday says ‘App is not installed’ or approval does not finish, an admin of this Monday.com account likely needs to install the app once: ${MONDAY_INSTALL_URL}`;
+const MONDAY_MANAGED_CLIENT_ID = "96b038435fc029e045f9ba800e66fefa";
+const MONDAY_INSTALL_URL = `https://auth.monday.com/oauth2/authorize?client_id=${MONDAY_MANAGED_CLIENT_ID}&response_type=install`;
+const OWN_APP_WAY_OUT = `If the install link doesn't work, your admin can set up your own Monday app instead (Monday.com settings → "Your own Monday app"; see the README).`;
+const OTHER_APP_MESSAGE = "Your saved Monday.com connection uses a different Monday app than your settings. Run Connect Monday.com again to authorize.";
+
+// Empty means Composio's managed Monday app; otherwise the organization's own app through this Composio auth config.
+function mondayAuthConfigId() {
+  return process.env.MONDAY_AUTH_CONFIG_ID?.trim() || undefined;
+}
+
+function installHint() {
+  return mondayAuthConfigId()
+    ? "Your admin installs your organization's Monday app once (Monday Developer Center → your app → Install), then connect. If approval doesn't finish, check that the auth config ID in Monday.com settings is the right one."
+    : `If Monday says ‘App is not installed’ or approval does not finish, an admin of this Monday.com account likely needs to install the app once: ${MONDAY_INSTALL_URL} ${OWN_APP_WAY_OUT}`;
+}
+
+// Switching between managed and custom (or to another auth config) requires a fresh Connect.
+function fromConfiguredApp(saved: { authConfig: { id: string; isComposioManaged: boolean } }) {
+  const id = mondayAuthConfigId();
+  return id ? saved.authConfig.id === id : saved.authConfig.isComposioManaged;
+}
 
 const server = new McpServer({ name: "composio-monday", version: "1.0.0" });
 const stateDirectory = join(homedir(), ".voiceos");
@@ -602,6 +621,7 @@ async function executeAction(action: Action, args: Record<string, unknown>, expe
   if (expectedAccountId && state.accountId !== expectedAccountId)
     throw new Error("The connected Monday.com account changed. Prepare the request again.");
   const saved = await account(state.accountId, signal);
+  if (saved && !fromConfiguredApp(saved)) throw new Error(OTHER_APP_MESSAGE);
   if (!saved || saved.isDisabled || saved.status !== "ACTIVE") {
     throw new Error(
       `Monday.com connection is ${saved?.isDisabled ? "disabled" : (saved?.status?.toLowerCase() ?? "disconnected")}. Run Connect Monday.com again to authorize.`,
@@ -1187,6 +1207,7 @@ async function mondayGraphQL(accountId: string, query: string, variables: Record
   const state = await load();
   if (state.accountId !== accountId) throw new Error("The Monday.com connection changed. Prepare the changes again.");
   const saved = await account(accountId, signal);
+  if (saved && !fromConfiguredApp(saved)) throw new Error(OTHER_APP_MESSAGE);
   if (!saved || saved.isDisabled || saved.status !== "ACTIVE")
     throw new Error("The Monday.com connection is inactive. Run Connect Monday.com again.");
   if (disconnecting || (await load()).accountId !== accountId)
@@ -2736,7 +2757,7 @@ async function connect(): Promise<Output> {
   const state = await load();
   const saved = state.pending?.id ?? state.accountId;
   const existing = saved ? await account(saved, signal) : undefined;
-  if (existing?.status === "ACTIVE" && !existing.isDisabled) {
+  if (existing?.status === "ACTIVE" && !existing.isDisabled && fromConfiguredApp(existing)) {
     stopBackgroundConnectWatcher();
     state.accountId = existing.id;
     delete state.pending;
@@ -2751,12 +2772,22 @@ async function connect(): Promise<Output> {
   // If not active, create a fresh authorization session with a valid redirect link.
   // Reopening a previously launched link fails because Composio link sessions expire once visited.
   delete state.pending;
+  const authConfigId = mondayAuthConfigId();
+  if (authConfigId) {
+    const config = await api().authConfigs.get(authConfigId, { signal }).catch(error => {
+      if ([400, 404].includes(httpStatus(error) ?? 0)) return undefined;
+      throw error;
+    });
+    if (config?.toolkit.slug !== "monday")
+      throw new Error("The Monday auth config ID in settings wasn't found in this Composio project.");
+  }
   const session = await api().sessions.create(
     state.userId,
     {
       toolkits: ["monday"],
       tools: { monday: { enable: [] } },
       sandbox: { enable: false },
+      ...(authConfigId ? { authConfigs: { monday: authConfigId } } : {}),
     },
     { signal, maxRetries: 0 },
   );
@@ -2781,7 +2812,7 @@ async function connect(): Promise<Output> {
     status: "Authorization pending",
     authorizationUrl: state.pending.url,
     message:
-      `Monday.com authorization opened in your browser. Finish approval there. This card checks for approval while open. ${MONDAY_INSTALL_HINT}`,
+      `Monday.com authorization opened in your browser. Finish approval there. This card checks for approval while open. ${installHint()}`,
   };
 }
 
@@ -2897,8 +2928,10 @@ body { margin: 0; background: transparent; color: #ce484b; font: 13px/1.4 system
 ];
 
 function pendingAccountCard(message: string) {
-  const initialMessage = JSON.stringify(message).replace(/</g, "\\u003c");
-  const installHref = MONDAY_INSTALL_URL.replace(/&/g, "&amp;");
+  const script = (value: string) => JSON.stringify(value).replace(/</g, "\\u003c");
+  const managed = !mondayAuthConfigId();
+  const hint = installHint();
+  const installText = MONDAY_INSTALL_URL.replace(/&/g, "&amp;");
   const html = `<!doctype html><html><meta charset="utf-8">
   <style>
     :root{color-scheme:dark;--ink:#fff;--muted:#bbb}
@@ -2907,11 +2940,16 @@ function pendingAccountCard(message: string) {
     body{margin:0;padding:14px;color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
     header{display:flex;justify-content:space-between;gap:12px;font-weight:600}
     p{margin:8px 0;color:var(--muted)}
-    a{color:inherit;word-break:break-all;user-select:text}
+    #install-url{word-break:break-all;user-select:text}
+    .row{display:flex;gap:8px;flex-wrap:wrap}
+    button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--muted);border-radius:6px;padding:4px 10px;cursor:pointer}
   </style>
   <header><span>Monday.com</span><span id="status">Authorization pending</span></header>
   <p id="message" role="status" aria-live="polite"></p>
-  <p id="install">Install link: <a id="install-link" href="${installHref}">${installHref}</a></p>
+  ${managed ? `<div id="install">
+    <div class="row"><button type="button" id="install-open">Install app (admin)</button><button type="button" id="install-copy">Copy install link</button></div>
+    <p id="install-url" hidden>${installText}</p>
+  </div>` : ""}
   <script>(() => {
     const status = document.getElementById("status");
     const message = document.getElementById("message");
@@ -2921,20 +2959,35 @@ function pendingAccountCard(message: string) {
     let requestTimeout;
     let timer;
     let finished = false;
-    const installSuffix = ${JSON.stringify(": " + MONDAY_INSTALL_URL)};
-    const show = text => { message.textContent = text.replace(installSuffix, "."); };
-    show(${initialMessage});
+    const installUrl = ${managed ? script(MONDAY_INSTALL_URL) : "null"};
+    // The buttons carry the link, so the message names the step without repeating the URL.
+    const show = text => { message.textContent = installUrl ? text.replace(": " + installUrl, ".") : text; };
+    show(${script(message)});
     const install = document.getElementById("install");
-    document.getElementById("install-link").addEventListener("click", event => {
-      event.preventDefault();
-      parent.postMessage({ type: "voiceos:openUrl", url: ${JSON.stringify(MONDAY_INSTALL_URL)} }, "*");
-    });
+    if (install) {
+      document.getElementById("install-open").addEventListener("click", () => {
+        parent.postMessage({ type: "voiceos:openUrl", url: installUrl }, "*");
+      });
+      const copy = document.getElementById("install-copy");
+      const manual = document.getElementById("install-url");
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(installUrl);
+          copy.textContent = "Copied";
+          setTimeout(() => { copy.textContent = "Copy install link"; }, 2000);
+        } catch {
+          // The sandboxed frame may block the clipboard: show and select the link for a manual copy.
+          manual.hidden = false;
+          getSelection().selectAllChildren(manual);
+        }
+      });
+    }
 
     function checkStatus() {
       clearTimeout(timer);
       if (!canInvoke || finished || document.hidden || requestId) return;
       if (Date.now() >= deadline) {
-        message.textContent = "Approval has not finished. This Monday.com account likely needs a one-time install by an admin. After that, ask VoiceOS to check your Monday.com connection.";
+        show(${script(`Approval has not finished. ${hint} Then ask VoiceOS to check your Monday.com connection.`)});
         return;
       }
       requestId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("_");
@@ -2954,7 +3007,7 @@ function pendingAccountCard(message: string) {
         canInvoke = !!data.capabilities?.invokeTool;
         document.documentElement.dataset.theme = data.theme?.mode ?? "dark";
         if (canInvoke) checkStatus();
-        else if (!finished) message.textContent = "After approving in your browser, ask VoiceOS to check your Monday.com connection. If it does not connect, an admin of this Monday.com account likely needs to install the app once.";
+        else if (!finished) show(${script(`After approving in your browser, ask VoiceOS to check your Monday.com connection. ${hint}`)});
         return;
       }
       if (!requestId || data.type !== "voiceos:toolResult" || data.requestId !== requestId ||
@@ -2969,7 +3022,7 @@ function pendingAccountCard(message: string) {
         if (finished) {
           status.textContent = result.status;
           show(result.message);
-          install.hidden = result.connected;
+          if (install) install.hidden = result.connected;
         }
       }
       if (!finished) timer = setTimeout(checkStatus, 5000);
@@ -3130,7 +3183,9 @@ server.registerTool(
       async () => {
         const state = await load();
         const saved = state.pending?.id ?? state.accountId;
-        const acc = saved ? await account(saved) : undefined;
+        const found = saved ? await account(saved) : undefined;
+        const otherApp = found && !fromConfiguredApp(found);
+        const acc = otherApp ? undefined : found;
         const connected = acc?.status === "ACTIVE" && !acc.isDisabled;
         if (connected && state.pending?.id === acc.id && !disconnecting) {
           const current = await load();
@@ -3150,16 +3205,19 @@ server.registerTool(
             : waitingForApproval ? "Authorization pending" : (acc?.status ?? "Disconnected");
         const message = connected
           ? "Monday.com is connected and ready to use."
+          : otherApp
+            ? OTHER_APP_MESSAGE
           : status === "EXPIRED"
             ? "Your Monday.com authorization expired. Connect again to authorize."
             : status === "REVOKED"
               ? "Your Monday.com authorization was revoked. Connect again to authorize."
               : ["INITIATED", "INITIALIZING", "PENDING"].includes(status)
-                ? `Finish authorizing Monday.com in your browser, then refresh. ${MONDAY_INSTALL_HINT}`
+                ? `Finish authorizing Monday.com in your browser, then refresh. ${installHint()}`
                 : status === "Authorization pending"
-                  ? `Finish authorizing Monday.com in your browser. This card checks for approval while open. ${MONDAY_INSTALL_HINT}`
-                  : status === "FAILED"
-                    ? `Monday.com authorization did not complete. ${MONDAY_INSTALL_HINT}`
+                  ? `Finish authorizing Monday.com in your browser. This card checks for approval while open. ${installHint()}`
+                  // A failed attempt Composio already dropped looks disconnected; the saved pending state tells them apart.
+                  : status === "FAILED" || (state.pending && !acc)
+                    ? `Monday.com authorization did not complete. ${installHint()}`
                     : "Monday.com is disconnected. Connect to authorize in your browser.";
         return { connected: Boolean(connected), status, message };
       },

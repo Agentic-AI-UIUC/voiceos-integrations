@@ -5,6 +5,10 @@ export type Scenario = {
   accountStatus?: string;
   accountDisabled?: boolean;
   accountToolkit?: string;
+  /** Connected account belongs to this custom (not Composio-managed) auth config. */
+  accountAuthConfigId?: string;
+  /** Auth config IDs that exist in the Composio project. */
+  authConfigs?: string[];
   accountHttpStatus?: number;
   activateAfterBrowser?: boolean;
   browserError?: boolean;
@@ -154,12 +158,18 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
         ? respond({ message: config.errorMessage ?? "Test account lookup failed" }, config.accountHttpStatus)
         : respond({
           id: account[1],
-          auth_config: { id: "ac_test", auth_scheme: "OAUTH2", is_composio_managed: true, is_disabled: false },
+          auth_config: { id: config.accountAuthConfigId ?? "ac_test", auth_scheme: "OAUTH2", is_composio_managed: !config.accountAuthConfigId, is_disabled: false },
           toolkit: { slug: config.accountToolkit ?? "monday" },
           status: config.activateAfterBrowser && opened ? "ACTIVE" : config.accountStatus ?? "ACTIVE",
           status_reason: null, is_disabled: config.accountDisabled ?? false,
           created_at: "2026-11-04T00:00:00Z", updated_at: "2026-11-04T00:00:00Z",
         });
+    }
+    const authConfig = path.match(/^\/api\/v3\.1\/auth_configs\/([^/]+)$/);
+    if (authConfig && request.method === "GET") {
+      return config.authConfigs?.includes(authConfig[1])
+        ? respond({ id: authConfig[1], name: "Own Monday app", toolkit: { slug: "monday", logo: "" }, no_of_connections: 0, status: "ENABLED", auth_scheme: "OAUTH2", is_composio_managed: false })
+        : respond({ message: "Auth config not found" }, 404);
     }
     const revoke = path.match(/^\/api\/v3(?:\.1)?\/connected_accounts\/([^/]+)\/revoke$/);
     if (revoke && request.method === "POST") {
