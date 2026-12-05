@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.granola-composio",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "name": "Granola",
   "summary": "Ask about your Granola meetings: recent meetings, notes, transcripts and search, via Composio.",
   "description": "Read your Granola meeting notes and transcripts by voice, list recent meetings, and ask questions across them. Runs through Composio, so the integration never handles your Granola sign-in.",
