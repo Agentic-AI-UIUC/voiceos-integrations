@@ -153,8 +153,13 @@ describe("account tools contract", () => {
         expect(actual.annotations?.idempotentHint).toBe(false);
         expect(actual.inputSchema.required).toEqual(declared.inputSchema.required);
       } else {
-        const roles = declared.confirmation.root.footer[0].items.map((item: { role: string }) => item.role);
-        expect(roles).toEqual(actual.name === "connect_account" ? ["openUrl", "copy", "cancel", "confirm"] : ["cancel", "confirm"]);
+        const root = declared.confirmation.root;
+        expect(root.footer).toHaveLength(1);
+        expect(root.footer[0].items.map((item: { role: string }) => item.role)).toEqual(["cancel", "confirm"]);
+        const roles = [...root.children, ...root.footer].filter((block: { type: string }) => block.type === "actions")
+          .flatMap((block: { items: { role: string }[] }) => block.items.map(item => item.role));
+        expect(roles.filter((role: string) => role === "confirm")).toHaveLength(1);
+        expect(roles.filter((role: string) => role === "cancel")).toHaveLength(1);
         expect(declared.execution.mode).toBe("sync");
       }
     }
@@ -165,14 +170,16 @@ describe("account tools contract", () => {
   });
   test("connect card offers the one-time admin install link", () => {
     const card = manifest.tools.find((tool: { name: string }) => tool.name === "connect_account").confirmation.root;
-    const items: { role: string; url?: string; value?: string }[] = card.footer[0].items;
-    expect(items.filter(item => item.role === "confirm")).toHaveLength(1);
-    expect(items.filter(item => item.role === "cancel")).toHaveLength(1);
-    // VoiceOS's card handler opens `value` for openUrl; a `url` key is dropped by its schema.
-    const openUrl = items.find(item => item.role === "openUrl");
-    expect(openUrl?.value).toBe(INSTALL_URL);
-    expect(openUrl).not.toHaveProperty("url");
-    expect(items).toContainEqual(expect.objectContaining({ role: "copy", value: INSTALL_URL }));
+    // Footer is one non-wrapping row; the install actions get their own row in children.
+    expect(card.footer).toHaveLength(1);
+    expect(card.footer[0].items.map((item: { role: string }) => item.role)).toEqual(["cancel", "confirm"]);
+    const installRow = card.children.find((block: { type: string }) => block.type === "actions");
+    expect(card.children.at(-1)).toBe(installRow);
+    // VoiceOS's card handler reads `value` for openUrl and copy; a `url` key is dropped by its schema.
+    expect(installRow.items).toEqual([
+      { label: "Install app (admin)", role: "openUrl", value: INSTALL_URL },
+      { label: "Copy install link", role: "copy", value: INSTALL_URL },
+    ]);
     expect(card.children).toContainEqual(expect.objectContaining({ type: "text", text: "First time connecting this Monday.com account? An admin needs to install the app once." }));
     expect(JSON.stringify(manifest.setupGuide)).toContain(INSTALL_URL);
     expect(JSON.stringify(manifest)).not.toContain("README");
