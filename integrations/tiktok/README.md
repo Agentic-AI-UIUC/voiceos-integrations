@@ -1,8 +1,8 @@
 # TikTok for VoiceOS
 
-Check your TikTok stats and posts, and send videos and photo carousels from your computer to TikTok by voice. It runs through Composio with your own TikTok developer app. Every upload shows a confirmation card first, and nothing is sent until you click the card's button.
+Check your TikTok stats and posts, and send videos and photo carousels from your computer to TikTok by voice. It runs through Composio with your own TikTok developer app. Every upload and post shows a confirmation card with Cancel and a send button.
 
-Supports macOS and Windows. The [live gallery](screenshots/README.md) shows all 12 tools in VoiceOS on macOS. On Windows, the build, unit tests, native media checks and both verify runs pass on GitHub Actions Windows runners; the integration hasn't been run inside the Windows VoiceOS app yet. This integration is not yet published on VoiceOS.
+Supports macOS and Windows. The [live gallery](screenshots/README.md) shows all 12 tools in VoiceOS on macOS. On Windows, the build, unit tests, native media checks and both verify runs pass on GitHub Actions Windows runners; the integration hasn't been run inside the Windows VoiceOS app yet. Install it from its [VoiceOS share page](https://api.voiceos.com/integration-share/-qdNbs6PxuSA/page).
 
 ## Set up
 
@@ -67,7 +67,6 @@ With a configured media relay:
 - Open your Photos library. Export the photos to Downloads or Pictures first.
 - Take `.webm` videos, videos over 4 GB, drafts longer than 10 minutes, or direct posts longer than your account allows.
 - Add TikTok's AI-generated label to a direct photo post. Send those photos to drafts and add the label in TikTok.
-- Take approval by voice. Click the card.
 
 ## Privacy
 
@@ -76,7 +75,7 @@ With a configured media relay:
 - Photos are redrawn as new JPEGs before upload, which leaves their original metadata behind: camera details, capture time, GPS location and Content Credentials. Videos upload exactly as they are on your computer, so if your camera saved a location in the file, Composio and TikTok get it too.
 - Photos sit on the media relay briefly so TikTok can fetch them, then they're deleted.
 - The clipboard is used only when you switch on Copy caption.
-- Approval fingerprints prevent reuse across restarts. They're kept in `spent-receipts.json` (SHA-256 digests only), in `~/Library/Application Support/VoiceOS/integration-state/com.voiceos.generated.tiktok/` on macOS and `%APPDATA%\VoiceOS\integration-state\com.voiceos.generated.tiktok\` on Windows.
+- The photo cards' approval fingerprints prevent reuse across restarts. They're kept in `spent-receipts.json` (SHA-256 digests only), in `~/Library/Application Support/VoiceOS/integration-state/com.voiceos.generated.tiktok/` on macOS and `%APPDATA%\VoiceOS\integration-state\com.voiceos.generated.tiktok\` on Windows.
 - In the same folder, `ledger.json` keeps up to 100 recent sends for 30 days, scoped to the current TikTok connection. It stores status, basenames and the captions, titles and descriptions you approved, clipped to 150 characters, with no keys or full file paths. Beside it, `ledger-pictures.json` keeps small stills (poster frames and photo thumbnails) of the 8 newest sends, so their cards survive a restart.
 - Its logs leave out keys, account ids, file paths, captions and links.
 - Your Composio key is sent only to `backend.composio.dev`.

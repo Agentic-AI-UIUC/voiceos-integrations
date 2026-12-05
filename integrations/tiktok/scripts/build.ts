@@ -189,17 +189,17 @@ const setupGuide = {
     { type: "heading", text: "1. Add your Composio key and TikTok connection" },
     {
       type: "text",
-      text: "Paste your Composio project API key and your TikTok connected account id (Composio → Connected accounts) below. The connection must be ACTIVE and use your own TikTok developer app with the scopes user.info.basic, user.info.profile, user.info.stats, video.list, video.upload and video.publish.",
+      text: "Paste your Composio project API key and your TikTok connected account id (Composio → Connected accounts) below. Create the key in platform.composio.dev → API Keys with Read All and with Tool execution (Legacy) set to Write. The connection must be ACTIVE and use your own TikTok developer app with the scopes user.info.basic, user.info.profile, user.info.stats, video.list, video.upload and video.publish.",
     },
     { type: "heading", text: "2. Approve posts with a click" },
     {
       type: "text",
-      text: "Approve posts by clicking the button on the card. Saying yes doesn't send a TikTok post yet, because VoiceOS doesn't pass the card's approval along when you answer by voice.",
+      text: "Each upload or post shows a card with Cancel and a send button (Send to drafts, or Post). Check the video and the caption, then approve by clicking the button on the card.",
     },
     { type: "heading", text: "3. Keep Ask before every action on" },
     {
       type: "text",
-      text: "Keep Ask before every action on. With it off, VoiceOS skips the confirmation cards, so TikTok uploads are refused and nothing is sent.",
+      text: "Keep Ask before every action on. The cards are where you check a video before it goes to TikTok.",
     },
     { type: "heading", text: "4. Direct posts are private for now" },
     {
@@ -223,7 +223,7 @@ const preferences = [
   {
     name: "COMPOSIO_API_KEY",
     title: "Composio project API key (temporary, for testing)",
-    description: "Temporary, remove before release. composio.dev → Settings → Project Settings → API Keys. Use a project key, not a ck_ or uak_ key.",
+    description: "Temporary, remove before release. platform.composio.dev → API Keys: a project key (not ck_ or uak_) with Read All and Tool execution (Legacy) set to Write.",
     type: "password",
     required: true,
     placeholder: "Paste your project API key",

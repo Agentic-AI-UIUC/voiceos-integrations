@@ -237,26 +237,46 @@ const privacyLevel = () =>
   );
 /**
  * hashtags and mentions. Photo widgets fold them into `target` on the card (the signed text), and the server never
- * reads them. The video writes' native cards show them as their own fields, and the server adds them when it sends.
+ * reads them. The video writes' native cards show them in their own text fields, and the server adds them when it
+ * sends. A native field shows a list as JSON (`["ai"]`) and hands an edit back as plain text, so those two tools ask
+ * for one string with commas; lenient() still lets a list through, and foldTags reads either.
  */
 const hashtagList = (target: string, native = false) =>
-  lenient(
-    z
-      .union([z.array(z.string()), z.string()])
-      .optional()
-      .describe(
-        `Hashtags to add, # optional: a list (one per item; 'machine learning' becomes #machinelearning) or one string with commas or spaces between them. Use for 'add #ai and #tech' or 'hashtag it with travel'; ${native ? "the card shows them in their own field, and they go on" : "the card adds them to"} the end of the ${target}, once each, skipping any already in it.`,
-      ),
-  );
+  native
+    ? lenient(
+        z
+          .string()
+          .optional()
+          .describe(
+            `Hashtags to add, # optional, as one string with commas between them ('#ai, #tech'; 'machine learning' becomes #machinelearning). Use for 'add #ai and #tech' or 'hashtag it with travel'. The card shows this text in its Hashtags field, where the user can edit it, and the hashtags go on the end of the ${target}, once each, skipping any already in it.`,
+          ),
+      )
+    : lenient(
+        z
+          .union([z.array(z.string()), z.string()])
+          .optional()
+          .describe(
+            `Hashtags to add, # optional: a list (one per item; 'machine learning' becomes #machinelearning) or one string with commas or spaces between them. Use for 'add #ai and #tech' or 'hashtag it with travel'; the card adds them to the end of the ${target}, once each, skipping any already in it.`,
+          ),
+      );
 const mentionList = (target: string, native = false) =>
-  lenient(
-    z
-      .union([z.array(z.string()), z.string()])
-      .optional()
-      .describe(
-        `Accounts to tag, @ optional: a list or one string with commas or spaces between them ('maya.makes', '@sam_k'). Use for 'tag @maya' or 'mention sam'; ${native ? "the card shows them in their own field, and they go on" : "the card adds them to"} the end of the ${target}, after any hashtags, once each.`,
-      ),
-  );
+  native
+    ? lenient(
+        z
+          .string()
+          .optional()
+          .describe(
+            `Accounts to tag, @ optional, as one string with commas between them ('@maya.makes, sam_k'). Use for 'tag @maya' or 'mention sam'. The card shows this text in its Mentions field, where the user can edit it, and they go on the end of the ${target}, after any hashtags, once each.`,
+          ),
+      )
+    : lenient(
+        z
+          .union([z.array(z.string()), z.string()])
+          .optional()
+          .describe(
+            `Accounts to tag, @ optional: a list or one string with commas or spaces between them ('maya.makes', '@sam_k'). Use for 'tag @maya' or 'mention sam'; the card adds them to the end of the ${target}, after any hashtags, once each.`,
+          ),
+      );
 const privacyOptions = () => lenient(z.array(z.string()).optional().describe("privacy_options from query_creator_info, passed through unchanged."));
 const nickname = () => label("creator_nickname from query_creator_info, passed through unchanged. Shown on the card.");
 const countLabel = () => label("count_label from prepare_photo_post, shown on the card.");

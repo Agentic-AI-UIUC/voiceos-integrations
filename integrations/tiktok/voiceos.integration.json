@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.tiktok",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "name": "TikTok",
   "summary": "Check your TikTok stats and post details, and send videos and photo carousels from your computer to TikTok by voice.",
   "description": "Reads your TikTok profile stats and public post details, checks post status, and sends videos from your computer to your TikTok drafts. Direct posting is available when you ask for it and is private (Only me) until TikTok audits the app. Every upload asks you to confirm first. Photo carousels (up to 35 photos) switch on once the media relay is set up. To keep track of the video you're working on across turns (\"make it a post\", \"the other one\"), it reads what you say to the VoiceOS agent as you say it and adds a short note about that video; the words it reads aren't kept, and the note goes only to the VoiceOS agent. On this computer it keeps a record of your recent sends for 30 days, with file names and the captions, titles and descriptions you approved, and small stills of the latest ones.",
@@ -14,7 +14,7 @@
       },
       {
         "type": "text",
-        "text": "Paste your Composio project API key and your TikTok connected account id (Composio → Connected accounts) below. The connection must be ACTIVE and use your own TikTok developer app with the scopes user.info.basic, user.info.profile, user.info.stats, video.list, video.upload and video.publish."
+        "text": "Paste your Composio project API key and your TikTok connected account id (Composio → Connected accounts) below. Create the key in platform.composio.dev → API Keys with Read All and with Tool execution (Legacy) set to Write. The connection must be ACTIVE and use your own TikTok developer app with the scopes user.info.basic, user.info.profile, user.info.stats, video.list, video.upload and video.publish."
       },
       {
         "type": "heading",
@@ -22,7 +22,7 @@
       },
       {
         "type": "text",
-        "text": "Approve posts by clicking the button on the card. Saying yes doesn't send a TikTok post yet, because VoiceOS doesn't pass the card's approval along when you answer by voice."
+        "text": "Each upload or post shows a card with Cancel and a send button (Send to drafts, or Post). Check the video and the caption, then approve by clicking the button on the card."
       },
       {
         "type": "heading",
@@ -30,7 +30,7 @@
       },
       {
         "type": "text",
-        "text": "Keep Ask before every action on. With it off, VoiceOS skips the confirmation cards, so TikTok uploads are refused and nothing is sent."
+        "text": "Keep Ask before every action on. The cards are where you check a video before it goes to TikTok."
       },
       {
         "type": "heading",
@@ -114,7 +114,7 @@
     {
       "name": "COMPOSIO_API_KEY",
       "title": "Composio project API key (temporary, for testing)",
-      "description": "Temporary, remove before release. composio.dev → Settings → Project Settings → API Keys. Use a project key, not a ck_ or uak_ key.",
+      "description": "Temporary, remove before release. platform.composio.dev → API Keys: a project key (not ck_ or uak_) with Read All and Tool execution (Legacy) set to Write.",
       "type": "password",
       "required": true,
       "placeholder": "Paste your project API key"
@@ -484,32 +484,12 @@
             "description": "Copy the caption to the clipboard. The user turns this on on the card; leave it false."
           },
           "hashtags": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "description": "Hashtags to add, # optional: a list (one per item; 'machine learning' becomes #machinelearning) or one string with commas or spaces between them. Use for 'add #ai and #tech' or 'hashtag it with travel'; the card shows them in their own field, and they go on the end of the caption, once each, skipping any already in it."
+            "type": "string",
+            "description": "Hashtags to add, # optional, as one string with commas between them ('#ai, #tech'; 'machine learning' becomes #machinelearning). Use for 'add #ai and #tech' or 'hashtag it with travel'. The card shows this text in its Hashtags field, where the user can edit it, and the hashtags go on the end of the caption, once each, skipping any already in it."
           },
           "mentions": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "description": "Accounts to tag, @ optional: a list or one string with commas or spaces between them ('maya.makes', '@sam_k'). Use for 'tag @maya' or 'mention sam'; the card shows them in their own field, and they go on the end of the caption, after any hashtags, once each."
+            "type": "string",
+            "description": "Accounts to tag, @ optional, as one string with commas between them ('@maya.makes, sam_k'). Use for 'tag @maya' or 'mention sam'. The card shows this text in its Mentions field, where the user can edit it, and they go on the end of the caption, after any hashtags, once each."
           }
         },
         "required": [
@@ -794,32 +774,12 @@
             "description": "Leave it out: the card shows cover_ms as you pass it, so pass the time the way the user said it ('0:05')."
           },
           "hashtags": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "description": "Hashtags to add, # optional: a list (one per item; 'machine learning' becomes #machinelearning) or one string with commas or spaces between them. Use for 'add #ai and #tech' or 'hashtag it with travel'; the card shows them in their own field, and they go on the end of the caption, once each, skipping any already in it."
+            "type": "string",
+            "description": "Hashtags to add, # optional, as one string with commas between them ('#ai, #tech'; 'machine learning' becomes #machinelearning). Use for 'add #ai and #tech' or 'hashtag it with travel'. The card shows this text in its Hashtags field, where the user can edit it, and the hashtags go on the end of the caption, once each, skipping any already in it."
           },
           "mentions": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "description": "Accounts to tag, @ optional: a list or one string with commas or spaces between them ('maya.makes', '@sam_k'). Use for 'tag @maya' or 'mention sam'; the card shows them in their own field, and they go on the end of the caption, after any hashtags, once each."
+            "type": "string",
+            "description": "Accounts to tag, @ optional, as one string with commas between them ('@maya.makes, sam_k'). Use for 'tag @maya' or 'mention sam'. The card shows this text in its Mentions field, where the user can edit it, and they go on the end of the caption, after any hashtags, once each."
           }
         },
         "required": [
