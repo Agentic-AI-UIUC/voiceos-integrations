@@ -23,27 +23,30 @@ import { isHookTool } from "../src/conversation.ts";
 import { createDeps, createServer } from "../src/mcpServer.ts";
 import { TOOL_META, photoToolsEnabled } from "../src/tools.ts";
 import type { WriteTool } from "../src/types.ts";
-import { BUILD_BUN_VERSION, VOICEOS_BUN, sourceDigest, stampLine } from "./sources.ts";
+import { BUILD_BUN_VERSION, pinnedBunCandidates, sourceDigest, stampLine } from "./sources.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 // 0. The pinned Bun ---------------------------------------------------------
-// Bun versions bundle the same source differently (renamed variables), so server.ts is built with one Bun: the one
-// VoiceOS bundles. On another Bun, the build runs itself again on VoiceOS's when it's there; otherwise it warns, and
-// tests/manifest.test.ts fails until the bundle is rebuilt with BUILD_BUN_VERSION.
+// Bun versions bundle the same source differently (renamed variables), so server.ts is built with one Bun,
+// BUILD_BUN_VERSION. On another Bun, the build runs itself again on the pinned one when it finds it
+// (TIKTOK_PINNED_BUN, or VoiceOS's own copy up to 0.1.43); otherwise it warns, and tests/manifest.test.ts fails
+// until the bundle is rebuilt with BUILD_BUN_VERSION.
 if (Bun.version !== BUILD_BUN_VERSION) {
-  const pinned = !process.env.TIKTOK_BUILD_ON_PINNED_BUN && existsSync(VOICEOS_BUN)
-    ? Bun.spawnSync([VOICEOS_BUN, "--version"]).stdout.toString().trim() === BUILD_BUN_VERSION
-    : false;
-  if (pinned) {
-    console.log(`Bun ${Bun.version} isn't the pinned ${BUILD_BUN_VERSION}: building on VoiceOS's bundled Bun instead.`);
-    const again = Bun.spawnSync([VOICEOS_BUN, ...process.argv.slice(1)], {
+  const pinnedBun = process.env.TIKTOK_BUILD_ON_PINNED_BUN
+    ? undefined
+    : pinnedBunCandidates().find((p) => existsSync(p) && Bun.spawnSync([p, "--version"]).stdout.toString().trim() === BUILD_BUN_VERSION);
+  if (pinnedBun) {
+    console.log(`Bun ${Bun.version} isn't the pinned ${BUILD_BUN_VERSION}: building on ${pinnedBun} instead.`);
+    const again = Bun.spawnSync([pinnedBun, ...process.argv.slice(1)], {
       stdio: ["inherit", "inherit", "inherit"],
       env: { ...process.env, TIKTOK_BUILD_ON_PINNED_BUN: "1" },
     });
     process.exit(again.exitCode ?? 1);
   }
-  console.warn(`warning: building with Bun ${Bun.version}, not the pinned ${BUILD_BUN_VERSION}; bun test will flag server.ts until it's rebuilt with ${BUILD_BUN_VERSION}.`);
+  console.warn(
+    `warning: building with Bun ${Bun.version}, not the pinned ${BUILD_BUN_VERSION}; bun test will flag server.ts until it's rebuilt with ${BUILD_BUN_VERSION} (set TIKTOK_PINNED_BUN to a Bun ${BUILD_BUN_VERSION} binary).`,
+  );
 }
 const manifestPath = join(root, "voiceos.integration.json");
 const existing = JSON.parse(readFileSync(manifestPath, "utf8"));

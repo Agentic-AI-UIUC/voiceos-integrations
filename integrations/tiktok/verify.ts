@@ -1,8 +1,11 @@
 /**
  * bun verify.ts — the VoiceOS smoke test (plan §10.1; adapted from GitHub #16's verify.ts).
  *
- * Launches server.ts exactly the way VoiceOS does: its bundled Bun, the manifest's runtime, and the
- * environment VoiceOS builds. Composio is a loopback fake (tests/mock-composio.ts); state goes to a
+ * Launches server.ts exactly the way VoiceOS does. VoiceOS 0.1.45 (Dec 2026) no longer runs integrations on Bun:
+ * it starts them on Electron's own Node with its preload (Resources/integration-runtime/node-shim.mjs), which
+ * defines no `Bun` global. So when that preload is installed, verify runs the server the same way
+ * (`--runtime=voiceos-node`, the default on such a Mac); `--runtime=node` uses this machine's Node 22.6+, and
+ * `--runtime=bun` the Bun older VoiceOS builds picked from their PATH. Either way, the environment VoiceOS builds. Composio is a loopback fake (tests/mock-composio.ts); state goes to a
  * throwaway folder; the "home" is a fixture folder whose Downloads holds one tiny .mp4. Then it speaks
  * real MCP over stdio:
  *  - handshake; tools/list equals the manifest both ways (names, descriptions, schemas); every
@@ -25,7 +28,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { TIKTOK_TOOLKIT_VERSION } from "./src/config.ts";
 import { randomNonce, receiptCore } from "./src/receipts.ts";
 import { startMockComposio } from "./tests/mock-composio.ts";
@@ -65,6 +68,29 @@ const mock = startMockComposio();
 // inherited variables, the JIT turned off, its bundled Bun as VOICEOS_BUN, the stored setup values, and
 // Homebrew/Bun bins in front of a Dock-launched app's PATH (launchd's, not the user's shell PATH).
 const VOICEOS_BUN = "/Applications/VoiceOS.app/Contents/Resources/bun-runtime/bun";
+// VoiceOS 0.1.45: Electron's Node, run as Node, with the host's preload in front of server.ts. Seen on the running
+// process (2026-12-04): `VoiceOS --experimental-transform-types --no-warnings --import <node-shim.mjs> <dir>/server.ts`,
+// ELECTRON_RUN_AS_NODE=1, and only HOME, LOGNAME, PATH, SHELL, USER and the setup values in the environment.
+const VOICEOS_APP = "/Applications/VoiceOS.app/Contents/MacOS/VoiceOS";
+const VOICEOS_NODE_SHIM = "/Applications/VoiceOS.app/Contents/Resources/integration-runtime/node-shim.mjs";
+const runtimeFlag = process.argv.find((a) => a.startsWith("--runtime="))?.slice("--runtime=".length);
+const RUNTIME: "voiceos-node" | "node" | "bun" =
+  runtimeFlag === "voiceos-node" || runtimeFlag === "node" || runtimeFlag === "bun"
+    ? runtimeFlag
+    : process.platform === "darwin" && existsSync(VOICEOS_APP) && existsSync(VOICEOS_NODE_SHIM)
+      ? "voiceos-node"
+      : "bun";
+if (RUNTIME === "voiceos-node" && !(existsSync(VOICEOS_APP) && existsSync(VOICEOS_NODE_SHIM))) {
+  console.log("✗ --runtime=voiceos-node needs VoiceOS 0.1.45 or later in /Applications");
+  process.exit(1);
+}
+const NODE_BIN = RUNTIME === "node"
+  ? ["/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node", ...(process.env.PATH ?? "").split(delimiter).map((d) => join(d, process.platform === "win32" ? "node.exe" : "node"))].find((p) => p && existsSync(p))
+  : undefined;
+if (RUNTIME === "node" && !NODE_BIN) {
+  console.log("✗ --runtime=node needs Node 22.6 or later on the PATH");
+  process.exit(1);
+}
 /**
  * The Bun VoiceOS actually runs for `"command": "bun"`: the first `bun` on the PATH it builds (Homebrew, then
  * /usr/local, ~/.bun/bin, ~/.local/bin, the inherited PATH, and its own bundled Bun last). On a Mac with its own
@@ -76,6 +102,12 @@ const HOST_BUN = process.platform === "win32" ? process.execPath : [
 ].find((p) => existsSync(p));
 function hostEnvironment(setupValues: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
+  if (RUNTIME === "voiceos-node") {
+    // VoiceOS 0.1.45 passes only these (plus the setup values and ELECTRON_RUN_AS_NODE), and its own PATH.
+    for (const name of ["HOME", "LOGNAME", "SHELL", "USER"]) if (process.env[name] !== undefined) env[name] = process.env[name]!;
+    const path = ["/opt/homebrew/bin", "/usr/local/bin", join(homedir(), ".bun", "bin"), join(homedir(), ".local", "bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+    return { ...env, ...setupValues, PATH: path.join(delimiter) };
+  }
   for (const name of ["HOME", "LOGNAME", "SHELL", "TERM", "USER", "SystemRoot", "WINDIR", "COMSPEC", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "PATHEXT"]) {
     const value = process.env[name];
     if (value !== undefined && !value.startsWith("()")) env[name] = value;
@@ -93,21 +125,40 @@ const launchDir = asPackage ? mkdtempSync(join(tmpdir(), "voiceos-tiktok-package
 const bunCache = asPackage ? mkdtempSync(join(tmpdir(), "voiceos-tiktok-bun-cache-")) : undefined;
 if (asPackage) for (const f of SHARED_FILES) copyFileSync(join(root, f), join(launchDir, f));
 console.log(
-  asPackage
-    ? "· launching the shared package alone, with an empty Bun cache (a teammate's first launch)"
-    : HOST_BUN
-      ? `· launching on the Bun VoiceOS picks from its PATH (${HOST_BUN === VOICEOS_BUN ? "its bundled one" : HOST_BUN.replace(homedir(), "~")}), JIT off, as VoiceOS does`
-      : "· VoiceOS isn't installed here; launching on this machine's Bun",
+  RUNTIME === "voiceos-node"
+    ? `· launching ${asPackage ? "the shared package alone " : ""}on VoiceOS's own Node with its preload (integration-runtime/node-shim.mjs), as VoiceOS 0.1.45 does`
+    : RUNTIME === "node"
+      ? `· launching ${asPackage ? "the shared package alone " : ""}on this machine's Node (${NODE_BIN})`
+      : asPackage
+        ? "· launching the shared package alone, with an empty Bun cache (a teammate's first launch)"
+        : HOST_BUN
+          ? `· launching on the Bun VoiceOS picks from its PATH (${HOST_BUN === VOICEOS_BUN ? "its bundled one" : HOST_BUN.replace(homedir(), "~")}), JIT off, as VoiceOS does`
+          : "· VoiceOS isn't installed here; launching on this machine's Bun",
 );
 
-const state = mkdtempSync(join(tmpdir(), "voiceos-tiktok-verify-"));
-const transport = new StdioClientTransport({
+/** How the server process starts, per runtime. Node runs the bundle as TypeScript-shaped JavaScript, so it needs type stripping. */
+function launchCommand(serverArgs: string[]): { command: string; args: string[]; env: Record<string, string> } {
+  if (RUNTIME === "voiceos-node") {
+    return {
+      command: VOICEOS_APP,
+      args: ["--experimental-transform-types", "--no-warnings", "--import", pathToFileURL(VOICEOS_NODE_SHIM).href, join(launchDir, "server.ts"), ...serverArgs],
+      env: { ELECTRON_RUN_AS_NODE: "1" },
+    };
+  }
+  if (RUNTIME === "node") return { command: NODE_BIN!, args: ["--experimental-strip-types", "--no-warnings", "server.ts", ...serverArgs], env: {} };
   // No Bun where VoiceOS looks: the one running this script. Never `bun` by name: hostEnvironment's PATH is
   // VoiceOS's own list, which may not hold one (QA, PR 47: verify crashed on a machine without bun on PATH).
-  command: HOST_BUN ?? process.execPath,
-  args: ["server.ts", `--composio-base-url=${mock.baseUrl}`, `--state-dir=${state}`, `--home=${home}`, "--poll-schedule=50,50,50"],
+  return { command: HOST_BUN ?? process.execPath, args: ["server.ts", ...serverArgs], env: {} };
+}
+
+const state = mkdtempSync(join(tmpdir(), "voiceos-tiktok-verify-"));
+const launch = launchCommand([`--composio-base-url=${mock.baseUrl}`, `--state-dir=${state}`, `--home=${home}`, "--poll-schedule=50,50,50"]);
+const transport = new StdioClientTransport({
+  command: launch.command,
+  args: launch.args,
   cwd: launchDir,
   env: hostEnvironment({
+    ...launch.env,
     COMPOSIO_API_KEY: mock.apiKey,
     COMPOSIO_USER_ID: mock.userId,
     COMPOSIO_CONNECTED_ACCOUNT_ID: mock.connectedAccountId,

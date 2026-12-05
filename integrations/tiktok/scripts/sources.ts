@@ -10,10 +10,17 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-/** The Bun that builds server.ts: the one VoiceOS bundles (and the native CI pins), so the bundle rebuilds byte for byte. */
+/**
+ * The Bun that builds server.ts (and the native CI pins), so the bundle rebuilds byte for byte. VoiceOS bundled this
+ * Bun until 0.1.43; 0.1.45 runs integrations on Electron's Node instead and ships no Bun, so the build still pins one
+ * for a reproducible bundle and finds it at TIKTOK_PINNED_BUN or where older VoiceOS builds kept it.
+ */
 export const BUILD_BUN_VERSION = "1.3.14";
-/** Where VoiceOS keeps that Bun on a Mac. */
+/** Where VoiceOS kept that Bun on a Mac, up to 0.1.43. */
 export const VOICEOS_BUN = "/Applications/VoiceOS.app/Contents/Resources/bun-runtime/bun";
+/** Where to look for the pinned Bun: TIKTOK_PINNED_BUN first (any path to a Bun 1.3.14 binary), then VoiceOS's old copy. */
+export const pinnedBunCandidates = (env: Record<string, string | undefined> = process.env): string[] =>
+  [env.TIKTOK_PINNED_BUN, VOICEOS_BUN].filter((p): p is string => typeof p === "string" && p.length > 0);
 
 /**
  * Everything the bundle is made from: src/ (with widgetKit.ts, which src/cards.ts inlines), the cards, the build and
