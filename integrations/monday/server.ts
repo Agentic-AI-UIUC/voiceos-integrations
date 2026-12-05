@@ -13,7 +13,8 @@ import { isDeepStrictEqual } from "node:util";
 // Monday only allows OAuth sign-in after an account admin installs the app once; approving sign-in does not install it.
 const MONDAY_MANAGED_CLIENT_ID = "96b038435fc029e045f9ba800e66fefa";
 const MONDAY_INSTALL_URL = `https://auth.monday.com/oauth2/authorize?client_id=${MONDAY_MANAGED_CLIENT_ID}&response_type=install`;
-const OWN_APP_WAY_OUT = `If the install link doesn't work, your admin can set up your own Monday app instead (Monday.com settings → "Your own Monday app"; see the README).`;
+const SETUP_PATH = "VoiceOS → Integrations → Monday.com → Setup";
+const APPROVAL_MESSAGE = "Finish approval in your browser. I'll let you know when it's connected.";
 const OTHER_APP_MESSAGE = "Your saved Monday.com connection uses a different Monday app than your settings. Run Connect Monday.com again to authorize.";
 
 // Empty means Composio's managed Monday app; otherwise the organization's own app through this Composio auth config.
@@ -23,8 +24,8 @@ function mondayAuthConfigId() {
 
 function installHint() {
   return mondayAuthConfigId()
-    ? "Your admin installs your organization's Monday app once (Monday Developer Center → your app → Install), then connect. If approval doesn't finish, check that the auth config ID in Monday.com settings is the right one."
-    : `If Monday says ‘App is not installed’ or approval does not finish, an admin of this Monday.com account likely needs to install the app once: ${MONDAY_INSTALL_URL} ${OWN_APP_WAY_OUT}`;
+    ? `Your admin installs your organization's Monday app once (Monday Developer Center → your app → Install), then connect. If approval doesn't finish, check that the auth config ID in ${SETUP_PATH} is the right one.`
+    : `If Monday says ‘App is not installed’ or approval does not finish, an admin of this Monday.com account likely needs to install the app once: ${MONDAY_INSTALL_URL} If the link doesn't work, open it in the browser where you're signed in to Monday as an admin.`;
 }
 
 // Switching between managed and custom (or to another auth config) requires a fresh Connect.
@@ -498,7 +499,7 @@ function startBackgroundConnectWatcher(connectionId: string) {
 function api() {
   const apiKey = process.env.COMPOSIO_API_KEY?.trim();
   if (!apiKey)
-    throw new Error("Add your Composio API key in Monday.com settings first.");
+    throw new Error(`Add your Composio API key in ${SETUP_PATH} first.`);
   return (client ??= new Composio({
     apiKey,
     baseURL: "https://backend.composio.dev",
@@ -567,7 +568,7 @@ async function account(id: string, signal = AbortSignal.timeout(8000)) {
     if (httpStatus(error) === 404) return undefined;
     if (httpStatus(error) === 401)
       throw new Error(
-        "Composio rejected your API key. Update it in Monday.com settings; reconnecting alone will not fix the key.",
+        `Composio rejected your API key. Update it in ${SETUP_PATH}. Reconnecting alone will not fix the key.`,
       );
     throw error;
   }
@@ -662,7 +663,7 @@ async function executeAction(action: Action, args: Record<string, unknown>, expe
       throw new Error("Monday.com request timed out. Check Monday.com before retrying; the operation may already have completed.");
     if (httpStatus(error) === 401)
       throw new Error(
-        "Composio rejected your API key. Update it in Monday.com settings; reconnecting alone will not fix the key.",
+        `Composio rejected your API key. Update it in ${SETUP_PATH}. Reconnecting alone will not fix the key.`,
       );
     if (httpStatus(error) === 403 && membershipActions.some(write => write === action)) {
       const response = record(record(error)?.error) ?? record(record(record(error)?.cause)?.error);
@@ -1241,7 +1242,7 @@ async function mondayGraphQL(accountId: string, query: string, variables: Record
     }, { signal, maxRetries: 0 });
   } catch (error) {
     if (httpStatus(error) === 401)
-      throw new Error("Composio rejected the API key configured in Monday.com settings.");
+      throw new Error(`Composio rejected the API key configured in ${SETUP_PATH}.`);
     if (httpStatus(error) === 403)
       throw new Error("Composio denied Proxy Execute. Check the project key's Proxy Execute permission.");
     throw new Error("Could not complete the request through Composio.", { cause: error });
@@ -2828,8 +2829,7 @@ async function connect(): Promise<Output> {
     connected: false,
     status: "Authorization pending",
     authorizationUrl: state.pending.url,
-    message:
-      `Monday.com authorization opened in your browser. Finish approval there. This card checks for approval while open. ${installHint()}`,
+    message: `${APPROVAL_MESSAGE} ${installHint()}`,
   };
 }
 
@@ -2975,9 +2975,9 @@ function pendingAccountCard(message: string) {
     ${managed ? `<p>An admin of this Monday.com account needs to install the app once. Then connect again.</p>
     <div class="row"><button type="button" id="install-open">Install app (admin)</button><button type="button" id="install-copy">Copy install link</button></div>
     <p id="install-url" hidden>${installText}</p>
-    <small>Link not working? Your admin can use your own Monday app instead: Monday.com settings → “Your own Monday app” (see the README).</small>`
+    <small>Link not working? Open it in the browser where you're signed in to Monday as an admin, or copy the link into that browser.</small>`
     : `<p>Your admin installs your organization's Monday app once (Monday Developer Center → your app → Install). Then connect again.</p>
-    <small>Still not working? Check the auth config ID in Monday.com settings.</small>`}
+    <small>Still not working? Check the auth config ID in ${SETUP_PATH}.</small>`}
   </div>
   <script>(() => {
     const status = document.getElementById("status");
@@ -3017,7 +3017,7 @@ function pendingAccountCard(message: string) {
       clearTimeout(timer);
       if (!canInvoke || finished || document.hidden || requestId) return;
       if (Date.now() >= deadline) {
-        show("Approval has not finished. If Monday showed “App is not installed”, follow the steps below, then ask VoiceOS to check your Monday.com connection.");
+        show("Approval has not finished. Follow the steps below, then ask VoiceOS to check your Monday.com connection.");
         return;
       }
       requestId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("_");
@@ -3037,7 +3037,7 @@ function pendingAccountCard(message: string) {
         canInvoke = !!data.capabilities?.invokeTool;
         document.documentElement.dataset.theme = data.theme?.mode ?? "dark";
         if (canInvoke) checkStatus();
-        else if (!finished) show("After approving in your browser, ask VoiceOS to check your Monday.com connection.");
+        else if (!finished) show(${script(APPROVAL_MESSAGE)});
         return;
       }
       if (!requestId || data.type !== "voiceos:toolResult" || data.requestId !== requestId ||
@@ -3171,7 +3171,7 @@ server.registerTool(
   {
     title: "Connect Monday.com",
     description:
-      "Connect Monday.com through Composio OAuth. Use when asked to connect, authorize, reconnect, or verify the saved Monday.com connection. Verify an active saved account; otherwise open browser authorization and immediately return pending with its link. The pending card checks for browser approval. Use connection_status to check again without opening another tab. Only report connected when connected=true.",
+      "Connect Monday.com through Composio OAuth. Use when asked to connect, authorize, reconnect, or verify the saved Monday.com connection. Call connection_status first. If it reports connected, tell the user it's already connected and do not call connect_account. When called, this tool verifies an active saved account or opens browser authorization and immediately returns pending with its link. The pending card checks for browser approval. Use connection_status to check again without opening another tab. Only report connected when connected=true.",
     inputSchema: z.object({}).strict(),
     annotations: {
       readOnlyHint: false,
@@ -3240,14 +3240,12 @@ server.registerTool(
             ? "Your Monday.com authorization expired. Connect again to authorize."
             : status === "REVOKED"
               ? "Your Monday.com authorization was revoked. Connect again to authorize."
-              : ["INITIATED", "INITIALIZING", "PENDING"].includes(status)
-                ? `Finish authorizing Monday.com in your browser, then refresh. ${installHint()}`
-                : status === "Authorization pending"
-                  ? `Finish authorizing Monday.com in your browser. This card checks for approval while open. ${installHint()}`
-                  // A failed attempt Composio already dropped looks disconnected; the saved pending state tells them apart.
-                  : status === "FAILED" || (state.pending && !acc)
-                    ? `Monday.com authorization did not complete. ${installHint()}`
-                    : "Monday.com is disconnected. Connect to authorize in your browser.";
+              : ["INITIATED", "INITIALIZING", "PENDING", "Authorization pending"].includes(status)
+                ? `${APPROVAL_MESSAGE} ${installHint()}`
+                // A failed attempt Composio already dropped looks disconnected; the saved pending state tells them apart.
+                : status === "FAILED" || (state.pending && !acc)
+                  ? `Monday.com authorization did not complete. ${installHint()}`
+                  : "Monday.com is disconnected. Connect to authorize in your browser.";
         return { connected: Boolean(connected), status, message };
       },
       false,

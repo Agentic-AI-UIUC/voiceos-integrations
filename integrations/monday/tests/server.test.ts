@@ -17,9 +17,11 @@ const IDENTITY = { userId: "voiceos-monday-test" };
 const ACTIVE = { ...IDENTITY, accountId: "ca_test" };
 const CLIENT_ID = "96b038435fc029e045f9ba800e66fefa";
 const INSTALL_URL = `https://auth.monday.com/oauth2/authorize?client_id=${CLIENT_ID}&response_type=install`;
-const OWN_APP_WAY_OUT = `If the install link doesn't work, your admin can set up your own Monday app instead (Monday.com settings → "Your own Monday app"; see the README).`;
-const MANAGED_HINT = `If Monday says ‘App is not installed’ or approval does not finish, an admin of this Monday.com account likely needs to install the app once: ${INSTALL_URL} ${OWN_APP_WAY_OUT}`;
-const CUSTOM_HINT = "Your admin installs your organization's Monday app once (Monday Developer Center → your app → Install), then connect.";
+const SETUP_PATH = "VoiceOS → Integrations → Monday.com → Setup";
+const APPROVAL_MESSAGE = "Finish approval in your browser. I'll let you know when it's connected.";
+const OBSOLETE_HELP = /README|Monday\.com settings/i;
+const MANAGED_HINT = `If Monday says ‘App is not installed’ or approval does not finish, an admin of this Monday.com account likely needs to install the app once: ${INSTALL_URL} If the link doesn't work, open it in the browser where you're signed in to Monday as an admin.`;
+const CUSTOM_HINT = `Your admin installs your organization's Monday app once (Monday Developer Center → your app → Install), then connect. If approval doesn't finish, check that the auth config ID in ${SETUP_PATH} is the right one.`;
 const TOOLS = ["connect_account", "connection_status", "disconnect_account", "get_boards", "get_items", "prepare_create_item", "create_item", "prepare_update_item", "update_item_values", "get_comments", "prepare_comment", "create_comment", "edit_comment", "delete_comment", "prepare_create_board", "create_board", "prepare_create_group", "create_group", "prepare_archive_board", "archive_board", "prepare_delete_board", "delete_board", "list_board_members", "prepare_manage_users", "manage_users"].sort();
 const directory = mkdtempSync(join(tmpdir(), "voiceos-monday-tests-"));
 const installDirectory = join(directory, "installation");
@@ -48,6 +50,7 @@ async function invoke(name: string, args: Record<string, unknown> = {}) {
   const result = await client.callTool({ name, arguments: args }, CallToolResultSchema);
   const block = result.content.find(block => block.type === "text");
   if (!block || block.type !== "text") throw new Error("Missing text result");
+  if (name === "connect_account" || name === "connection_status") expect(block.text).not.toMatch(OBSOLETE_HELP);
   let body;
   try { body = JSON.parse(block.text); } catch { body = { error: block.text }; }
   return { isError: Boolean(result.isError), body, text: block.text };
@@ -119,6 +122,9 @@ describe("account tools contract", () => {
     const { tools } = await client.listTools();
     expect(tools.map(tool => tool.name).sort()).toEqual(TOOLS);
     expect(manifest.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(tools.map(tool => tool.name).sort());
+    const connect = tools.find(tool => tool.name === "connect_account");
+    expect(connect?.description).toContain("Call connection_status first.");
+    expect(connect?.description).toContain("tell the user it's already connected and do not call connect_account");
     for (const actual of tools) {
       const declared = manifest.tools.find((tool: { name: string }) => tool.name === actual.name);
       expect(actual.description!.length).toBeGreaterThan(declared.description.length);
@@ -187,6 +193,7 @@ describe("account tools contract", () => {
       { label: "Cancel", role: "cancel" },
       { label: "Continue", role: "confirm", color: "accent" },
     ] }]);
+    expect(card.children[0].text).toBe("Continue in your browser to link Monday.com through Composio. I'll let you know when it's connected.");
     // The static card can't read settings, so it can't hide Install in custom mode.
     expect(card.children.some((block: { type: string }) => block.type === "actions")).toBe(false);
     expect(card.children).toContainEqual({ type: "text", text: "First time connecting this Monday.com account? An admin needs to install the app once. The next step shows how.", variant: "subtitle", color: "default" });
@@ -195,12 +202,19 @@ describe("account tools contract", () => {
     const text = JSON.stringify(manifest);
     expect(text).not.toContain("auth.monday.com");
     expect(text).not.toContain(CLIENT_ID);
-    expect(text).not.toContain("README link");
+    expect(text).not.toMatch(OBSOLETE_HELP);
+    expect(JSON.stringify(manifest.setupGuide)).not.toContain("own Monday app");
   });
   test("offers an optional own-Monday-app setting", () => {
     const apiKey = manifest.preferences.find((pref: { name: string }) => pref.name === "COMPOSIO_API_KEY");
+    expect(apiKey).toMatchObject({
+      title: "Composio API key (temporary, for testing)",
+      description: "Temporary field for testing; it will be removed before release.",
+    });
     expect(manifest.preferences.find((pref: { name: string }) => pref.name === "MONDAY_AUTH_CONFIG_ID")).toMatchObject({
-      type: "text", required: false, title: "Your own Monday app (optional)", visibility: apiKey.visibility,
+      type: "text", required: false, visibility: apiKey.visibility,
+      title: "Your own Monday app (advanced, optional)",
+      description: "Advanced: only works with an auth config from the same Composio project as the API key above. Leave blank to use Composio's Monday app.",
     });
   });
   test("rejects unknown tools and unexpected account arguments", async () => {
@@ -526,7 +540,7 @@ describe("Monday read tools", () => {
     scenario({ toolHttpStatus: 401 });
     const keyFailure = await invoke("get_boards");
     expect(keyFailure.isError).toBe(true);
-    expect(keyFailure.body.error).toContain("Update it in Monday.com settings");
+    expect(keyFailure.body.error).toContain(`Update it in ${SETUP_PATH}`);
     scenario({ toolHttpStatus: 403 });
     const denied = await invoke("get_items", { ids: [456] });
     expect(denied.isError).toBe(true);
@@ -607,7 +621,9 @@ describe("connection status", () => {
   test.each([
     ["EXPIRED", "Your Monday.com authorization expired. Connect again to authorize."],
     ["REVOKED", "Your Monday.com authorization was revoked. Connect again to authorize."],
-    ["INITIATED", `Finish authorizing Monday.com in your browser, then refresh. ${MANAGED_HINT}`],
+    ["INITIATED", `${APPROVAL_MESSAGE} ${MANAGED_HINT}`],
+    ["INITIALIZING", `${APPROVAL_MESSAGE} ${MANAGED_HINT}`],
+    ["PENDING", `${APPROVAL_MESSAGE} ${MANAGED_HINT}`],
     ["FAILED", `Monday.com authorization did not complete. ${MANAGED_HINT}`],
   ])("reports %s status accurately without notifications", async (status, message) => {
     state({ ...IDENTITY, accountId: "ca_test" });
@@ -642,7 +658,7 @@ describe("OAuth connection", () => {
     expect(card.html).toContain(`<p id="install-url" hidden>${INSTALL_URL.replace("&", "&amp;")}</p>`);
     const pending = (await invoke("connection_status")).body;
     expect(pending.status).toBe("Authorization pending");
-    expect(pending.message).toContain(MANAGED_HINT);
+    expect(pending.message).toBe(`${APPROVAL_MESSAGE} ${MANAGED_HINT}`);
     scenario({ accountStatus: "ACTIVE" });
     const verified = await invoke("connection_status");
     expect(verified.body).toMatchObject({ connected: true, status: "Connected" });
@@ -669,15 +685,15 @@ describe("OAuth connection", () => {
       source: parent, data: { type: "voiceos:init", capabilities: { invokeTool } },
     }));
     // The status line stays short; the separate install box carries the hint and link.
-    expect(message.textContent).not.toContain("auth.monday.com");
-    expect(message.textContent).not.toContain("App is not installed");
+    expect(message.textContent).toBe(APPROVAL_MESSAGE);
     init(false);
-    expect(message.textContent).toBe("After approving in your browser, ask VoiceOS to check your Monday.com connection.");
+    expect(message.textContent).toBe(APPROVAL_MESSAGE);
     now += 180_000;
     init(true);
-    expect(message.textContent).toBe("Approval has not finished. If Monday showed “App is not installed”, follow the steps below, then ask VoiceOS to check your Monday.com connection.");
+    expect(message.textContent).toBe("Approval has not finished. Follow the steps below, then ask VoiceOS to check your Monday.com connection.");
     expect(card.html).toContain("<strong>Seeing “App is not installed”?</strong>");
-    expect(card.html).toContain("Monday.com settings → “Your own Monday app”");
+    expect(card.html.match(/ask VoiceOS to check/gi)).toHaveLength(1);
+    expect(card.html).toContain("<small>Link not working? Open it in the browser where you're signed in to Monday as an admin, or copy the link into that browser.</small>");
   });
 
   test("reuses a verified active saved connection without browser authorization", async () => {
@@ -761,7 +777,7 @@ describe("OAuth connection", () => {
     scenario({ accountHttpStatus: 401 });
     const result = await invoke("connect_account");
     expect(result.isError).toBe(true);
-    expect(result.body.error).toContain("Update it in Monday.com settings");
+    expect(result.body.error).toContain(`Update it in ${SETUP_PATH}`);
     expect(saved()).toEqual(ACTIVE);
     expect(browsers()).toEqual([]);
   });
@@ -916,9 +932,7 @@ test("new authorization returns an actionable pending result without waiting for
   if (!block || block.type !== "text") throw new Error("Missing text result");
   const body = JSON.parse(block.text);
   expect(body).toMatchObject({ connected: false, status: "Authorization pending", authorizationUrl: "https://example.invalid/monday-consent" });
-  expect(body.message).toContain("This card checks for approval while open");
-  expect(body.message).toContain(MANAGED_HINT);
-  expect(body.message).not.toContain("README link");
+  expect(body.message).toBe(`${APPROVAL_MESSAGE} ${MANAGED_HINT}`);
   expect(saved().pending.id).toBe("ca_pending");
   expect(events().filter(event => /\/connected_accounts\//.test(event.path ?? ""))).toEqual([]);
   expect(manifest.tools.find((tool: { name: string }) => tool.name === "connect_account").execution.mode).toBe("sync");
@@ -983,16 +997,16 @@ describe("own Monday app (MONDAY_AUTH_CONFIG_ID set)", () => {
     expect(started.body.status).toBe("Authorization pending");
     expect(saved().pending.authConfigId).toBe(OWN);
     expect(events().find(event => event.path?.endsWith("/session"))?.body?.auth_configs).toEqual({ monday: OWN });
-    expect(started.body.message).toContain(CUSTOM_HINT);
+    expect(started.body.message).toBe(`${APPROVAL_MESSAGE} ${CUSTOM_HINT}`);
     const [card] = started.body._voiceos_glance.blocks;
     for (const text of [started.text, card.html]) {
       expect(text).not.toContain("auth.monday.com");
       expect(text).not.toContain("Install app (admin)");
       expect(text).not.toContain("Your own Monday app");
     }
-    expect(card.html).toContain("check that the auth config ID in Monday.com settings is the right one");
+    expect(card.html).toContain(`<small>Still not working? Check the auth config ID in ${SETUP_PATH}.</small>`);
     expect(() => new Function(card.html.match(/<script>([\s\S]*)<\/script>/)![1])).not.toThrow();
-    expect((await invoke("connection_status")).body.message).toContain(CUSTOM_HINT);
+    expect((await invoke("connection_status")).body.message).toBe(`${APPROVAL_MESSAGE} ${CUSTOM_HINT}`);
     scenario({ authConfigs: [OWN], accountStatus: "FAILED", accountAuthConfigId: OWN });
     const failed = (await invoke("connection_status")).body.message;
     expect(failed).toStartWith(`Monday.com authorization did not complete. ${CUSTOM_HINT}`);

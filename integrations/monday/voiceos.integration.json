@@ -19,16 +19,16 @@
     {
       "name": "COMPOSIO_API_KEY",
       "visibility": "agent",
-      "title": "Composio API key",
-      "description": "Your project API key from the Composio dashboard. Monday credentials are managed by Composio.",
+      "title": "Composio API key (temporary, for testing)",
+      "description": "Temporary field for testing; it will be removed before release.",
       "type": "password",
       "required": true
     },
     {
       "name": "MONDAY_AUTH_CONFIG_ID",
       "visibility": "agent",
-      "title": "Your own Monday app (optional)",
-      "description": "Leave blank to use Composio's Monday app. To use your organization's own Monday app, paste its Composio auth config ID (ac_…). See README.",
+      "title": "Your own Monday app (advanced, optional)",
+      "description": "Advanced: only works with an auth config from the same Composio project as the API key above. Leave blank to use Composio's Monday app.",
       "type": "text",
       "required": false
     }
@@ -37,7 +37,7 @@
     "title": "Connect Monday.com",
     "blocks": [
       { "type": "text", "text": "Save your Composio API key, then say ‘connect me to Monday.com’ to authorize in your browser. Say ‘disconnect Monday.com’ to unlink this installation. Connecting again verifies an existing active connection." },
-      { "type": "text", "text": "The first Connect shows the one-time admin install step for your Monday account. Organizations that use their own Monday app can fill in the optional ‘Your own Monday app’ setting instead (see the README). Once connected, ask to list your Monday boards or read items from a board." }
+      { "type": "text", "text": "The first Connect shows the one-time admin install step for your Monday account. Once connected, ask to list your Monday boards or read items from a board." }
     ]
   },
   "tools": [
@@ -55,7 +55,7 @@
           "type": "card",
           "title": "Connect Monday.com",
           "children": [
-            { "type": "text", "text": "Continue in your browser to link Monday.com through Composio. This card checks for approval while open. If already connected, we will verify your saved connection now.", "color": "muted" },
+            { "type": "text", "text": "Continue in your browser to link Monday.com through Composio. I'll let you know when it's connected.", "color": "muted" },
             { "type": "text", "text": "First time connecting this Monday.com account? An admin needs to install the app once. The next step shows how.", "variant": "subtitle", "color": "default" }
           ],
           "footer": [{ "type": "actions", "items": [

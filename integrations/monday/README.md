@@ -8,10 +8,11 @@ has been tested in VoiceOS. Windows remains unverified.
 
 [Install Monday.com in VoiceOS](https://api.voiceos.com/integration-share/kaRwBBcaqTCz/page).
 
-Enter `COMPOSIO_API_KEY` in VoiceOS’s Monday.com integration settings. `.env.example`
-documents the required key. The server reads the environment variable supplied by
-its host. In VoiceOS, say “connect me to Monday.com” and approve the confirmation,
-then finish authorization in your browser. The pending card checks for approval.
+For testing, enter your Composio API key in VoiceOS → Integrations → Monday.com → Setup.
+This field is temporary and will be removed before release. `.env.example` documents
+the `COMPOSIO_API_KEY` variable supplied by the host. In VoiceOS, say “connect me
+to Monday.com” and approve the confirmation, then finish authorization in your
+browser. VoiceOS will let you know when it's connected.
 
 Monday only lets people sign in after an admin of that Monday account installs
 the Composio app. Otherwise the browser says “App is not installed.” To connect
@@ -27,10 +28,12 @@ This is needed once per Monday account, not once per user. Non-admins can send
 the link to their admin. The waiting card shown after Connect has buttons to
 open or copy it.
 
-### Use your own Monday app (optional fallback)
+### Use your own Monday app (advanced, optional)
 
-If your organization can't install Composio's app, connect through your own
-Monday app instead:
+A Composio auth config ID only works with an API key from the same Composio
+project. In production, VoiceOS supplies the key and can use this setting to
+switch its default Monday app. To use your own Monday app, you must also supply
+your own Composio project's API key.
 
 1. In Monday, open your avatar → **Developers** → **Build app**. Under **OAuth**:
    - Add these scopes, which cover every tool in this integration:
@@ -46,7 +49,7 @@ Monday app instead:
 3. In the Composio dashboard, open **Auth Configs** and create a Monday OAuth2
    config with your app's client ID, client secret and the same scopes. Copy its
    `ac_…` ID.
-4. In VoiceOS, open Monday.com settings → **Your own Monday app (optional)**,
+4. Open VoiceOS → Integrations → Monday.com → Setup → **Your own Monday app (advanced, optional)**,
    paste the ID, then say “connect me to Monday.com” again.
 
 In this mode the install link above does not apply, and the waiting card shows
