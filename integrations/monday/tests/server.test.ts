@@ -155,6 +155,7 @@ describe("account tools contract", () => {
       } else {
         const root = declared.confirmation.root;
         expect(root.footer).toHaveLength(1);
+        expect(root.footer[0].type).toBe("actions");
         expect(root.footer[0].items.map((item: { role: string }) => item.role)).toEqual(["cancel", "confirm"]);
         expect(declared.execution.mode).toBe("sync");
       }
@@ -173,8 +174,10 @@ describe("account tools contract", () => {
   test("connect card offers the one-time admin install link", () => {
     const card = manifest.tools.find((tool: { name: string }) => tool.name === "connect_account").confirmation.root;
     // Footer is one non-wrapping row; the install actions get their own row in children.
-    expect(card.footer).toHaveLength(1);
-    expect(card.footer[0].items.map((item: { role: string }) => item.role)).toEqual(["cancel", "confirm"]);
+    expect(card.footer).toEqual([{ type: "actions", items: [
+      { label: "Cancel", role: "cancel" },
+      { label: "Continue", role: "confirm", color: "accent" },
+    ] }]);
     const installRow = card.children.find((block: { type: string }) => block.type === "actions");
     expect(card.children.at(-1)).toBe(installRow);
     // VoiceOS's card handler reads `value` for openUrl and copy; a `url` key is dropped by its schema.
