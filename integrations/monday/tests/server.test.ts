@@ -156,11 +156,13 @@ describe("account tools contract", () => {
         const root = declared.confirmation.root;
         expect(root.footer).toHaveLength(1);
         expect(root.footer[0].items.map((item: { role: string }) => item.role)).toEqual(["cancel", "confirm"]);
-        const roles = [...root.children, ...root.footer].filter((block: { type: string }) => block.type === "actions")
-          .flatMap((block: { items: { role: string }[] }) => block.items.map(item => item.role));
-        expect(roles.filter((role: string) => role === "confirm")).toHaveLength(1);
-        expect(roles.filter((role: string) => role === "cancel")).toHaveLength(1);
         expect(declared.execution.mode).toBe("sync");
+      }
+      if (declared.confirmation) {
+        // Exactly one confirm and one cancel anywhere in the card (children, footer, nested blocks).
+        const card = JSON.stringify(declared.confirmation.root);
+        expect(card.match(/"role":"confirm"/g), actual.name).toHaveLength(1);
+        expect(card.match(/"role":"cancel"/g), actual.name).toHaveLength(1);
       }
     }
   });
