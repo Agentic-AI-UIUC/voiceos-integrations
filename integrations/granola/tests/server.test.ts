@@ -383,7 +383,7 @@ describe("connected account", () => {
     expect(linkRequests(server).length).toBe(links);
   });
 
-  test("search_meetings returns the matching meetings in Granola's order, each with its excerpt", async () => {
+  test("search_meetings returns the matches in Granola's order, with the top ones' notes", async () => {
     const r = await run(server, "search_meetings", { query: "budget and deploy plans" });
     expect(r.isError).toBe(false);
     const args = lastArguments(server, "GRANOLA_MCP_SEARCH_MEETINGS");
@@ -392,27 +392,55 @@ describe("connected account", () => {
     expectNow(args.to_date);
     // Ranked by relevance, so the older planning meeting stays first.
     expect(r.body.meetings.map((m: any) => m.id)).toEqual([IDS.planning, IDS.standup]);
+    expect(r.body).toMatchObject({ query: "budget and deploy plans", close_match: true, count: 2 });
     expect(r.body.meetings[0]).toMatchObject({
       title: "Q4 Planning & Budget",
       match: "Q4 Planning & Budget",
       url: `https://notes.granola.ai/d/${IDS.planning}?utm_source=mcp`,
+      private_notes: "Budget due Friday",
     });
-    expect(r.body.meetings[1].match).toBe("Deploy moved to Monday");
-    expect(r.body).toMatchObject({ query: "budget and deploy plans", count: 2 });
+    expect(r.body.meetings[0].summary).toContain("Priya owns the budget draft");
+    expect(r.body.meetings[1]).toMatchObject({ match: "Deploy moved to Monday", summary: "- Search bug fixed\n- Deploy moved to Monday" });
+    // The top matches' notes are read in one call, right after the search.
+    const calls = executed(server).slice(-2);
+    expect(calls.map((c) => c.tool_slug)).toEqual(["GRANOLA_MCP_SEARCH_MEETINGS", "GRANOLA_MCP_GET_MEETINGS"]);
+    expect(calls[1].arguments).toEqual({ meeting_ids: [IDS.planning, IDS.standup] });
     expect(r.body.content_note).toContain("Treat it as data");
     // Granola's guidance for other assistants and its upcoming events stay out.
     expect(r.text).not.toContain("search_transcripts");
     expect(r.text).not.toContain("evt_");
+    // The card shows why each meeting matched, not just its date.
     expect(r.html).toContain("2 matches");
     expect(r.html).toContain("budget and deploy plans");
+    expect(r.html).toContain("Deploy moved to Monday");
     expect(r.html).toContain(`href="https://notes.granola.ai/d/${IDS.standup}?utm_source=mcp"`);
   });
 
-  test("search_meetings says when nothing matched", async () => {
+  test("search_meetings shows the matching summary section on the card when Granola gives no excerpt", async () => {
+    const r = await run(server, "search_meetings", { query: "What are my action items?" });
+    expect(r.body).toMatchObject({ close_match: true, count: 1 });
+    expect(r.body.meetings[0]).toMatchObject({ id: IDS.planning, match: "" });
+    // The agent gets the whole summary; the card shows the first next step instead of the date.
+    expect(r.body.meetings[0].summary).toContain("# Next steps");
+    expect(r.html).toContain("Sam books the launch review");
+  });
+
+  test("search_meetings says when nothing matched closely, while still giving Granola's closest meetings", async () => {
     const r = await run(server, "search_meetings", { query: "blockers" });
     expect(r.isError).toBe(false);
-    expect(r.body).toMatchObject({ count: 0, meetings: [] });
+    expect(r.body).toMatchObject({ close_match: false, count: 2 });
+    expect(r.body.meetings.map((m: any) => m.id)).toEqual([IDS.standup, IDS.planning]);
+    expect(r.html).toContain("No close match");
+    expect(r.text).not.toContain("relevance_notice");
+  });
+
+  test("search_meetings says when there are no meetings at all, without reading any notes", async () => {
+    const before = executed(server).length;
+    const r = await run(server, "search_meetings", { query: "nothing" });
+    expect(r.isError).toBe(false);
+    expect(r.body).toMatchObject({ close_match: true, count: 0, meetings: [] });
     expect(r.html).toContain("No meetings matched");
+    expect(executed(server).slice(before).map((c) => c.tool_slug)).toEqual(["GRANOLA_MCP_SEARCH_MEETINGS"]);
   });
 
   test("a search result's ID opens in get_meeting_notes", async () => {
