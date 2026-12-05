@@ -195,10 +195,6 @@ describe("account tools contract", () => {
     expect(text).not.toContain("auth.monday.com");
     expect(text).not.toContain(CLIENT_ID);
     expect(text).not.toContain("README link");
-    const source = readFileSync(join(ROOT, "server.ts"), "utf8");
-    expect(source).toContain(`const MONDAY_MANAGED_CLIENT_ID = "${CLIENT_ID}";`);
-    expect(source).toContain("const MONDAY_INSTALL_URL = `https://auth.monday.com/oauth2/authorize?client_id=${MONDAY_MANAGED_CLIENT_ID}&response_type=install`;");
-    expect(readFileSync(join(ROOT, "README.md"), "utf8").match(/https:\/\/auth\.monday\.com\/[^\s)]+/g)).toEqual([INSTALL_URL]);
   });
   test("offers an optional own-Monday-app setting", () => {
     const apiKey = manifest.preferences.find((pref: { name: string }) => pref.name === "COMPOSIO_API_KEY");
@@ -534,6 +530,7 @@ describe("Monday read tools", () => {
     const denied = await invoke("get_items", { ids: [456] });
     expect(denied.isError).toBe(true);
     expect(denied.body.error).toContain("board permissions");
+    expect(denied.body.error).toContain("authorized scopes of the Composio app");
     expect(notifications).toEqual([]);
   });
 
@@ -633,6 +630,11 @@ describe("OAuth connection", () => {
     expect(card).toMatchObject({ type: "widget", label: "Monday.com connection status" });
     expect(card.html).toContain('type: "voiceos:invokeTool", name: "connection_status"');
     expect(() => new Function(card.html.match(/<script>([\s\S]*)<\/script>/)![1])).not.toThrow();
+    // The README's QA link must match the URL the server actually emits.
+    const emitted = JSON.parse(card.html.match(/const installUrl = (".*?");/)![1]);
+    expect(emitted).toBe(INSTALL_URL);
+    expect(readFileSync(join(ROOT, "README.md"), "utf8").match(/https:\/\/auth\.monday\.com\/[^\s)]+/g)).toEqual([emitted]);
+    expect(card.html).not.toContain(".replace(");
     expect(card.html).toContain('parent.postMessage({ type: "voiceos:openUrl", url: installUrl }');
     expect(card.html).toContain(">Install app (admin)</button>");
     expect(card.html).toContain(">Copy install link</button>");
@@ -892,7 +894,15 @@ describe("managed Monday app (default)", () => {
     const { body } = await invoke("connection_status");
     expect(body).toMatchObject({ connected: false, status: "Disconnected", message: `Monday.com authorization did not complete. ${MANAGED_HINT}` });
   });
-  test("a saved account from an own-app auth config is not treated as connected", async () => {
+  test("keeps a legacy connection usable even when its auth config is not Composio-managed", async () => {
+    scenario({ accountAuthConfigId: "ac_project_default" });
+    expect((await invoke("connection_status")).body).toMatchObject({ connected: true, status: "Connected" });
+    expect((await invoke("connect_account")).body.connected).toBe(true);
+    expect(saved()).toEqual(ACTIVE);
+    expect(browsers()).toEqual([]);
+  });
+  test("an account connected through the own-app setting is not treated as connected after clearing it", async () => {
+    state({ ...ACTIVE, authConfigId: "ac_own" });
     scenario({ accountAuthConfigId: "ac_own" });
     expect((await invoke("connection_status")).body).toMatchObject({ connected: false, message: OTHER_APP });
     const read = await invoke("get_boards");
@@ -932,6 +942,7 @@ describe("own Monday app (MONDAY_AUTH_CONFIG_ID set)", () => {
     scenario({ authConfigs: [OWN], accountStatus: "INITIATED", accountAuthConfigId: OWN });
     const started = await invoke("connect_account");
     expect(started.body.status).toBe("Authorization pending");
+    expect(saved().pending.authConfigId).toBe(OWN);
     expect(events().find(event => event.path?.endsWith("/session"))?.body?.auth_configs).toEqual({ monday: OWN });
     expect(started.body.message).toContain(CUSTOM_HINT);
     const [card] = started.body._voiceos_glance.blocks;
@@ -947,6 +958,33 @@ describe("own Monday app (MONDAY_AUTH_CONFIG_ID set)", () => {
     const failed = (await invoke("connection_status")).body.message;
     expect(failed).toStartWith(`Monday.com authorization did not complete. ${CUSTOM_HINT}`);
     expect(failed).not.toContain("auth.monday.com");
+  });
+  test("approval records the auth config, and permission messages name the organization's app", async () => {
+    state(IDENTITY);
+    scenario({ authConfigs: [OWN], accountStatus: "INITIATED", accountAuthConfigId: OWN, activateAfterBrowser: true });
+    await invoke("connect_account");
+    expect((await invoke("connect_account")).body.connected).toBe(true);
+    expect(saved()).toEqual({ ...IDENTITY, accountId: "ca_pending", authConfigId: OWN });
+    scenario({ accountAuthConfigId: OWN, toolHttpStatus: 403 });
+    expect((await invoke("get_boards")).body.error).toContain("authorized scopes of your organization's Monday app");
+    scenario({ accountAuthConfigId: OWN, revokeHttpStatus: 400 });
+    const disconnected = (await invoke("disconnect_account")).body.message;
+    expect(disconnected).toContain("uninstall your organization's Monday app");
+    expect(disconnected).not.toContain("Composio app");
+    expect(saved()).toEqual(IDENTITY);
+  });
+  test("the background watcher ignores an approval from a different auth config", async () => {
+    state(IDENTITY);
+    scenario({ authConfigs: [OWN], accountStatus: "ACTIVE", accountAuthConfigId: "ac_other", watchBackgroundConnect: true, pollIntervalMs: 20 });
+    await invoke("connect_account");
+    const polls = () => events().filter(event => event.method === "GET" && event.path?.endsWith("/connected_accounts/ca_pending"));
+    for (let attempts = 0; attempts < 30 && !polls().length; attempts++) await new Promise(r => setTimeout(r, 20));
+    await new Promise(r => setTimeout(r, 60));
+    expect(polls().length).toBeGreaterThan(0);
+    expect(notifications).toEqual([]);
+    expect(saved().accountId).toBeUndefined();
+    expect(saved().pending.id).toBe("ca_pending");
+    await invoke("disconnect_account");
   });
   test("only an account from the configured auth config counts as connected", async () => {
     for (const [accountAuthConfigId, connected] of [[undefined, false], ["ac_other", false], [OWN, true]] as const) {

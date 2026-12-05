@@ -28,9 +28,25 @@ function installHint() {
 }
 
 // Switching between managed and custom (or to another auth config) requires a fresh Connect.
-function fromConfiguredApp(saved: { authConfig: { id: string; isComposioManaged: boolean } }) {
+function fromConfiguredApp(state: State, saved: { id: string; authConfig: { id: string } }) {
   const id = mondayAuthConfigId();
-  return id ? saved.authConfig.id === id : saved.authConfig.isComposioManaged;
+  if (id) return saved.authConfig.id === id;
+  // Connections made before the setting record nothing and stay usable; only one made through the setting is rejected.
+  return !(state.pending?.id === saved.id ? state.pending.authConfigId : state.authConfigId);
+}
+
+// Make a verified pending account the saved one, carrying over which auth config it came from.
+function adopt(state: State, id: string) {
+  if (state.pending?.id === id) {
+    if (state.pending.authConfigId) state.authConfigId = state.pending.authConfigId;
+    else delete state.authConfigId;
+  }
+  state.accountId = id;
+  delete state.pending;
+}
+
+function mondayAppName(saved: { authConfig: { isComposioManaged: boolean } }) {
+  return saved.authConfig.isComposioManaged ? "the Composio app" : "your organization's Monday app";
 }
 
 const server = new McpServer({ name: "composio-monday", version: "1.0.0" });
@@ -41,10 +57,13 @@ const stateSchema = z
   .object({
     userId: z.string().startsWith("voiceos-monday-"),
     accountId: z.string().min(1).optional(),
+    // Set only when the saved account was connected through MONDAY_AUTH_CONFIG_ID.
+    authConfigId: z.string().min(1).optional(),
     pending: z
       .object({
         id: z.string().min(1),
         url: z.string().url().startsWith("https://"),
+        authConfigId: z.string().min(1).optional(),
       })
       .optional(),
   })
@@ -457,9 +476,8 @@ function startBackgroundConnectWatcher(connectionId: string) {
         if (controller.signal.aborted) break;
         if (savedAccount?.status === "ACTIVE" && !savedAccount.isDisabled) {
           const state = await load();
-          if (!controller.signal.aborted && state.pending?.id === connectionId) {
-            state.accountId = connectionId;
-            delete state.pending;
+          if (!controller.signal.aborted && state.pending?.id === connectionId && fromConfiguredApp(state, savedAccount)) {
+            adopt(state, connectionId);
             await save(state);
             await notify(
               "Monday.com — Connected successfully. Your account is ready to use.",
@@ -621,7 +639,7 @@ async function executeAction(action: Action, args: Record<string, unknown>, expe
   if (expectedAccountId && state.accountId !== expectedAccountId)
     throw new Error("The connected Monday.com account changed. Prepare the request again.");
   const saved = await account(state.accountId, signal);
-  if (saved && !fromConfiguredApp(saved)) throw new Error(OTHER_APP_MESSAGE);
+  if (saved && !fromConfiguredApp(state, saved)) throw new Error(OTHER_APP_MESSAGE);
   if (!saved || saved.isDisabled || saved.status !== "ACTIVE") {
     throw new Error(
       `Monday.com connection is ${saved?.isDisabled ? "disabled" : (saved?.status?.toLowerCase() ?? "disconnected")}. Run Connect Monday.com again to authorize.`,
@@ -652,7 +670,7 @@ async function executeAction(action: Action, args: Record<string, unknown>, expe
     }
     if (httpStatus(error) === 403)
       throw new Error(
-        "Monday.com access was denied. Check your board permissions and the Composio app's authorized scopes.",
+        `Monday.com access was denied. Check your board permissions and the authorized scopes of ${mondayAppName(saved)}.`,
       );
     throw providerError(
       error instanceof Error ? error.message : "Composio execution failed.",
@@ -1207,7 +1225,7 @@ async function mondayGraphQL(accountId: string, query: string, variables: Record
   const state = await load();
   if (state.accountId !== accountId) throw new Error("The Monday.com connection changed. Prepare the changes again.");
   const saved = await account(accountId, signal);
-  if (saved && !fromConfiguredApp(saved)) throw new Error(OTHER_APP_MESSAGE);
+  if (saved && !fromConfiguredApp(state, saved)) throw new Error(OTHER_APP_MESSAGE);
   if (!saved || saved.isDisabled || saved.status !== "ACTIVE")
     throw new Error("The Monday.com connection is inactive. Run Connect Monday.com again.");
   if (disconnecting || (await load()).accountId !== accountId)
@@ -2757,10 +2775,9 @@ async function connect(): Promise<Output> {
   const state = await load();
   const saved = state.pending?.id ?? state.accountId;
   const existing = saved ? await account(saved, signal) : undefined;
-  if (existing?.status === "ACTIVE" && !existing.isDisabled && fromConfiguredApp(existing)) {
+  if (existing?.status === "ACTIVE" && !existing.isDisabled && fromConfiguredApp(state, existing)) {
     stopBackgroundConnectWatcher();
-    state.accountId = existing.id;
-    delete state.pending;
+    adopt(state, existing.id);
     await save(state);
     return {
       connected: true,
@@ -2803,7 +2820,7 @@ async function connect(): Promise<Output> {
       "Composio did not return a valid HTTPS authorization link.",
     );
   }
-  state.pending = { id: request.id, url: request.redirectUrl };
+  state.pending = { id: request.id, url: request.redirectUrl, ...(authConfigId ? { authConfigId } : {}) };
   await save(state);
   await openBrowser(request.redirectUrl, signal);
   startBackgroundConnectWatcher(request.id);
@@ -2820,6 +2837,7 @@ async function disconnect(): Promise<Output> {
   stopBackgroundConnectWatcher();
   const state = await load();
   let providerRevoked = true;
+  let consentApp = "the Composio app";
   for (const id of new Set(
     [state.accountId, state.pending?.id].filter((id): id is string =>
       Boolean(id),
@@ -2843,9 +2861,11 @@ async function disconnect(): Promise<Output> {
           signal: AbortSignal.timeout(8000),
         });
       providerRevoked = false;
+      consentApp = mondayAppName(saved);
     }
   }
   delete state.accountId;
+  delete state.authConfigId;
   delete state.pending;
   await save(state);
   return {
@@ -2854,7 +2874,7 @@ async function disconnect(): Promise<Output> {
     providerRevoked,
     message: providerRevoked
       ? "Monday.com is disconnected. No boards, items, or memberships were changed."
-      : "Monday.com is disconnected in Composio. To also remove provider consent, uninstall the Composio app from your Monday.com account's installed apps. No boards, items, or memberships were changed.",
+      : `Monday.com is disconnected in Composio. To also remove provider consent, uninstall ${consentApp} from your Monday.com account's installed apps. No boards, items, or memberships were changed.`,
   };
 }
 
@@ -2939,7 +2959,7 @@ function pendingAccountCard(message: string) {
     *{box-sizing:border-box}
     body{margin:0;padding:14px;color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
     header{display:flex;justify-content:space-between;gap:12px;font-weight:600}
-    p{margin:8px 0;color:var(--muted)}
+    p{margin:8px 0;color:var(--muted);overflow-wrap:anywhere}
     #install-url{word-break:break-all;user-select:text}
     .row{display:flex;gap:8px;flex-wrap:wrap}
     button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--muted);border-radius:6px;padding:4px 10px;cursor:pointer}
@@ -2960,8 +2980,7 @@ function pendingAccountCard(message: string) {
     let timer;
     let finished = false;
     const installUrl = ${managed ? script(MONDAY_INSTALL_URL) : "null"};
-    // The buttons carry the link, so the message names the step without repeating the URL.
-    const show = text => { message.textContent = installUrl ? text.replace(": " + installUrl, ".") : text; };
+    const show = text => { message.textContent = text; };
     show(${script(message)});
     const install = document.getElementById("install");
     if (install) {
@@ -3184,15 +3203,14 @@ server.registerTool(
         const state = await load();
         const saved = state.pending?.id ?? state.accountId;
         const found = saved ? await account(saved) : undefined;
-        const otherApp = found && !fromConfiguredApp(found);
+        const otherApp = found && !fromConfiguredApp(state, found);
         const acc = otherApp ? undefined : found;
         const connected = acc?.status === "ACTIVE" && !acc.isDisabled;
         if (connected && state.pending?.id === acc.id && !disconnecting) {
           const current = await load();
           if (current.pending?.id === acc.id && !disconnecting) {
             stopBackgroundConnectWatcher();
-            current.accountId = acc.id;
-            delete current.pending;
+            adopt(current, acc.id);
             await save(current);
           }
         }
