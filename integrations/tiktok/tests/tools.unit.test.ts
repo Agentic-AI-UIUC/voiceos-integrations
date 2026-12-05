@@ -420,7 +420,12 @@ describe("registration", () => {
     }
     for (const name of ["upload_video", "publish_video", "upload_photos", "post_photos"]) {
       for (const key of ["hashtags", "mentions"]) {
-        expect(by[name].inputSchema.properties[key]).toEqual({ anyOf: [{ type: "array", items: { type: "string" } }, { type: "string" }], description: expect.any(String) });
+        // The native-card video writes ask for one string with commas; the photo widgets take a list or a string.
+        expect(by[name].inputSchema.properties[key]).toEqual(
+          name.endsWith("video")
+            ? { type: "string", description: expect.any(String) }
+            : { anyOf: [{ type: "array", items: { type: "string" } }, { type: "string" }], description: expect.any(String) },
+        );
       }
       expect(by[name].inputSchema.required).not.toContain("hashtags");
     }

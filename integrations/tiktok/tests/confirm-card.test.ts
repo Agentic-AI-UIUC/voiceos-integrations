@@ -7,7 +7,7 @@ import { PRIVACY_LABELS } from "../src/errors.ts";
 import type { WriteTool } from "../src/types.ts";
 import { esc } from "../widgetKit.ts";
 // The widget cards: the photo writes' confirmations, and the video writes' up to 1.3.2. They share one set of files,
-// so the video branches stay tested here; since 1.4.0 the manifest confirms videos on native cards (tests/native-card.test.ts).
+// so the video branches stay tested here; since 1.4.0 the manifest confirms videos on native cards (tested in tests/manifest.test.ts).
 import { CARD_DOM_JS, CARD_KEYS, CARD_LOGIC_JS, RECEIPT_CORE_JS, buildWidgetConfirmation as buildConfirmation } from "../confirm-card/build.ts";
 import {
   MICRO_PREVIEW_DECODER_JS,

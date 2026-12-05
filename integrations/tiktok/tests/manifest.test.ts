@@ -205,7 +205,7 @@ describe("setup fields", () => {
     expect(pref.COMPOSIO_API_KEY).toEqual({
       name: "COMPOSIO_API_KEY",
       title: "Composio project API key (temporary, for testing)",
-      description: "Temporary, remove before release. composio.dev → Settings → Project Settings → API Keys. Use a project key, not a ck_ or uak_ key.",
+      description: "Temporary, remove before release. platform.composio.dev → API Keys: a project key (not ck_ or uak_) with Read All and Tool execution (Legacy) set to Write.",
       type: "password",
       required: true,
       placeholder: "Paste your project API key",
@@ -360,17 +360,23 @@ describe("tools", () => {
     for (const words of ["0:05", "5s", "2.5", "milliseconds"]) expect(cover.description).toContain(words);
   });
 
-  test("hashtags and mentions: every write takes a list or one string, optional, and says where the card puts them", () => {
+  test("hashtags and mentions: widget writes take a list or one string, native-card writes one string with commas; optional, and each says where they go", () => {
     const steering = /\bnever\b|\bdon't\b|\bstop\b|\bverbatim\b|spoken yes/i;
     for (const name of WRITES) {
       const props = byName[name].inputSchema.properties;
       const target = name.endsWith("video") ? "caption" : "description";
+      const native = NATIVE_CARD_TOOLS.has(name as WriteTool);
       for (const key of ["hashtags", "mentions"]) {
         const s = props[key];
-        expect({ name, key, ok: [["ai", "tech"], "ai, tech", "#ai #tech", ""].every((v) => accepts(s, v)) }).toEqual({ name, key, ok: true });
+        // A native card's text field shows a list as JSON and returns an edit as text, so those tools ask for a string
+        // (the server still takes a list: tests/card-commands.test.ts folds both).
+        const values = native ? ["ai, tech", "#ai, #tech", "#ai #tech", ""] : [["ai", "tech"], "ai, tech", "#ai #tech", ""];
+        expect({ name, key, ok: values.every((v) => accepts(s, v)) }).toEqual({ name, key, ok: true });
+        if (native) expect(s.type).toBe("string");
         expect(byName[name].inputSchema.required ?? []).not.toContain(key);
-        // A widget folds them on the card; a native card shows them as chips and the server adds them when it sends.
-        expect(s.description).toContain(NATIVE_CARD_TOOLS.has(name as WriteTool) ? `the card shows them in their own field, and they go on the end of the ${target}` : `the card adds them to the end of the ${target}`);
+        // A widget folds them on the card; a native card shows them in a text field and the server adds them when it sends.
+        expect(s.description).toContain(native ? `The card shows this text in its ${key === "hashtags" ? "Hashtags" : "Mentions"} field, where the user can edit it` : `the card adds them to the end of the ${target}`);
+        if (native) expect(s.description).toContain(`go on the end of the ${target}`);
         expect({ name, key, steering: s.description.match(steering)?.[0] ?? null }).toEqual({ name, key, steering: null });
       }
       expect(props.hashtags.description).toContain("add #ai and #tech");
@@ -589,9 +595,10 @@ describe("detail page, setup guide and speech hints", () => {
     for (const s of [
       "Composio project API key",
       "connected account id",
+      "Tool execution (Legacy) set to Write",
       "clicking the button on the card",
-      "Saying yes doesn't send a TikTok post yet",
-      "Keep Ask before every action on. With it off, VoiceOS skips the confirmation cards, so TikTok uploads are refused and nothing is sent.",
+      "Cancel and a send button",
+      "Keep Ask before every action on.",
       "Only me",
       "inbox notification",
       "Manage app permissions",
