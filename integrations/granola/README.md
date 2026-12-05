@@ -20,7 +20,9 @@ Until 1.0.6 these used `GRANOLA_MCP_LIST_MEETINGS` and `GRANOLA_MCP_QUERY_GRANOL
 - `list_recent_meetings` defaults to the last 30 days, newest first. It also takes this week (Monday to now), last week (Monday to Sunday) or a custom date range. Granola's own default is 7 days, so the range is always sent as `from_date` and `to_date`. A range that runs to today ends at the current time, because a range that reaches past now makes Granola add upcoming calendar events, which have no notes.
 - `get_meeting_notes` returns the AI summary, the user's private notes, participants and date for up to 10 meetings, plus any IDs Granola couldn't find.
 - `get_transcript` returns the transcript with speaker labels. Very long transcripts are cut to 30,000 characters, and the result says so.
-- `search_meetings` searches meeting titles, summaries and private notes for a topic, person or keyword, and returns up to 10 matches in Granola's relevance order, each with its ID, date, link and an excerpt of the matching text. The agent then opens the top matches with `get_meeting_notes`, or `get_transcript` for exact quotes, to answer. It doesn't search transcripts.
+- `search_meetings` searches meeting titles, summaries and private notes for a topic, person or keyword, and returns up to 10 matches in Granola's relevance order, each with its ID, date, link and Granola's excerpt of the text that matched, if it gave one. It also reads the top 3 matches' summaries and notes in the same call, because `search_meetings` returns no note content and Granola says to read a meeting before answering from it, so the agent can answer "what are my action items?" in one step. It takes about 3 seconds. It doesn't search transcripts.
+  - Granola ranks rather than filters, so a search always returns Granola's closest meetings. When none matched closely, Granola says so, and the result has `close_match: false` and the card says "No close match".
+  - The card shows why each meeting matched: Granola's excerpt, or, when there isn't one, the first bullet of the summary section that fits the query. Granola's summaries put action items under "Next Steps", so for action items, to-dos, tasks or follow-ups the card shows the first next step.
 
 No other Granola tool can run. The server only names these three Composio tools, and the Composio session is created with only these three enabled, so a tool Composio adds to the toolkit later can't be called through it. Composio's Granola toolkit had 22 tools on Dec 4, 2026, including some that write.
 
@@ -68,7 +70,8 @@ Composio publishes no response format for these tools, so the parsing is based o
 - Search results and notes come back as one XML-style string in `data.data`, with `<meeting id=… title=… meeting_at=…>` elements, escaped characters such as `&apos;`, and a `<pagination>` tag.
 - Meeting IDs are UUIDs or, since December 2026, public note IDs like `not_rb7mz1zwosnp1`. Both are accepted, along with any ID of letters, digits, `_` and `-`.
 - Search results give the meeting link once, as `url_template="https://notes.granola.ai/d/{id}?utm_source=mcp"` on `<meetings_data>`, and have no readable `date`. The server fills in each link from the template and builds the date from `meeting_at`. Notes still carry a `url` per meeting.
-- With a query, each meeting has a `<match>` excerpt of the text that matched. Without one, meetings come newest first.
+- With a query, a meeting matched on its words has a `<match>` excerpt. Meetings matched on meaning have none. Without a query, meetings come newest first.
+- When nothing matched closely, the search still returns the closest meetings, after a `<relevance_notice>`.
 - If the range reaches past now, the response starts with upcoming calendar events that have `evt_` IDs. The tools don't ask for those, and the server drops any that come back.
 - The transcript comes back as JSON with `transcript`, `total_chars` and `truncated`.
 - An unknown meeting ID isn't an error: it comes back as `{ meetings: [], not_found: [...] }`.
@@ -76,11 +79,11 @@ Composio publishes no response format for these tools, so the parsing is based o
 
 ## Testing
 
-`bun install && bun test` runs 57 offline tests. They start the real server over MCP with `tests/mock-composio.ts` preloaded. That file replaces `fetch` with a fake Composio that returns the formats above with made-up meetings, so no keys or network are needed. The tests cover:
+`bun install && bun test` runs 59 offline tests. They start the real server over MCP with `tests/mock-composio.ts` preloaded. That file replaces `fetch` with a fake Composio that returns the formats above with made-up meetings, so no keys or network are needed. The tests cover:
 
 - **The manifest:** exactly the four tools plus the account tools, descriptions of 100 characters or less for the Actions panel (the agent gets the full ones from `server.ts`), the key field naming its permissions, Mac and Windows support, confirmations only on connect and disconnect, declared setup fields, the network allowlist, and matching descriptions and inputs between the server and the manifest.
 - **Opening the sign-in:** `open` on Mac and `rundll32` on Windows, using fake commands on PATH.
-- **Every tool's arguments and results:** each time range turned into dates, escaped titles, `not_` IDs taken from a list or a search and passed to notes and transcript, links from `url_template`, search matches in Granola's order with their excerpts, empty results, upcoming events and instructions left out, long transcripts cut short, and unknown or invalid meeting IDs.
+- **Every tool's arguments and results:** each time range turned into dates, escaped titles, `not_` IDs taken from a list or a search and passed to notes and transcript, links from `url_template`, search matches in Granola's order with their excerpts and the top matches' notes, weak matches flagged, the next step shown for action items, empty results, upcoming events and instructions left out, long transcripts cut short, and unknown or invalid meeting IDs.
 - **The loading message** each tool sends.
 - **The Composio session:** limited to the three Composio tools, with one user ID per install and no calls to other hosts.
 - **The install's user ID:** saved in the home folder, never in the integration folder.
@@ -107,7 +110,7 @@ Tested live in VoiceOS on Nov 10, 2026:
 
 Connecting only needs read access to Connected accounts. Disconnecting needs write access, because it deletes the connection.
 
-Windows support (since version 1.0.2) hasn't run on a Windows machine yet. The offline tests check that Windows is declared and that the sign-in opens with `rundll32` instead of `open`.
+QA ran 1.0.5 on Windows on Dec 4, 2026: connecting, List recent meetings and Search meetings worked. The offline tests check that Windows is declared and that the sign-in opens with `rundll32` instead of `open`.
 
 ## Known limitations
 

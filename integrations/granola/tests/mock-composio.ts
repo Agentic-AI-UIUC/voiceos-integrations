@@ -77,9 +77,14 @@ const meetings: Fixture[] = [
 
 // search_meetings, the December 2026 format: the link once as url_template on <meetings_data>, no
 // url or date per meeting, and a <match> excerpt per meeting when there's a query. A range that
-// reaches past now starts with upcoming calendar events, which have evt_ IDs and no notes.
+// reaches past now starts with upcoming calendar events, which have evt_ IDs and no notes. Granola
+// ranks rather than filters: when nothing matches closely it still returns the closest meetings,
+// after a <relevance_notice>.
 type Found = Fixture & { match?: string };
-const searchXml = (page: Found[], total: number, upcoming: boolean, query: boolean) => `<pagination has_more="${page.length < total}" total_count="${total}" completion_status="${page.length < total ? "partial" : "exhausted"}" />
+const RELEVANCE_NOTICE =
+  "<relevance_notice>No meetings closely matched the full query; showing the closest partial matches. Check titles and excerpts before treating them as relevant, or retry with specific keywords or a participant filter.</relevance_notice>";
+const searchXml = (page: Found[], total: number, upcoming: boolean, query: boolean, partial = false) => `<pagination has_more="${page.length < total}" total_count="${total}" completion_status="${page.length < total ? "partial" : "exhausted"}" />
+${partial ? RELEVANCE_NOTICE : ""}
 ${upcoming ? `<upcoming_meetings count="1">
 <meeting id="evt_9upcoming9999" title="Board prep" meeting_at="2099-01-05T10:00:00.000-06:00" organizer="Sam Lee (sam@example.com)">
 <known_participants>
@@ -116,6 +121,7 @@ function searchMeetings(args: Record<string, any>): Response {
   // A YYYY-MM-DD to_date covers that whole day; a time covers up to that moment.
   const upcoming = !to || (/^\d{4}-\d{2}-\d{2}$/.test(to) ? to >= todayLocal() : Date.parse(to) > Date.now());
   let found: Found[];
+  let partial = false;
   if (args.query) {
     // Ranked by relevance, not date: here, the fixtures' order. Matches whole words of 4+ letters.
     const words = String(args.query).toLowerCase().match(/[a-z]{4,}/g) ?? [];
@@ -124,6 +130,17 @@ function searchMeetings(args: Record<string, any>): Response {
       const line = lines.find((l) => words.some((w) => new RegExp(`\\b${w}\\b`, "i").test(l)));
       return line ? [{ ...m, match: line.replace(/^[-#\s]+/, "") }] : [];
     });
+    // Semantic hits come without an excerpt: here, action-item questions match meetings with next steps.
+    if (/action|to-?do|task/i.test(args.query)) {
+      for (const m of meetings) {
+        if (/^# Next steps/im.test(m.summary) && !found.some((f) => f.id === m.id)) found.push(m);
+      }
+    }
+    // "nothing" stands in for an account with no meetings at all.
+    if (found.length === 0 && !/nothing/i.test(args.query)) {
+      partial = true;
+      found = [...meetings].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 2);
+    }
   } else {
     // The fixtures sit in Oct and Nov 2026, so only a range that ended in the past filters them.
     found = [...meetings].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
@@ -131,7 +148,7 @@ function searchMeetings(args: Record<string, any>): Response {
       found = found.filter((m) => day(m.at) >= String(args.from_date ?? "") && day(m.at) <= to);
     }
   }
-  return completed({ data: searchXml(found.slice(0, limit), found.length, upcoming, Boolean(args.query)) });
+  return completed({ data: searchXml(found.slice(0, limit), found.length, upcoming, Boolean(args.query), partial) });
 }
 
 const notesXml = (items: Fixture[]) => `<connected_user_email>priya@example.com</connected_user_email>

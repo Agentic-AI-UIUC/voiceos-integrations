@@ -643,13 +643,34 @@ server.registerTool(
 // Tool 4: search_meetings
 // ---------------------------------------------------------------------------
 const SEARCH_LIMIT = 10;
+const SEARCH_READ = 3; // The top matches whose notes are read in the same call.
+const ACTION_QUERY = /\b(action items?|to-?dos?|tasks?|follow[- ]?ups?|next steps?)\b/i;
+
+// For the card, when Granola gives no excerpt: the first bullet of the summary section that fits
+// the query. Granola's summaries put action items under "Next Steps"; any other section fits when
+// its heading shares a word with the query.
+function sectionBullet(summary: string, query: string): string | undefined {
+  const words = query.toLowerCase().match(/[a-z]{4,}/g) ?? [];
+  const wantsActions = ACTION_QUERY.test(query);
+  let inSection = false;
+  for (const line of summary.split("\n")) {
+    const heading = line.match(/^#+\s*(.*)/)?.[1]?.toLowerCase();
+    if (heading !== undefined) {
+      inSection = (wantsActions && /next step|action|to-?do|follow/.test(heading)) || words.some((w) => heading.includes(w));
+      continue;
+    }
+    const bullet = line.match(/^\s*[-*]\s+(.*\S)/)?.[1];
+    if (inSection && bullet) return bullet.replace(/\*\*/g, "");
+  }
+  return undefined;
+}
 
 server.registerTool(
   "search_meetings",
   {
     title: "Search meetings",
     description:
-      "Search the user's Granola meetings by topic, person or keyword and get the best matches, each with its ID and an excerpt from its notes. Use when the user asks about a topic, decision, action item or person across meetings and doesn't name one meeting; then read the top matches with get_meeting_notes, or get_transcript for exact quotes, before answering. Searches titles, summaries and private notes, not transcripts.",
+      "Search the user's Granola meetings by topic, person or keyword. Returns the best matches in order, each with its ID and, when Granola has one, an excerpt of the text that matched, plus the AI summary and the user's notes for the top 3, so you can answer right away. Use when the user asks about a topic, decision, action item or person across meetings and doesn't name one meeting. If close_match is false, nothing matched closely: say so instead of answering from those meetings. Searches titles, summaries and private notes, not transcripts; use get_transcript for exact quotes.",
     inputSchema: {
       query: z.string().min(1).max(500).describe("What the meetings were about, in the user's words"),
     },
@@ -660,17 +681,46 @@ server.registerTool(
       // to_date stops at now, so Granola doesn't add upcoming calendar events with no notes yet.
       const args = { query, limit: SEARCH_LIMIT, to_date: new Date().toISOString() };
       const xml = granolaText(await runGranola(GRANOLA.searchMeetings, args));
+      // Granola ranks rather than filters, so it always returns its closest meetings. When none
+      // matched closely it says so in a <relevance_notice>.
+      const closeMatch = xmlText(xml, "relevance_notice") === undefined;
       // Granola ranks matches by relevance, so keep its order.
-      const meetings = meetingElements(xml).map((raw) => ({
+      const matches = meetingElements(xml).map((raw) => ({
         ...toMeeting(raw),
         match: (xmlText(raw.body, "match") ?? "").replace(/\s+/g, " ").trim(),
       }));
 
+      // search_meetings returns no note content, and Granola says to read a meeting before
+      // answering from it, so the top matches' notes come back with the search.
+      const top = matches.slice(0, SEARCH_READ).map((m) => m.id);
+      const notes = new Map<string, MeetingNotes>();
+      if (top.length) {
+        const notesXml = granolaText(await runGranola(GRANOLA.getMeetings, { meeting_ids: top }));
+        for (const n of meetingElements(notesXml).map(toNotes)) notes.set(n.id, n);
+      }
+      const meetings = matches.map((m) => {
+        const n = notes.get(m.id);
+        return n ? { ...m, summary: n.summary, private_notes: n.private_notes } : m;
+      });
+
       const card = widget("Granola search", [
-        vHeader({ title: "Granola search", trailing: plural(meetings.length, "match", "matches"), subtitle: query }),
-        meetings.length ? vList(meetings.map(meetingRow)) : vEmpty({ title: "No meetings matched" }),
+        vHeader({
+          title: "Granola search",
+          trailing: closeMatch ? plural(meetings.length, "match", "matches") : "No close match",
+          subtitle: query,
+        }),
+        meetings.length
+          ? vList(
+              meetings.map((m) => {
+                const bullet = "summary" in m ? sectionBullet(m.summary, query) : undefined;
+                // For action items, Granola's excerpt often matched a filler word such as "meeting".
+                const why = ACTION_QUERY.test(query) ? bullet || m.match : m.match || bullet;
+                return { ...meetingRow(m), subtitle: why || meetingRow(m).subtitle };
+              })
+            )
+          : vEmpty({ title: "No meetings matched" }),
       ]);
-      return result({ query, count: meetings.length, meetings, content_note: CONTENT_NOTE }, card);
+      return result({ query, close_match: closeMatch, count: meetings.length, meetings, content_note: CONTENT_NOTE }, card);
     })
 );
 
