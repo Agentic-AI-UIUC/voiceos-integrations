@@ -6,16 +6,17 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {BUILD,INTEGRATION_VERSION} from './catalog.ts';
 
-test('short read tools stay foreground while uploads and other writes stay background',async()=>{
+test('all writes stay foreground so confirmation cards and multi-step requests continue',async()=>{
  const manifest=JSON.parse(await readFile(new URL('./voiceos.integration.json',import.meta.url),'utf8'));
  for(const name of ['list_files','search_files','get_metadata','list_revisions','list_shared_links','connection_status']){
   const tool=manifest.tools.find((item:any)=>item.name===name);
   assert.ok(tool,name);assert.equal(tool.execution,undefined,name);assert.equal(tool.confirmation,undefined,name);
  }
- for(const name of ['read_file','upload_file','restore_revision','revoke_shared_link','connect_account','disconnect_account']){
+ for(const name of ['upload_file','create_folder','copy_item','move_item','delete_item','restore_revision','create_shared_link','revoke_shared_link','connect_account','disconnect_account']){
   const tool=manifest.tools.find((item:any)=>item.name===name);
-  assert.equal(tool.execution?.mode,'background',name);
+  assert.equal(tool.execution,undefined,name);assert.ok(tool.confirmation,name);
  }
+ assert.equal(manifest.tools.find((item:any)=>item.name==='read_file').execution?.mode,'background');
 });
 
 test('release packages and lockfiles pin the same Composio SDK',async()=>{

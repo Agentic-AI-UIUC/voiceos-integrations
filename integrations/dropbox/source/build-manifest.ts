@@ -1,10 +1,25 @@
-import {responseGuidance} from './presentation.ts';
 import { readFileSync,writeFileSync } from 'node:fs';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { tools,INTEGRATION_VERSION } from './catalog.ts';
 import { confirmationCard } from './confirmation.ts';
 import {accountTools,accountConfirmation} from './account-catalog.ts';
+const actionDescriptions:Record<string,string>={
+ list_files:'List files in a Dropbox folder. Use when the user asks to browse a folder.',
+ search_files:'Search Dropbox files and folders. Use when the user asks to find an item.',
+ get_metadata:'Get Dropbox file or folder details. Use when the user asks about an item.',
+ read_file:'Read a Dropbox file. Use when the user asks for its contents.',
+ upload_file:'Upload an existing local file to Dropbox. Use when the user asks to upload a saved file.',
+ create_folder:'Create a Dropbox folder. Use when the user asks for a new folder.',
+ copy_item:'Copy a Dropbox file or folder. Use when the user asks to duplicate an item.',
+ move_item:'Move or rename a Dropbox item. Use when the user asks to move an item.',
+ delete_item:'Delete a Dropbox file or folder. Use when the user asks to remove an item.',
+ list_revisions:'List Dropbox file revisions. Use when the user asks for version history.',
+ restore_revision:'Restore a Dropbox file revision. Use when the user asks to revert a file.',
+ create_shared_link:'Create a Dropbox shared link. Use when the user asks to share an item.',
+ list_shared_links:'List Dropbox shared links. Use when the user asks for existing links.',
+ revoke_shared_link:'Revoke a Dropbox shared link. Use when the user asks to remove link access.',
+};
 const m=JSON.parse(readFileSync(new URL('./voiceos.integration.json',import.meta.url),'utf8'));
 m.version=INTEGRATION_VERSION;
 m.summary='Find, read, upload, organize, version and share Dropbox files through Composio OAuth2.';
@@ -15,9 +30,9 @@ m.tools=tools.map(t=>{
  const inputSchema=zodToJsonSchema(z.object(t.schema).strict(),{$refStrategy:'none'});delete inputSchema.$schema;
  const card=t.write?confirmationCard(t):undefined;
  // Native footer actions and input bindings are rendered and executed by VoiceOS.
- return {name:t.name,title:t.title,description:`${t.title} via Composio OAuth2. Use when the user asks to ${t.use}. Returns provider data including pagination; never infer all pages were read.${responseGuidance(t)}`,inputSchema,...(t.write||t.name==='read_file'?{execution:{mode:'background'}}:{}),...(card?{confirmation:card}: {})};
+ return {name:t.name,title:t.title,description:actionDescriptions[t.name],inputSchema,...(t.name==='read_file'?{execution:{mode:'background'}}:{}),...(card?{confirmation:card}: {})};
 });
-m.tools.push(...accountTools.map(t=>({name:t.name,title:t.title,description:t.description,inputSchema:{type:'object',properties:{},additionalProperties:false},...(t.write?{execution:{mode:'background'},confirmation:accountConfirmation(t.name as 'connect_account'|'disconnect_account')}: {})})));
+m.tools.push(...accountTools.map(t=>({name:t.name,title:t.title,description:t.name==='connect_account'?'Connect Dropbox with OAuth2. Use when the user asks to link an account.':t.name==='disconnect_account'?'Disconnect Dropbox. Use when the user asks to unlink an account.':'Check Dropbox connection status. Use when the user asks if Dropbox is connected.',inputSchema:{type:'object',properties:{},additionalProperties:false},...(t.write?{confirmation:accountConfirmation(t.name as 'connect_account'|'disconnect_account')}: {})})));
 writeFileSync(new URL('./voiceos.integration.json',import.meta.url),JSON.stringify(m,null,2)+'\n');
 const pkg=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8'));
 pkg.dependencies.mammoth='1.13.0';pkg.dependencies.yauzl='3.4.0';pkg.devDependencies={...pkg.devDependencies,jszip:'3.10.1'};
