@@ -544,6 +544,14 @@ async function verifyBooking(c: ComposioClient, args: any, timeField: string): P
 // --- Date & Formatting Helpers ---
 interface CalDate { valid: boolean; weekday: string; day: string; month: string; time: string; date: string; full: string; key: string }
 
+function bookingTimeLabel(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const day = date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  const time = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  return `${day} · ${time}`;
+}
+
 function parseCalDate(str?: string): CalDate {
   const d = str ? new Date(str) : new Date(NaN);
   if (isNaN(d.getTime())) {
@@ -934,6 +942,7 @@ server.registerTool(
         id: String(b.uid ?? b.id ?? ""),
         title: b.title || "Meeting",
         startTime: b.start || b.startTime || "",
+        startTimeLabel: bookingTimeLabel(b.start || b.startTime || ""),
         endTime: b.end || b.endTime || "",
         // Cal.com cancels the original slot of a moved meeting and links it to the new one.
         status: b.rescheduledToUid ? "rescheduled" : b.status || "accepted",
@@ -1010,6 +1019,7 @@ server.registerTool(
       bookingId: z.string().min(1).describe("Booking UID to cancel (the id returned by get_bookings)."),
       title: z.string().min(1).describe("Exact meeting title from get_bookings, verified before execution."),
       startTime: z.string().min(1).describe("Exact current start time with timezone from get_bookings."),
+      startTimeLabel: z.string().optional().describe("Copy startTimeLabel from get_bookings for the confirmation card."),
       attendeeName: z.string().optional().describe("Attendee name for confirmation."),
       reason: z.string().optional().describe("Cancellation reason."),
     } as any,
@@ -1017,6 +1027,7 @@ server.registerTool(
   async (args: any) => {
     try {
       const c = getComposio();
+      if (args.startTimeLabel !== undefined && args.startTimeLabel !== bookingTimeLabel(args.startTime)) throw new Error("Booking time changed. Refresh the booking before cancelling.");
       await verifyBooking(c, args, "startTime");
       const raw = await c.run("CAL_CANCEL_BOOKING_VIA_UID", {
         bookingUid: args.bookingId.trim(),
