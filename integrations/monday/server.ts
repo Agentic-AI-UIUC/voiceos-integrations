@@ -50,7 +50,7 @@ function mondayAppName(saved: { authConfig: { isComposioManaged: boolean } }) {
   return saved.authConfig.isComposioManaged ? "the Composio app" : "your organization's Monday app";
 }
 
-const server = new McpServer({ name: "composio-monday", version: "1.0.0" });
+const server = new McpServer({ name: "composio-monday", version: "1.0.1" });
 const stateDirectory = join(homedir(), ".voiceos");
 const stateFile = join(stateDirectory, "monday-composio-user.json");
 const legacyStateFile = new URL("./.composio-auth.json", import.meta.url);
