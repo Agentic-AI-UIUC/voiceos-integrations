@@ -1185,7 +1185,7 @@ describe("Monday create item confirmation", () => {
     expect((await invoke("create_item", { ...args, group_id: "archived" })).isError).toBe(true);
     expect((await invoke("create_item", { ...args, group_id: "other" })).isError).toBe(true);
     expect(providerActions()).toEqual(["MONDAY_BOARDS", "MONDAY_BOARDS"]);
-    expect((await invoke("create_item", args)).body.id).toBe("456");
+    expect((await invoke("create_item", args)).body).toMatchObject({ id: "456", message: "Created “task 3” in First group on “Voiceos test”." });
     expect(providerActions().filter(action => action === "MONDAY_CREATE_ITEM")).toHaveLength(1);
     expect(events().find(event => event.path?.endsWith("/execute/MONDAY_CREATE_ITEM"))?.body?.arguments)
       .toMatchObject({ board_id: "777", group_id: "first" });
@@ -1340,7 +1340,7 @@ describe("Monday create board confirmation", () => {
       replaces_draft_id: fresh.body.pending_board.draft_id, board_name: "New board",
     });
     expect(named.body.create_board_arguments).toMatchObject({
-      board_name: "New board", board_kind: "public", description: "", workspace: "Default workspace",
+      board_name: "New board", board_kind: "public", description: "", workspace: "Main workspace",
     });
     expect(boardWrites()).toHaveLength(0);
   });
@@ -1358,7 +1358,7 @@ describe("Monday create board confirmation", () => {
       replaces_draft_id: visibility.body.pending_board.draft_id, board_name: "Integrations roadmap",
     });
     expect(named.body.create_board_arguments).toMatchObject({
-      board_name: "Integrations roadmap", description: "integrations", board_kind: "private", workspace: "Default workspace",
+      board_name: "Integrations roadmap", description: "integrations", board_kind: "private", workspace: "Main workspace",
     });
     expect(boardWrites()).toHaveLength(0);
   });
@@ -1418,7 +1418,7 @@ describe("Monday create board confirmation", () => {
     scenario({ toolDataByAction: { MONDAY_CREATE_BOARD: { create_board: { id: "987" } } } });
     const args = await prepareBoardArguments();
     expect(args).toMatchObject({
-      board_name: "Test board", board_kind: "public", description: "", workspace: "Default workspace",
+      board_name: "Test board", board_kind: "public", description: "", workspace: "Main workspace",
     });
     expect(boardWrites()).toHaveLength(0);
     const results = await Promise.all([invoke("create_board", args), invoke("create_board", args)]);
@@ -1466,7 +1466,7 @@ describe("Monday create board confirmation", () => {
       replaces_draft_id: result.body.pending_board.draft_id, workspace: null,
     });
     expect(resolved.body.create_board_arguments).toMatchObject({
-      board_name: "Test board", board_kind: "private", workspace: "Default workspace",
+      board_name: "Test board", board_kind: "private", workspace: "Main workspace",
     });
     expect(boardWrites()).toHaveLength(0);
   });
@@ -1477,7 +1477,7 @@ describe("Monday create board confirmation", () => {
       MONDAY_CREATE_BOARD: { create_board: { id: "987" } },
     } });
     const args = await prepareBoardArguments();
-    expect(args.workspace).toBe("Default workspace");
+    expect(args.workspace).toBe("Main workspace");
     expect(args.workspace_notice).toContain("unavailable");
     expect((await invoke("prepare_create_board", { board_name: "Test board", workspace: "Design" })).isError).toBe(true);
     expect((await invoke("create_board", args)).body.id).toBe("987");
@@ -1536,7 +1536,7 @@ describe("Monday create board confirmation", () => {
       replaces_draft_id: initial.draft_id, follow_up_item_name: "study",
     });
     const args = revised.body.create_board_arguments;
-    expect(args).toMatchObject({ board_name: "Integrations", board_kind: "public", description: "", workspace: "Default workspace" });
+    expect(args).toMatchObject({ board_name: "Integrations", board_kind: "public", description: "", workspace: "Main workspace" });
     expect((await invoke("create_board", initial)).isError).toBe(true);
     const board = await invoke("create_board", args);
     const followUp = "Preparing the item confirmation…";
@@ -1803,12 +1803,23 @@ describe("reviewed Monday item updates", () => {
     expect([result, duplicate].map(value => value.isError).sort()).toEqual([false, true]);
     const success = result.isError ? duplicate : result;
     expect(success.body.completedColumns).toEqual(Object.keys(values));
+    expect(success.body.message).toBe(`Updated ${Object.keys(values).length} fields on “${values.name}”.`);
     expect(writes()).toHaveLength(1);
     expect(writes()[0].body).toMatchObject({
       endpoint: "https://api.monday.com/v2", connected_account_id: "ca_test", user_id: IDENTITY.userId,
       body: { variables: { boardId: "123", itemId: "456", values: JSON.stringify(values) } },
     });
     expect(notifications).toEqual([]);
+  });
+
+  test("names up to three updated fields in the result", async () => {
+    const values = { text: "Ready", status_1: { index: 1 } };
+    const updated = { ...original, column_values: original.column_values.map(cell => ({
+      ...cell, value: Object.hasOwn(values, cell.id) ? JSON.stringify(values[cell.id as keyof typeof values]) : cell.value,
+    })) };
+    scenario({ proxyItem: original, proxyUpdatedItem: updated });
+    const result = await invoke("update_item_values", await prepare({ Text: "Ready", Status: "Done" }));
+    expect(result.body.message).toBe(`Updated Text and Status on “${original.name}”.`);
   });
 
   test("revises the proposal and prevents saving a stale or changed item", async () => {
@@ -2015,6 +2026,50 @@ describe("Monday create group confirmation", () => {
     expect(revised.body.create_group_arguments).toMatchObject({ group_name: "QA Review", position: "after:planned" });
     expect((await invoke("create_group", args)).isError).toBe(true);
     expect(writes()).toHaveLength(0);
+  });
+
+  describe("voice correction of the board", () => {
+    const board2 = { id: "456", name: "Board2", state: "active", groups: [{ id: "todo", title: "To do" }] };
+    function configureTwoBoards() {
+      configure({ toolDataByAction: { MONDAY_BOARDS: { boards: [board, board2] } }, proxyBoards: [board, board2] });
+    }
+    async function prepareAbovePlanned() {
+      const { body } = await invoke("prepare_create_group", {
+        board_name: "Roadmap", group_name: "QA", position: { placement: "before", reference_group: "Planned" },
+      });
+      expect(body.create_group_arguments).toMatchObject({ position: "before:planned", preview: { board: "Roadmap" } });
+      return body.create_group_arguments;
+    }
+
+    test("switch board to board2 shows a new card on board2 with the position reset to bottom", async () => {
+      configureTwoBoards();
+      const original = await prepareAbovePlanned();
+      const switched = await invoke("prepare_create_group", { replaces_draft_id: original.draft_id, board_name: "board2" });
+      expect(switched.body.create_group_arguments).toEqual({
+        draft_id: expect.any(String), group_name: "QA", position: "bottom",
+        preview: { board: "Board2", edit_position: true, notice: "Board changed, so the position was reset to bottom of board." },
+      });
+      expect(switched.body.create_group_arguments.draft_id).not.toBe(original.draft_id);
+      expect(writes()).toHaveLength(0);
+    });
+
+    test("approving the old card after the switch is refused and writes nothing", async () => {
+      configureTwoBoards();
+      const original = await prepareAbovePlanned();
+      await invoke("prepare_create_group", { replaces_draft_id: original.draft_id, board_name: "board2" });
+      const stale = await invoke("create_group", original);
+      expect(stale.isError).toBe(true);
+      expect(stale.body.error).toContain("already used");
+      expect(writes()).toHaveLength(0);
+    });
+
+    test("an ambiguous board asks which one and keeps the draft", async () => {
+      configure({ toolDataByAction: { MONDAY_BOARDS: { boards: [board, board2, { id: "789", name: "Board22", state: "active" }] } }, proxyBoards: [board, board2] });
+      const original = await prepareAbovePlanned();
+      const ambiguous = await invoke("prepare_create_group", { replaces_draft_id: original.draft_id, board_name: "Board" });
+      expect(ambiguous.body.question).toContain("Which Monday board");
+      expect(writes()).toHaveLength(0);
+    });
   });
 
   test("rejects unreviewed positions and a reference group that disappeared before approval", async () => {
@@ -2530,8 +2585,9 @@ describe("Monday comments", () => {
     expect(args).toMatchObject({ body, parent: own.text_body });
     expect((await invoke("create_comment", { ...args, item: "Different item" })).isError).toBe(true);
     expect(calls("MONDAY_CREATE_UPDATE")).toEqual([]);
-    expect((await invoke("create_comment", { ...top.body.create_comment_arguments, body: "Typed edit" })).body.id).toBe("910");
-    expect((await invoke("create_comment", args)).body.message).toBe("Posted reply.");
+    expect((await invoke("create_comment", { ...top.body.create_comment_arguments, body: "Typed edit" })).body)
+      .toMatchObject({ id: "910", message: "Posted an update on “Launch” · Roadmap." });
+    expect((await invoke("create_comment", args)).body.message).toBe("Posted a reply on “Launch” · Roadmap.");
     expect((await invoke("create_comment", args)).isError).toBe(true);
     const html = "Ready &lt;today&gt; &amp; tomorrow<br>Next step";
     expect(calls("MONDAY_CREATE_UPDATE").map(call => call.body?.arguments)).toEqual([
@@ -2585,7 +2641,7 @@ describe("Monday comments", () => {
       operation: "edit", item_id: 456, comment_id: 900, body: "Launch date is Tuesday",
     });
     expect(edit).toMatchObject({ old_body: own.text_body, body: "Launch date is Tuesday" });
-    expect((await invoke("edit_comment", { ...edit, body: "Typed revision" })).body.id).toBe("900");
+    expect((await invoke("edit_comment", { ...edit, body: "Typed revision" })).body).toMatchObject({ id: "900", message: "Edited your update on “Launch” · Roadmap." });
     expect(calls("MONDAY_EDIT_UPDATE")[0].body?.arguments).toEqual({ id: 900, body: "Typed revision" });
 
     const prepareDelete = async () => (await invoke("prepare_comment", { operation: "delete", item_id: 456, comment_id: 900 })).body.delete_comment_arguments;
@@ -2604,7 +2660,7 @@ describe("Monday comments", () => {
     expect(approved.posted_date).toMatch(/Nov \d+, 2026/);
     expect(approved.reply_warning).toContain("1 reply");
     expect(calls("MONDAY_DELETE_UPDATE")).toEqual([]);
-    expect((await invoke("delete_comment", approved)).body).toMatchObject({ id: "900" });
+    expect((await invoke("delete_comment", approved)).body).toMatchObject({ id: "900", message: "Deleted your update on “Launch” · Roadmap." });
     expect((await invoke("delete_comment", approved)).isError).toBe(true);
     expect(calls("MONDAY_DELETE_UPDATE").map(call => call.body?.arguments)).toEqual([{ update_id: 900 }]);
   });

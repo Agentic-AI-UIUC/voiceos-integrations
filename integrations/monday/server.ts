@@ -50,7 +50,7 @@ function mondayAppName(saved: { authConfig: { isComposioManaged: boolean } }) {
   return saved.authConfig.isComposioManaged ? "the Composio app" : "your organization's Monday app";
 }
 
-const server = new McpServer({ name: "composio-monday", version: "1.0.1" });
+const server = new McpServer({ name: "composio-monday", version: "1.0.2" });
 const stateDirectory = join(homedir(), ".voiceos");
 const stateFile = join(stateDirectory, "monday-composio-user.json");
 const legacyStateFile = new URL("./.composio-auth.json", import.meta.url);
@@ -251,7 +251,7 @@ type UpdateItemDraft = {
 type ItemMoveDestination = { groupId: string; groupName: string; sourceGroupId: string; sourceGroupName: string };
 const updateItemDrafts = new Map<string, UpdateItemDraft>();
 const savingItems = new Set<string>();
-const prepareUpdateItemDescription = "Start here when the user wants to edit an existing Monday item or move it to another group on its current board. For a request naming the board and item, call this directly with board_name and item_name. For example, for move task 1 in the testing board to group 2, pass board_name Testing, item_name Task 1, and destination_group Group 2. Do not call get_boards or get_items first when names are supplied. For an item already verified in this conversation, pass item_id and optional verified board_id. Keep IDs internal. If the result includes question, ask it and wait for the answer before preparing again. For a group move, pass destination_group as the group title or a verified group ID on the item’s current board. Include all requested column edits in the same call. With neither column_values nor destination_group this returns the item's editable columns and labels. Pass only requested changes keyed by actual column ID or exact title. Use name for the item name, existing labels for status/dropdown, ISO dates and UTC times, strings for text, numbers for numbers, and booleans for checkboxes. For People, use a name or {names: [...]}, or {operation: 'add' or 'remove', names: [...]} to preserve other assignees. Use null only for an explicit clear. Ask about any unresolved item, column, value, or person before opening a card. For a voice revision of an open Update item card, pass replaces_draft_id and only the parts being revised. If revising column_values, pass the complete desired column set. An omitted destination_group retains the pending move and null removes it. Omit item and board identifiers and names for revisions. Call update_item_values with update_item_arguments verbatim to show one confirmation. This tool only reads Monday.";
+const prepareUpdateItemDescription = "Start here when the user wants to edit an existing Monday item or move it to another group on its current board. For a request naming the board and item, call this directly with board_name and item_name. For example, for move task 1 in the testing board to group 2, pass board_name Testing, item_name Task 1, and destination_group Group 2. Do not call get_boards or get_items first when names are supplied. For an item already verified in this conversation, pass item_id and optional verified board_id. Keep IDs internal. If the result includes question, ask it and wait for the answer before preparing again. For a group move, pass destination_group as the group title or a verified group ID on the item’s current board. Include all requested column edits in the same call. With neither column_values nor destination_group this returns the item's editable columns and labels. Pass only requested changes keyed by actual column ID or exact title. Use name for the item name, existing labels for status/dropdown, ISO dates and UTC times, strings for text, numbers for numbers, and booleans for checkboxes. For People, use a name or {names: [...]}, or {operation: 'add' or 'remove', names: [...]} to preserve other assignees. Use null only for an explicit clear. Ask about any unresolved item, column, value, or person before opening a card. For a voice revision of an open Update item card, such as \"move it to Done instead\", pass replaces_draft_id and only the parts being revised. Treat it as a correction only while a card for the same action is open and the user names a field without a new action verb; a request like \"delete Board2\" is a new request. If revising column_values, pass the complete desired column set. An omitted destination_group retains the pending move and null removes it. Omit item and board identifiers and names for revisions. Call update_item_values with update_item_arguments verbatim to show one confirmation. This tool only reads Monday.";
 const updateItemValuesDescription = "Use update_item_arguments from prepare_update_item verbatim to show one Update item confirmation. Approval saves and verifies column edits first, then attempts the reviewed group move. A move may fail after edits are saved. Report both outcomes from the result. Use prepare_update_item for a voice revision before approval. Only report success if the result confirms the changes. Check Monday before retrying an unconfirmed save.";
 const commentItemInput = {
   item_name: itemName().optional(),
@@ -330,8 +330,8 @@ type CreateBoardDraft = {
 };
 const createBoardDrafts = new Map<string, CreateBoardDraft>();
 const recentlyCreatedBoards = new Map<string, { board: Record<string, unknown>; expires: number }>();
-const prepareCreateBoardDescription = "Start every Monday board creation here. Treat a new request to create a board as a fresh draft, even in the same conversation. For a fresh draft, pass only details the user supplied in that request or explicitly asked to reuse. Omit replaces_draft_id. If the user gives no board name, omit board_name and ask for it using the tool result. Never fill in a board name, description, visibility, or workspace from an earlier unrelated request, a prior confirmation, or a previously created board. In \"create a board and add an item to it\", \"it\" means the new board in this request. Only when the user also requests an item, set item_follow_up to prepare_confirmation and follow_up_item_name to the name they supplied, or set item_follow_up to ask_name if it is missing. If the user explicitly renames the item before this board is created, revise the same pending board draft with only the updated follow_up_item_name and item_follow_up set to prepare_confirmation. Keep board_name and all other board settings. If a Create item confirmation is already active, use prepare_create_item for a name edit. When both the board and item are plausible targets and the user does not specify which, ask which name they mean before changing either. This shows the next step on the board success screen. Item creation still requires its own confirmation. Set item_follow_up to none if the user drops the item request before approving the board. Use replaces_draft_id only when the user edits the same pending board, such as \"change visibility to private\", or directly answers a question about it. Pass the latest draft ID and only the changed fields. Older references to the same pending board resolve to its latest revision. If the result has board_draft_status, follow its message. For unavailable, recover quietly only when the conversation confirms the board is still pending. For created, submitting, or unconfirmed, do not restart board creation. Pass workspace by name, null to switch to the default workspace, or description as an empty string to clear it. New boards default to public visibility, an empty description, and the default workspace. If the result has pending_board, ask its question about the missing name or unresolved workspace. When the user replies to that question or edits that same draft, pass pending_board.draft_id as replaces_draft_id. If the result has create_board_arguments, pass them verbatim to create_board for approval. This tool only reads Monday.";
-const createBoardDescription = "Always show the Create board confirmation, including when the user also requests an item. Use create_board_arguments from the current draft verbatim. For a new create-board request, start with prepare_create_board and use that new draft. The user can edit the name, visibility, and description. To change the workspace, ask the user to cancel and request the board again with the desired workspace. For spoken or typed revisions, use prepare_create_board with the latest draft_id and changed fields. If the result has retry_create_board_arguments, show a fresh Create board confirmation with those arguments verbatim; the card shows Monday's rejection and the user's submitted settings. Wait for the user to edit and approve again. If no retry arguments are returned, report the error and check Monday before considering another create. On success, use item_destination.board_id and item_destination.item_name, when present, for prepare_create_item only if the user also requested an item. Follow the latest item name the user gave. A name edit while the Create item confirmation is active belongs to that item; use prepare_create_item and never reopen this board confirmation for that edit. Omit group_id for the top group unless the user specified a group. If the item name is missing, ask for it and retain this board ID for the reply. Always show a separate Create item confirmation. If the item is cancelled or fails, report that the board was created and the item wasn't confirmed. Resume from item preparation on this board if the user retries. Never create the board again to retry the item.";
+const prepareCreateBoardDescription = "Start every Monday board creation here. Treat a new request to create a board as a fresh draft, even in the same conversation. For a fresh draft, pass only details the user supplied in that request or explicitly asked to reuse. Omit replaces_draft_id. If the user gives no board name, omit board_name and ask for it using the tool result. Never fill in a board name, description, visibility, or workspace from an earlier unrelated request, a prior confirmation, or a previously created board. In \"create a board and add an item to it\", \"it\" means the new board in this request. Only when the user also requests an item, set item_follow_up to prepare_confirmation and follow_up_item_name to the name they supplied, or set item_follow_up to ask_name if it is missing. If the user explicitly renames the item before this board is created, revise the same pending board draft with only the updated follow_up_item_name and item_follow_up set to prepare_confirmation. Keep board_name and all other board settings. If a Create item confirmation is already active, use prepare_create_item for a name edit. When both the board and item are plausible targets and the user does not specify which, ask which name they mean before changing either. This shows the next step on the board success screen. Item creation still requires its own confirmation. Set item_follow_up to none if the user drops the item request before approving the board. Use replaces_draft_id only when the user edits the same pending board, such as \"switch workspace to Marketing\", or directly answers a question about it. Treat it as a correction only while a card for the same action is open and the user names a field without a new action verb; a request like \"delete Board2\" is a new request. Pass the latest draft ID and only the changed fields. Older references to the same pending board resolve to its latest revision. If the result has board_draft_status, follow its message. For unavailable, recover quietly only when the conversation confirms the board is still pending. For created, submitting, or unconfirmed, do not restart board creation. Pass workspace by name, null to switch to Main workspace (the default), or description as an empty string to clear it. New boards default to public visibility, an empty description, and Main workspace. If the result has pending_board, ask its question about the missing name or unresolved workspace. When the user replies to that question or edits that same draft, pass pending_board.draft_id as replaces_draft_id. If the result has create_board_arguments, pass them verbatim to create_board for approval. This tool only reads Monday.";
+const createBoardDescription = "Always show the Create board confirmation, including when the user also requests an item. Use create_board_arguments from the current draft verbatim. For a new create-board request, start with prepare_create_board and use that new draft. The user can edit the name, visibility, and description. To change the workspace by voice, call prepare_create_board with the latest draft_id and the new workspace, then show the new card; this card is then refused. For spoken or typed revisions, use prepare_create_board with the latest draft_id and changed fields. If the result has retry_create_board_arguments, show a fresh Create board confirmation with those arguments verbatim; the card shows Monday's rejection and the user's submitted settings. Wait for the user to edit and approve again. If no retry arguments are returned, report the error and check Monday before considering another create. On success, use item_destination.board_id and item_destination.item_name, when present, for prepare_create_item only if the user also requested an item. Follow the latest item name the user gave. A name edit while the Create item confirmation is active belongs to that item; use prepare_create_item and never reopen this board confirmation for that edit. Omit group_id for the top group unless the user specified a group. If the item name is missing, ask for it and retain this board ID for the reply. Always show a separate Create item confirmation. If the item is cancelled or fails, report that the board was created and the item wasn't confirmed. Resume from item preparation on this board if the user retries. Never create the board again to retry the item.";
 const groupPosition = z.enum(["top", "bottom", "before", "after"]);
 const groupName = () => nonempty().max(255);
 const prepareCreateGroupSchema = z.object({
@@ -349,6 +349,7 @@ const createGroupSchema = z.object({
     board: nonempty(),
     position_label: nonempty().optional(),
     edit_position: z.literal(true).optional(),
+    notice: nonempty().optional(),
   }).strict(),
 }).strict();
 type CreateGroupInput = z.infer<typeof createGroupSchema>;
@@ -369,8 +370,8 @@ type CreateGroupDraft = {
   };
 };
 const createGroupDrafts = new Map<string, CreateGroupDraft>();
-const prepareCreateGroupDescription = "Start here to create an empty group (section) on an existing Monday board. Pass the board name or a verified board ID, the new group name, and any requested position. Position defaults to bottom. For before or after, pass the reference group's name or verified ID in position.reference_group. If the result includes a question, ask it and use pending_group.draft_id as replaces_draft_id when the user answers. To revise the same pending group by voice, pass replaces_draft_id and only the changed fields. For a new request, start a fresh draft. Pass create_group_arguments verbatim to create_group for confirmation. This tool only reads Monday.";
-const createGroupDescription = "Use create_group_arguments from prepare_create_group verbatim to show the Create group confirmation. The card lets the user edit the group name and choose top or bottom when no reference group is set. It shows the prepared board and any relative position. To change the board or relative position, ask the user to cancel and request the group again with those details. Approval creates one empty group on the reviewed board. Only report success when the result confirms the group ID. Check Monday before retrying an unconfirmed creation.";
+const prepareCreateGroupDescription = "Start here to create an empty group (section) on an existing Monday board. Pass the board name or a verified board ID, the new group name, and any requested position. Position defaults to bottom. For before or after, pass the reference group's name or verified ID in position.reference_group. If the result includes a question, ask it and use pending_group.draft_id as replaces_draft_id when the user answers. To revise the same pending group by voice, such as \"switch board to Board2\" or \"put it above Done\", pass replaces_draft_id and only the changed fields. Changing the board resets the position to bottom unless the user also gives one. Treat it as a correction only while a card for the same action is open and the user names a field without a new action verb; a request like \"delete Board2\" is a new request. The name and top/bottom are edited on the card. For a new request, start a fresh draft. Pass create_group_arguments verbatim to create_group for confirmation. This tool only reads Monday.";
+const createGroupDescription = "Use create_group_arguments from prepare_create_group verbatim to show the Create group confirmation. The card lets the user edit the group name and choose top or bottom when no reference group is set. It shows the prepared board and any relative position. To change the board or relative position by voice, call prepare_create_group with this draft_id as replaces_draft_id and only the changed field, then show the new card; this card is then refused. Approval creates one empty group on the reviewed board. Only report success when the result confirms the group ID. Check Monday before retrying an unconfirmed creation.";
 const prepareBoardActionSchema = z.object({
   board_id: id().optional(),
   board_name: nonempty().optional(),
@@ -1191,7 +1192,7 @@ async function createItem(input: z.infer<typeof createItemSchema>): Promise<Writ
   const data = await executeAction("MONDAY_CREATE_ITEM", {
     ...draft.args, item_name: input.item_name, group_id: input.group_id,
   }, draft.accountId);
-  return writeResult(data, ["create_item"], `Created item "${input.item_name}".`);
+  return writeResult(data, ["create_item"], `Created “${input.item_name}” in ${draft.preview.group} on “${draft.preview.board}”.`);
 }
 const editableItemTypes = new Set(["name", "status", "color", "dropdown", "people", "date", "timeline", "text", "long_text", "numbers", "checkbox"]);
 
@@ -1652,7 +1653,10 @@ async function updateItemValues(input: z.infer<typeof updateItemValuesSchema>): 
       throw new Error(`Verified changes: ${confirmed.map(change => change.label).join(", ") || "none"}. Could not verify: ${pending}.${skipped}${detail} Check Monday.com before retrying.`);
     }
     if (draft.destination) return await finishItemMove(draft, updated.itemName);
-    return { status: "Success", message: `Updated ${changes.length} field(s) on “${updated.itemName}”.`,
+    const labels = changes.map(change => change.label);
+    const fields = labels.length > 3 ? `${labels.length} fields`
+      : labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}` : labels[0];
+    return { status: "Success", message: `Updated ${fields} on “${updated.itemName}”.`,
       id: itemId, completedColumns: changes.map(change => change.id) };
   } finally {
     savingItems.delete(lock);
@@ -1746,9 +1750,9 @@ async function prepareCreateBoard(input: z.infer<typeof prepareCreateBoardSchema
     const issue = matches.length ? "Multiple workspaces match" : "No workspace matches";
     const names = [...new Set(workspaces.values())].slice(0, 10);
     const available = names.length ? ` Available workspaces include ${names.join(", ")}.` : "";
-    return ask(`${issue} "${request.workspace}". Which workspace should I use? You can choose the default workspace.${available}`);
+    return ask(`${issue} "${request.workspace}". Which workspace should I use? You can choose Main workspace.${available}`);
   }
-  const [workspaceId, workspace = "Default workspace"] = matches[0] ?? [];
+  const [workspaceId, workspace = "Main workspace"] = matches[0] ?? [];
   const args: CreateBoardInput = {
     draft_id: draftId,
     board_name: request.board_name,
@@ -1784,10 +1788,12 @@ async function prepareCreateGroup(input: z.infer<typeof prepareCreateGroupSchema
   const request = { ...prior?.request, ...changes };
   if (changes.board_name !== undefined) delete request.board_id;
   if (changes.board_id !== undefined) delete request.board_name;
-  if ((changes.board_name !== undefined || changes.board_id !== undefined) && changes.position === undefined) {
-    const position = prior?.request.position;
-    const reference = prior?.confirmation?.reference;
-    if (position && reference) request.position = { ...position, reference_group: reference.title };
+  // Position depends on the board, so a board correction resets it to bottom unless the correction names one.
+  let notice: string | undefined;
+  if (prior?.confirmation && (changes.board_name !== undefined || changes.board_id !== undefined) && changes.position === undefined) {
+    const was = prior.request.position?.placement;
+    delete request.position;
+    if (was && was !== "bottom") notice = "Board changed, so the position was reset to bottom of board.";
   }
 
   const draftId = randomUUID();
@@ -1818,7 +1824,7 @@ async function prepareCreateGroup(input: z.infer<typeof prepareCreateGroupSchema
     });
     let position: string = placement;
     let referenceGroup: GroupReference;
-    let preview: CreateGroupInput["preview"] = { board: boardName, edit_position: true };
+    let preview: CreateGroupInput["preview"] = { board: boardName, edit_position: true, ...(notice ? { notice } : {}) };
     if (placement === "before" || placement === "after") {
       const exact = references.filter(group => reference && matchesName(group.title, reference));
       const group = references.find(group => group.id === reference) ?? (exact.length === 1 ? exact[0] : undefined);
@@ -1828,7 +1834,7 @@ async function prepareCreateGroup(input: z.infer<typeof prepareCreateGroupSchema
       position = `${placement}:${group.id}`;
       request.position = { placement, reference_group: group.id };
       referenceGroup = group;
-      preview = { board: boardName, position_label: `${placement === "before" ? "Before" : "After"} ${group.title}` };
+      preview = { board: boardName, position_label: `${placement === "before" ? "Before" : "After"} ${group.title}`, ...(notice ? { notice } : {}) };
     }
     save({ boardId, preview, reference: referenceGroup });
     return { create_group_arguments: { draft_id: draftId, group_name: request.group_name, position, preview } };
@@ -2258,6 +2264,7 @@ async function applyComment(operation: CommentOperation, input: CommentPreview):
   commentDrafts.delete(input.draft_id);
   const { accountId, target, actorId } = draft;
   const item = await readCommentItem(accountId, draft.item.id);
+  const where = `on “${item.name}” · ${item.boardName}.`;
   if (!isDeepStrictEqual(item, draft.item)) throw new Error("The item changed. Review a fresh comment confirmation.");
   if (actorId !== undefined && await mondayActor(accountId) !== actorId)
     throw new Error("The connected Monday.com user changed. Review a fresh confirmation.");
@@ -2269,19 +2276,19 @@ async function applyComment(operation: CommentOperation, input: CommentPreview):
       throw new Error("The selected comment or thread changed. Review a fresh confirmation.");
   }
   if (operation === "delete") {
-    const result = writeResult(await executeAction("MONDAY_DELETE_UPDATE", { update_id: target!.id }, accountId), ["delete_update"], "Deleted update.");
+    const result = writeResult(await executeAction("MONDAY_DELETE_UPDATE", { update_id: target!.id }, accountId), ["delete_update"], `Deleted your update ${where}`);
     if (result.id !== String(target!.id)) throw new Error("Monday.com did not confirm deletion of the selected comment. Check Monday.com before retrying.");
     return result;
   }
   const body = (input as z.infer<typeof createCommentSchema>).body
     .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replace(/\r\n|\r|\n/g, "<br>");
   if (operation === "edit") {
-    const result = writeResult(await executeAction("MONDAY_EDIT_UPDATE", { id: target!.id, body }, accountId), ["edit_update"], "Edited update.");
+    const result = writeResult(await executeAction("MONDAY_EDIT_UPDATE", { id: target!.id, body }, accountId), ["edit_update"], `Edited your update ${where}`);
     if (result.id !== String(target!.id)) throw new Error("Monday.com did not confirm editing the selected comment. Check Monday.com before retrying.");
     return result;
   }
   const data = await executeAction("MONDAY_CREATE_UPDATE", { item_id: item.id, body, ...(target ? { parent_id: target.id } : {}) }, accountId);
-  return writeResult(data, ["create_update"], target ? "Posted reply." : "Posted update.");
+  return writeResult(data, ["create_update"], `Posted ${target ? "a reply" : "an update"} ${where}`);
 }
 
 async function prepareManageUsers(input: z.infer<typeof prepareManageUsersSchema>): Promise<MembershipPreparation | MembershipResult> {
@@ -2641,7 +2648,7 @@ async function createBoard(input: CreateBoardInput): Promise<CreatedBoardOutput 
   const followUpItemName = followUp === "prepare_confirmation" ? draft.request.follow_up_item_name : undefined;
   return {
     ...result, name, url: safeBoardUrl(board.url, result.id) ?? null,
-    message: `Created ${visibility} board “${name}” in ${workspaceName === "Default workspace" ? "the default workspace" : workspaceName}.`,
+    message: `Created ${visibility} board “${name}” in ${workspaceName}.`,
     ...(boardId.success ? { item_destination: {
       board_id: boardId.data, ...(followUpItemName ? { item_name: followUpItemName } : {}),
     } } : {}),

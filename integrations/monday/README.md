@@ -1,4 +1,4 @@
-# Monday.com integration — 1.0.1
+# Monday.com integration — 1.0.2
 
 ## Platform and setup
 

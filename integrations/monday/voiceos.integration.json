@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.composio-monday",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "name": "Monday.com",
   "summary": "Connect Monday.com and read or create boards, items, and comments through Composio OAuth.",
   "description": "Link Monday.com, browse boards/items, create items/boards/comments, and update item columns through Composio. Board and item actions show progress and result cards. Desktop notifications are used for Monday.com connection results.",
@@ -1151,6 +1151,10 @@
               "edit_position": {
                 "type": "boolean",
                 "const": true
+              },
+              "notice": {
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": [
@@ -1213,6 +1217,12 @@
               "type": "text",
               "text": "{{preview.position_label}}",
               "visibleIf": "{{preview.position_label}}"
+            },
+            {
+              "type": "text",
+              "text": "{{preview.notice}}",
+              "visibleIf": "{{preview.notice}}",
+              "color": "warning"
             }
           ],
           "footer": [

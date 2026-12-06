@@ -33,6 +33,7 @@ export type Scenario = {
   proxyDestination?: Record<string, unknown>;
   proxyMovedItem?: Record<string, unknown>;
   connectedUser?: Record<string, unknown>;
+  proxyBoards?: Record<string, unknown>[];
   toolData?: Record<string, unknown>;
   toolDataByAction?: Record<string, Record<string, unknown>>;
   commentPages?: Record<number, Record<string, unknown>[]>;
@@ -100,8 +101,12 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       }
       if (query.startsWith("query BoardMembership"))
         return respond({ status: 200, data: { data: { boards: config.proxyBoardMembership ? [config.proxyBoardMembership] : [] } } });
-      if (query.startsWith("query ItemMoveDestination"))
-        return respond({ status: 200, data: { data: { boards: config.proxyDestination ? [config.proxyDestination] : [] } } });
+      if (query.startsWith("query ItemMoveDestination")) {
+        const ids: string[] = body.body.variables.boardIds;
+        const boards = config.proxyBoards?.filter(board => ids.includes(String(board.id)))
+          ?? (config.proxyDestination ? [config.proxyDestination] : []);
+        return respond({ status: 200, data: { data: { boards } } });
+      }
       if (query.startsWith("mutation CreateGroup")) {
         if (config.proxyMutationHttpStatus) return respond({ message: "Write outcome unknown" }, config.proxyMutationHttpStatus);
         return respond({ status: 200, data: { data: { create_group: config.proxyCreatedGroup ?? {} } } });
