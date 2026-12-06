@@ -76,6 +76,7 @@ type Output = {
   message: string;
   authorizationUrl?: string;
   providerRevoked?: boolean;
+  before_connect?: true;
 };
 type ReadOutput = {
   resultType: "boards" | "tasks" | "board_choices" | "board_members" | "comments";
@@ -1219,6 +1220,22 @@ const moveItemMutation = `mutation MoveItem($groupId: String!, $itemId: ID!) {
 const readItemLocationQuery = `query ItemLocation($itemIds: [ID!]!) {
   items(ids: $itemIds) { id state board { id } group { id } }
 }`;
+
+const connectedUserQuery = `query ConnectedUser { me { name email account { name } } }`;
+
+// Best effort: the status must still report connected if this lookup fails.
+async function connectedAs(accountId: string) {
+  try {
+    const me = record((await mondayGraphQL(accountId, connectedUserQuery, {})).me);
+    const name = displayText(me?.name);
+    const email = displayText(me?.email);
+    const org = displayText(record(me?.account)?.name);
+    if (!name && !email) return undefined;
+    return `Connected as ${[name, email && (name ? `(${email})` : email)].filter(Boolean).join(" ")}${org ? ` · ${org} account` : ""}.`;
+  } catch {
+    return undefined;
+  }
+}
 
 async function mondayGraphQL(accountId: string, query: string, variables: Record<string, unknown>) {
   if (disconnecting) throw new Error("Wait for Monday.com to finish disconnecting.");
@@ -2975,7 +2992,7 @@ function pendingAccountCard(message: string) {
     ${managed ? `<p>An admin of this Monday.com account needs to install the app once. Then connect again.</p>
     <div class="row"><button type="button" id="install-open">Install app (admin)</button><button type="button" id="install-copy">Copy install link</button></div>
     <p id="install-url" hidden>${installText}</p>
-    <small>Link not working? Open it in the browser where you're signed in to Monday as an admin, or copy the link into that browser.</small>`
+    <small>Wrong Monday account opening? Copy the link into the browser where you're signed in to Monday as an admin.</small>`
     : `<p>Your admin installs your organization's Monday app once (Monday Developer Center → your app → Install). Then connect again.</p>
     <small>Still not working? Check the auth config ID in ${SETUP_PATH}.</small>`}
   </div>
@@ -3000,15 +3017,19 @@ function pendingAccountCard(message: string) {
       });
       const copy = document.getElementById("install-copy");
       const manual = document.getElementById("install-url");
+      const flash = text => {
+        copy.textContent = text;
+        setTimeout(() => { copy.textContent = "Copy install link"; }, 2000);
+      };
       copy.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(installUrl);
-          copy.textContent = "Copied";
-          setTimeout(() => { copy.textContent = "Copy install link"; }, 2000);
+          flash("Copied");
         } catch {
-          // The sandboxed frame may block the clipboard: show and select the link for a manual copy.
+          // The sandboxed frame may block the clipboard API: show and select the link, then try the older copy command.
           manual.hidden = false;
           getSelection().selectAllChildren(manual);
+          flash(document.execCommand("copy") ? "Copied" : /Mac/.test(navigator.platform) ? "Press ⌘C" : "Press Ctrl+C");
         }
       });
     }
@@ -3085,7 +3106,9 @@ async function feedback(
   await progress(extra, `${title}: ${isError ? "failed" : "finished"}`, true);
   if ("question" in data || "update_item_arguments" in data || "update_item_details" in data || "create_item_arguments" in data || "create_board_arguments" in data || "pending_board" in data ||
       "board_draft_status" in data || "create_group_arguments" in data || "archive_board_arguments" in data || "delete_board_arguments" in data || "manage_users_arguments" in data || "board" in data ||
-      "create_comment_arguments" in data || "edit_comment_arguments" in data || "delete_comment_arguments" in data) {
+      "create_comment_arguments" in data || "edit_comment_arguments" in data || "delete_comment_arguments" in data ||
+      // The connect card follows right away, so skip a status card that would only flash.
+      "before_connect" in data) {
     return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
   }
   let notificationQueued = false;
@@ -3171,7 +3194,7 @@ server.registerTool(
   {
     title: "Connect Monday.com",
     description:
-      "Connect Monday.com through Composio OAuth. Use when asked to connect, authorize, reconnect, or verify the saved Monday.com connection. Call connection_status first. If it reports connected, tell the user it's already connected and do not call connect_account. When called, this tool verifies an active saved account or opens browser authorization and immediately returns pending with its link. The pending card checks for browser approval. Use connection_status to check again without opening another tab. Only report connected when connected=true.",
+      "Connect Monday.com through Composio OAuth. Use when asked to connect, authorize, reconnect, or verify the saved Monday.com connection. Also use it when the user says they installed the Monday app, finished the admin install, or saw “App is not installed”: they need a fresh sign-in. Call connection_status first, with before_connect=true. If it reports connected, tell the user it's already connected and do not call connect_account. If it reports anything else, including Authorization pending, call connect_account: the user may have closed the earlier tab, and each call opens a fresh one. When called, this tool verifies an active saved account or opens browser authorization and immediately returns pending with its link. The pending card checks for browser approval. When the user only asks whether it's connected yet, use connection_status instead. Only report connected when connected=true.",
     inputSchema: z.object({}).strict(),
     annotations: {
       readOnlyHint: false,
@@ -3199,14 +3222,16 @@ server.registerTool(
     title: "Monday.com account",
     description:
       "Show Monday.com connection status with Connect, Disconnect, and Refresh controls. Use when asked about Monday.com account settings, connection status, expired authorization, or account linking. Read only; does not start OAuth.",
-    inputSchema: z.object({}).strict(),
+    inputSchema: z.object({
+      before_connect: z.boolean().optional().describe("True only for the check right before connect_account."),
+    }).strict(),
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
       openWorldHint: true,
     },
   },
-  async (_input, extra) =>
+  async ({ before_connect }, extra) =>
     feedback(
       "Check connection",
       extra,
@@ -3232,8 +3257,9 @@ server.registerTool(
           : acc?.isDisabled
             ? "Disabled"
             : waitingForApproval ? "Authorization pending" : (acc?.status ?? "Disconnected");
+        const who = connected ? await connectedAs(acc.id) : undefined;
         const message = connected
-          ? "Monday.com is connected and ready to use."
+          ? `${who ? `${who} ` : ""}Monday.com is connected and ready to use. Try: “What's on my boards?”`
           : otherApp
             ? OTHER_APP_MESSAGE
           : status === "EXPIRED"
@@ -3246,7 +3272,7 @@ server.registerTool(
                 : status === "FAILED" || (state.pending && !acc)
                   ? `Monday.com authorization did not complete. ${installHint()}`
                   : "Monday.com is disconnected. Connect to authorize in your browser.";
-        return { connected: Boolean(connected), status, message };
+        return { connected: Boolean(connected), status, message, ...(before_connect && !connected ? { before_connect: true as const } : {}) };
       },
       false,
     ),

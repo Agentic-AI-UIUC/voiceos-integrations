@@ -32,6 +32,7 @@ export type Scenario = {
   proxyBoardMembership?: Record<string, unknown>;
   proxyDestination?: Record<string, unknown>;
   proxyMovedItem?: Record<string, unknown>;
+  connectedUser?: Record<string, unknown>;
   toolData?: Record<string, unknown>;
   toolDataByAction?: Record<string, Record<string, unknown>>;
   commentPages?: Record<number, Record<string, unknown>[]>;
@@ -83,6 +84,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     if (path === "/api/v3.1/tools/execute/proxy" && request.method === "POST") {
       if (config.proxyHttpStatus) return respond({ message: "Composio proxy rejected" }, config.proxyHttpStatus);
       const query = body?.body?.query ?? "";
+      if (query.startsWith("query ConnectedUser"))
+        return respond({ status: 200, data: { data: { me: config.connectedUser ?? null } } });
       if (query.startsWith("query CommentItemGroups")) {
         const ids = body.body.variables.ids;
         return respond({ status: 200, data: { data: { items: (config.commentItems ?? []).filter(item => ids.includes(String(item.id))) } } });

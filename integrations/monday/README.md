@@ -10,23 +10,78 @@ has been tested in VoiceOS. Windows remains unverified.
 
 For testing, enter your Composio API key in VoiceOS → Integrations → Monday.com → Setup.
 This field is temporary and will be removed before release. `.env.example` documents
-the `COMPOSIO_API_KEY` variable supplied by the host. In VoiceOS, say “connect me
-to Monday.com” and approve the confirmation, then finish authorization in your
-browser. VoiceOS will let you know when it's connected.
+the `COMPOSIO_API_KEY` variable supplied by the host.
+
+### Before the first connection: admin install
 
 Monday only lets people sign in after an admin of that Monday account installs
-the Composio app. Otherwise the browser says “App is not installed.” To connect
-(and to QA a fresh account):
+the Composio app. Otherwise the browser says “App is not installed.” This is
+needed once per Monday account, not once per user.
 
 1. An admin of the Monday account opens
    [Install Composio in Monday.com](https://auth.monday.com/oauth2/authorize?client_id=96b038435fc029e045f9ba800e66fefa&response_type=install)
    and clicks **Install**. Installing for All Workspaces is fine.
-2. Then anyone on that account says “connect me to Monday.com” in VoiceOS and
-   approves in the browser.
+2. Then anyone on that account connects as described below.
 
-This is needed once per Monday account, not once per user. Non-admins can send
-the link to their admin. The waiting card shown after Connect has buttons to
-open or copy it.
+Non-admins can send the link to their admin. The waiting card has buttons to
+open or copy it. The link installs into whichever Monday account the browser is
+signed in to, so open it in the browser where the admin is signed in.
+
+### Connecting
+
+1. Say “connect me to Monday.com”. VoiceOS first checks the saved connection.
+   If it's already connected, it says so and stops. Otherwise no status card is
+   shown, and the **Connect Monday.com** card opens directly.
+
+   ![Connect card](screenshots/connect/1connect_initial.png)
+2. Click **Continue**. Your browser opens a fresh Monday sign-in tab, and the
+   waiting card (**Authorization pending**) appears.
+
+   ![Waiting card](screenshots/connect/2connect_pending.png)
+3. Approve in the browser. The waiting card checks every few seconds for up to
+   three minutes and switches to **Connected** when approval finishes. A desktop
+   notification also confirms it.
+4. The connected card names the linked user and account, for example “Connected
+   as Alex Kim (alex@…) · Acme account”, so people with several Monday accounts can
+   tell which one they linked. It also suggests something to try next.
+
+   ![Connected card](screenshots/connect/3connect_finish.png)
+
+The waiting card includes a **Seeing “App is not installed”?** box:
+
+- **Install app (admin)** opens the install link in the default browser.
+- **Copy install link** copies it, and the button shows **Copied** for two
+  seconds. If VoiceOS blocks the clipboard, the link appears selected under the
+  buttons and the button says **Press ⌘C** (Ctrl+C on Windows).
+- If the wrong Monday account opens, copy the link into the browser where
+  you're signed in to Monday as an admin.
+
+![Waiting card after Copy install link, with the link shown](screenshots/connect/2connect_pending_copy.png)
+
+### Recovering
+
+Every connect opens a new sign-in tab. Composio sign-in links stop working once
+visited, so the old tab can't be reused.
+
+- **After installing the app:** say “I installed it” (or “connect me to
+  Monday.com”). VoiceOS opens the Connect card again for a fresh sign-in.
+- **Closed the sign-in tab, or the wrong account opened:** say “connect me to
+  Monday.com” again. A pending connection doesn't block a new one.
+- **Expired or revoked connection:** the status says so. Connect again.
+- **Is it connected yet?** Ask “is Monday connected?” This only checks the
+  status and doesn't open a tab.
+
+### QA a fresh account
+
+1. In Monday, remove the Composio app (Administration → Apps) so the account
+   starts fresh, and disconnect Monday.com in VoiceOS.
+2. Say “connect me to Monday.com” → **Continue**. The browser shows “App is not
+   installed.”
+3. On the waiting card, click **Install app (admin)** and install. Try **Copy
+   install link** and check for **Copied**.
+4. Say “I installed it” → **Continue**, then approve in the browser.
+5. Check that the card switches to **Connected** with your name, email and
+   account, then try “what's on my boards?”.
 
 ### Use your own Monday app (advanced, optional)
 

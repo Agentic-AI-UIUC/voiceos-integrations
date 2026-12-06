@@ -70,7 +70,13 @@
       "visibility": "agent",
       "title": "Monday.com account",
       "description": "Show whether your Monday.com account is connected.",
-      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "before_connect": { "type": "boolean", "description": "True only for the check right before connect_account." }
+        },
+        "additionalProperties": false
+      },
       "uiCallable": true
     },
     {

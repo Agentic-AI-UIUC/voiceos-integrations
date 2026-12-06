@@ -123,7 +123,7 @@ describe("account tools contract", () => {
     expect(tools.map(tool => tool.name).sort()).toEqual(TOOLS);
     expect(manifest.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(tools.map(tool => tool.name).sort());
     const connect = tools.find(tool => tool.name === "connect_account");
-    expect(connect?.description).toContain("Call connection_status first.");
+    expect(connect?.description).toContain("Call connection_status first, with before_connect=true.");
     expect(connect?.description).toContain("tell the user it's already connected and do not call connect_account");
     for (const actual of tools) {
       const declared = manifest.tools.find((tool: { name: string }) => tool.name === actual.name);
@@ -607,6 +607,24 @@ describe("connection status", () => {
     expect(notifications).toHaveLength(0);
   });
 
+  test("the check before connecting shows no card unless already connected", async () => {
+    state(IDENTITY);
+    const quiet = await invoke("connection_status", { before_connect: true });
+    expect(quiet.body).toMatchObject({ connected: false, status: "Disconnected", before_connect: true });
+    expect(quiet.body._voiceos_glance).toBeUndefined();
+    state(ACTIVE);
+    const connected = await invoke("connection_status", { before_connect: true });
+    expect(connected.body.connected).toBe(true);
+    expect(connected.body._voiceos_glance).toBeDefined();
+  });
+
+  test("status names the linked Monday user and account", async () => {
+    state(ACTIVE);
+    scenario({ connectedUser: { name: "Duc Vo", email: "duc@example.com", account: { name: "Acme" } } });
+    const result = await invoke("connection_status");
+    expect(result.body.message).toBe("Connected as Duc Vo (duc@example.com) · Acme account. Monday.com is connected and ready to use. Try: “What's on my boards?”");
+  });
+
   test("status reports an active connection without opening a browser or sending notifications", async () => {
     state(ACTIVE);
     const result = await invoke("connection_status");
@@ -654,7 +672,7 @@ describe("OAuth connection", () => {
     expect(card.html).toContain(">Install app (admin)</button>");
     expect(card.html).toContain(">Copy install link</button>");
     expect(card.html).toContain("navigator.clipboard.writeText(installUrl)");
-    expect(card.html).toContain('copy.textContent = "Copied"');
+    expect(card.html).toContain('flash("Copied")');
     expect(card.html).toContain(`<p id="install-url" hidden>${INSTALL_URL.replace("&", "&amp;")}</p>`);
     const pending = (await invoke("connection_status")).body;
     expect(pending.status).toBe("Authorization pending");
@@ -693,7 +711,7 @@ describe("OAuth connection", () => {
     expect(message.textContent).toBe("Approval has not finished. Follow the steps below, then ask VoiceOS to check your Monday.com connection.");
     expect(card.html).toContain("<strong>Seeing “App is not installed”?</strong>");
     expect(card.html.match(/ask VoiceOS to check/gi)).toHaveLength(1);
-    expect(card.html).toContain("<small>Link not working? Open it in the browser where you're signed in to Monday as an admin, or copy the link into that browser.</small>");
+    expect(card.html).toContain("<small>Wrong Monday account opening? Copy the link into the browser where you're signed in to Monday as an admin.</small>");
   });
 
   test("reuses a verified active saved connection without browser authorization", async () => {
