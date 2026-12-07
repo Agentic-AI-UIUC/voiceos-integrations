@@ -259,7 +259,7 @@ describe("manifest and MCP contract", () => {
 });
 
 const operationCases: [string, string, JsonObject, JsonObject][] = [
-  ["create_task", "TODOIST_CREATE_TASK", { content: "Buy milk", due_date: "2026-11-02", priority: 3, project_id: "project_1", project_name: "Home", section_id: "section_1", section_name: "Errands", parent_id: "task_9", parent_name: "Groceries" }, { content: "Buy milk", due_date: "2026-11-02", priority: 3, project_id: "project_1", section_id: "section_1", parent_id: "task_9" }],
+  ["create_task", "TODOIST_CREATE_TASK", { content: "Buy milk", due_date: "2026-11-02", priority: 3, project_id: "project_1", project_name: "Home", section_id: "section_1", section_name: "Errands", parent_id: "task_9", parent_name: "Groceries", labels: ["Food", "Shopping"], labels_text: "Food, Shopping" }, { content: "Buy milk", due_date: "2026-11-02", priority: 3, project_id: "project_1", section_id: "section_1", parent_id: "task_9", labels: ["Food", "Shopping"] }],
   ["update_task", "TODOIST_UPDATE_TASK", { task_id: "task_1", content: "Updated task", target_name: "Previous title" }, { task_id: "task_1", content: "Updated task" }],
   ["close_task", "TODOIST_CLOSE_TASK_V1", { task_id: "task_1", target_name: "Buy milk" }, { task_id: "task_1" }],
   ["get_active_tasks", "TODOIST_GET_ALL_TASKS", { filter: "today", limit: 2, cursor: "next_tasks" }, { filter: "today", limit: 2, cursor: "next_tasks" }],
@@ -404,6 +404,7 @@ describe("validation before executing a Todoist operation", () => {
     ["create_task", { content: "Buy milk", section_id: "section_1" }],
     ["create_task", { content: "Buy milk", parent_id: "task_9" }],
     ["create_task", { content: "Buy milk", project_id: "project_1", project_name: " " }],
+    ["create_task", { content: "Buy milk", labels: ["Food"] }],
     ["create_task", { content: "Buy milk", due_date: "Feb 29, 2026" }],
     ["create_task", { content: "Buy milk", due_date: "11/17" }],
     ["update_task", { task_id: "task_1", target_name: "Buy milk", due_date: "Feb 29, 2026" }],
