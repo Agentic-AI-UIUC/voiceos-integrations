@@ -126,6 +126,7 @@ const defaultData: Record<string, unknown> = {
   TODOIST_LIST_SECTIONS: { results: [{ id: "section_1", name: "Errands" }], next_cursor: null },
   TODOIST_GET_PRODUCTIVITY_STATS: { karma: 225, completed_count: 21 },
   TODOIST_LIST_LABELS: { results: [{ id: "label_1", name: "read", color: "red", is_favorite: false }], next_cursor: null },
+  TODOIST_LIST_SHARED_LABELS: { results: ["errands"], next_cursor: null },
   TODOIST_CREATE_LABEL_V1: { id: "label_new", name: "test_label" },
   TODOIST_UPDATE_LABEL_V1_SECOND: { id: "label_1", name: "renamed" },
   TODOIST_DELETE_LABEL_V1: {},
@@ -196,9 +197,11 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const operation = path.match(/^\/api\/v3(?:\.1)?\/tools\/execute\/([A-Z0-9_]+)$/)?.[1];
   if (operation && Object.hasOwn(defaultData, operation) && request.method === "POST") {
     if (config.operationTimeout) throw new DOMException("Test request timed out", "TimeoutError");
-    return respond(config.operationError
-      ? { successful: false, error: config.operationError, data: {} }
-      : { successful: true, error: null, data: Object.hasOwn(config, "responseData") ? config.responseData : defaultData[operation] });
+    // errors / responses override one tool; responseData stands in for the main tool, not the shared-label lookup.
+    const error = config.errors?.[operation] ?? config.operationError;
+    const data = config.responses?.[operation]
+      ?? (Object.hasOwn(config, "responseData") && operation !== "TODOIST_LIST_SHARED_LABELS" ? config.responseData : defaultData[operation]);
+    return respond(error ? { successful: false, error, data: {} } : { successful: true, error: null, data });
   }
 
   record({ kind: "unexpected", path });

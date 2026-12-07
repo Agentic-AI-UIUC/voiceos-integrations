@@ -170,7 +170,7 @@
                 "Shopping"
               ]
             ],
-            "description": "The task's labels (list of names for personal/shared labels). Labels must already exist in Todoist; referencing non-existent labels may fail silently."
+            "description": "Label names for the task. Write each label as the user said it: if it matches a list_labels name ignoring case, use that stored spelling; otherwise keep the user's word exactly. Never pluralize, singularize, fix spelling, or swap in a similar existing label. Names that don't exist yet are created as personal labels when the user confirms."
           },
           "content": {
             "type": "string",
@@ -251,7 +251,7 @@
             "type": "string",
             "minLength": 1,
             "title": "Labels text",
-            "description": "The labels joined with commas (e.g. Food, Shopping), for confirmation display only. Required whenever labels is set."
+            "description": "The labels joined with commas, with (new) after each name not found by list_labels (e.g. Food, Shopping (new)). If a new name is close to an existing label, such as a plural or a typo, say so: reads (new, you have read). For confirmation display only. Required whenever labels is set."
           },
           "project_name": {
             "type": "string",
@@ -384,9 +384,11 @@
             "anyOf": [{ "type": "array", "items": { "type": "string" } }, { "type": "string" }],
             "title": "Labels",
             "examples": [["Food", "Shopping"]],
-            "description": "Full list of existing label names to assign. For an add or remove request, start with the current task labels and change only the requested names. Omit this field to keep existing labels. Use [] only when explicitly removing every label. The confirmation editor also accepts one label per line."
+            "description": "Full list of label names to assign. Always send the same names in replace_labels too, which is what the card shows. For an add or remove request, start with the current task labels and change only the requested names. Write each label as the user said it: if it matches a list_labels name ignoring case, use that stored spelling; otherwise keep the user's word exactly. Never pluralize, singularize, fix spelling, or swap in a similar existing label. Names that don't exist yet are created as personal labels when the user confirms. Omit this field to keep existing labels. To remove every label, use clear_labels instead."
           },
-          "current_labels": { "type": "array", "items": { "type": "string" }, "description": "Current task labels from the lookup, for display only when changing labels." },
+          "replace_labels": { "type": "string", "description": "The same label names as labels, as text with one label per line (e.g. Food\nShopping). Required whenever labels is set; the card shows and edits this field." },
+          "clear_labels": { "type": "boolean", "description": "Set to true only when explicitly asked to remove every label from the task. Omit labels when using this option." },
+          "current_labels": { "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }], "description": "Current task labels from the lookup as text joined with commas (e.g. Food, Shopping), for display only when changing labels." },
           "content": {
             "type": "string",
             "title": "Content",
@@ -524,12 +526,13 @@
                   "children": [
                     { "type": "textField", "bind": "{{description}}", "visibleIf": "{{description}}", "label": "Description", "multiline": true },
                     { "type": "keyValue", "visibleIf": "{{clear_description}}", "rows": [{ "label": "Description", "value": "Will be removed" }] },
+                    { "type": "keyValue", "visibleIf": "{{clear_labels}}", "rows": [{ "label": "Labels", "value": "Will be removed" }] },
                     {
-                      "type": "stack", "direction": "vertical", "gap": "sm", "visibleIf": "{{labels}}",
+                      "type": "stack", "direction": "vertical", "gap": "sm", "visibleIf": "{{replace_labels}}",
                       "children": [
                         { "type": "keyValue", "visibleIf": "{{current_labels}}", "rows": [{ "label": "Current labels", "value": "{{current_labels}}" }] },
-                        { "type": "textField", "bind": "{{labels}}", "label": "Replace labels", "multiline": true },
-                        { "type": "text", "text": "Edit the list as shown or enter one label per line. Leave blank to keep current labels. Enter [] to remove all labels.", "color": "muted" }
+                        { "type": "textField", "bind": "{{replace_labels}}", "label": "Replace labels", "multiline": true },
+                        { "type": "text", "text": "One label per line. Leave blank to keep the current labels.", "color": "muted" }
                       ]
                     },
                     { "type": "textField", "bind": "{{due_string}}", "visibleIf": "{{due_string}}", "label": "Due", "required": true },

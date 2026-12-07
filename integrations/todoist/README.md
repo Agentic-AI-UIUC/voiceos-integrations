@@ -27,8 +27,8 @@ The integration exposes **18 tools: 15 business tools and 3 account/setup helper
 - **Disconnect Todoist** (`disconnect_account`): Unlinks the active Todoist account, revokes access, and clears cached state (requires confirmation).
 
 ### Tasks
-- **Create task** (`create_task`): Creates a new task with editable name, optional project, section, priority, due date/string, and labels (requires confirmation).
-- **Update task** (`update_task`): Updates an existing task's name, description, priority, due date, duration, deadline, or labels (requires confirmation).
+- **Create task** (`create_task`): Creates a new task with editable name, optional project, section, priority, due date/string, and labels (requires confirmation). The card marks labels that don't exist yet as `(new)`.
+- **Update task** (`update_task`): Updates an existing task's name, description, priority, due date, duration, deadline, or labels (requires confirmation). Labels are edited as plain names, one per line, and can all be removed by voice.
 - **Complete task** (`close_task`): Completes/closes a task; recurring tasks automatically advance to their next occurrence (requires confirmation).
 - **Get active tasks** (`get_active_tasks`): Read-only lookup with filters (project, section, label, priority, due date ranges), task ID resolution, and pagination.
 
@@ -41,10 +41,10 @@ The integration exposes **18 tools: 15 business tools and 3 account/setup helper
 - **Delete section** (`delete_section`): Deletes a section and its contained tasks (requires confirmation).
 
 ### Labels
-- **List Todoist labels** (`list_labels`): Read-only lookup of personal labels with name resolution, limit, and cursor pagination.
+- **List Todoist labels** (`list_labels`): Read-only lookup of personal labels with name resolution, limit, and cursor pagination. The first page also returns shared label names (`shared_labels`), which have no ID.
 - **Create label** (`create_label`): Creates a new personal label with a name and optional color and favorite status (requires confirmation).
-- **Update label** (`update_label`): Renames a label or updates color or favorite status (requires confirmation).
-- **Delete label** (`delete_label`): Deletes a personal label and removes it from all associated tasks (requires confirmation).
+- **Update label** (`update_label`): Renames a personal label or updates its color or favorite status (requires confirmation). Shared labels can't be changed.
+- **Delete label** (`delete_label`): Deletes a personal label and removes it from all associated tasks (requires confirmation). Shared labels can't be deleted.
 
 ### Productivity
 - **Get productivity stats** (`get_productivity_stats`): Read-only lookup returning completed tasks count, daily/weekly goals, and karma.
@@ -55,15 +55,19 @@ Every action that changes data uses a confirmation card with a Cancel/Action foo
 
 | Connect Account | Create Task | Delete Confirmation |
 | :---: | :---: | :---: |
-| ![Connect Todoist card](ui_images/connect.png) | ![Create task confirmation card](ui_images/create_task.png) | ![Delete project confirmation card](ui_images/deletion.png) |
+| ![Connect Todoist card](ui_images/connect.png) | ![Create task confirmation card](ui_images/create_task/create_task_with_date&project.png) | ![Delete project confirmation card](ui_images/deletion.png) |
 
 | Update Task | Update Label | Get Active Tasks |
 | :---: | :---: | :---: |
-| ![Update task confirmation card](ui_images/update_task.png) | ![Update label confirmation card](ui_images/update_label.png) | ![Active tasks result card](ui_images/get_tasks.png) |
+| ![Update task confirmation card](ui_images/update_task_name.png) | ![Update label confirmation card](ui_images/update_label.png) | ![Active tasks result card](ui_images/get_tasks.png) |
 
 | Create Section |
 | :---: |
 | ![Create section confirmation card](ui_images/create_section.png) |
+
+| Create Task with Labels | Update Task Labels | Remove All Labels |
+| :---: | :---: | :---: |
+| ![Create task card with labels](ui_images/create_task/create_task_with_labels.png) | ![Update task card editing labels](ui_images/update_task_labels.png) | ![Update task card removing all labels](ui_images/update_task_removelabels.png) |
 
 - **Creation**: Task, project, section, and label creation share an editable `Name` field followed by a details summary. Due dates read like `Dec 17, 2026`. Projects, sections, and parent tasks show by name, never by raw ID.
 - **Updates**: Both update cards show the original name and an editable `New name`, prefilled with the current name. They differ in how they show the other fields:
@@ -72,6 +76,9 @@ Every action that changes data uses a confirmation card with a Cancel/Action foo
 - **Destructive actions**: Deletion confirmations display the item’s name and a warning explaining the consequences (e.g. deleting a project also deletes all containing sections and tasks).
 - **Read-only lookups**: Return glance cards with structured data without prompting for confirmation.
 - **Label operations**: `list_labels` reads labels with optional `limit` and `cursor`. Modifying labels is handled cleanly by dedicated `create_label`, `update_label`, and `delete_label` tools.
+- **Labels on tasks**: Cards never show a raw list. Create task shows the labels as text, with `(new)` after names that don't exist yet. Update task shows the current labels as text and an editable `Replace labels` field with one name per line; leaving it blank keeps the labels, and "remove all labels" shows `Labels: Will be removed`.
+  - **New labels**: When the user confirms, the server reads the personal and shared labels again and matches names regardless of case, using the stored spelling, so "Read" uses an existing `read`. Names that still don't exist are created as personal labels before the task is saved. Without this, Todoist would only attach the name to the task, and it would appear under Shared Labels.
+  - **Failures**: If a label can't be created, the task isn't saved. If the task save fails after a label was created, the error says the label still exists. The result lists any labels that were created.
 
 ## Architecture & Reliability
 
