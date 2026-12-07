@@ -4,6 +4,8 @@ Published link: https://api.voiceos.com/integration-share/sP1smIT5hsor/page (v2.
 
 The Upload File card now says “If the file already exists, upload stops unless Overwrite is on.” It shows the local file path once, an Overwrite toggle off by default, and the native Cancel / Upload File footer. The Windows native select, whose popup had unreadable white text and covered the footer, is gone.
 
+[Initial Windows default-off toggle screenshot](screenshots/qa-2026-12-06/upload-toggle-default-off-initial.png) shows the toggle and unobstructed footer. It predates the final copy edits, so the older help text and duplicate selected-file line are visible in that image. The final copy is verified in the manifest and local tests below.
+
 Live VoiceOS Preview used `C:\Users\prera\Documents\VoiceOS Dropbox overwrite QA.txt` and `/VoiceOS Review QA 01/overwrite-toggle-qa.txt`:
 
 1. Uploaded baseline text with `overwrite: false`: completed; Dropbox read back `VoiceOS Dropbox overwrite QA baseline 2026-12-06`.
