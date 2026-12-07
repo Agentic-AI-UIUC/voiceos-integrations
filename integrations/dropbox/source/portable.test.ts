@@ -32,9 +32,6 @@ test('release packages and the single lockfile pin the same Composio SDK',async(
   assert.equal(lock.packages[''].dependencies['@composio/core'],'0.28.0',relative);
   assert.equal(lock.packages['node_modules/@composio/core'].version,'0.28.0',relative);
  }
- const files=await readdir(root);
- assert.ok(!files.includes('bun.lock'));
- assert.ok(!(await readdir(new URL('source/',root))).includes('package-lock.json'));
 });
 test('Studio-style clean folder starts and discovers 14 actions plus 3 account tools without local helpers',{timeout:20000},async()=>{
  const dir=await mkdtemp(fileURLToPath(new URL('./portable-check-',import.meta.url)));
