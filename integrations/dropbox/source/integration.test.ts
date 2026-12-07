@@ -14,7 +14,7 @@ const downloads=join(homedir(),'Downloads');mkdirSync(downloads,{recursive:true}
 const directory=mkdtempSync(join(downloads,'dropbox-boundary-')),localFile=join(directory,'source.docx');writeFileSync(localFile,Buffer.from([80,75,3,4,0,255]));after(()=>rmSync(directory,{recursive:true,force:true}));
 const descriptor={name:'source.docx',mimetype:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',s3key:'staged/test-file'};
 const fileProperty={type:'object',file_uploadable:true,properties:{name:{type:'string'},mimetype:{type:'string'},s3key:{type:'string'}},required:['name','mimetype','s3key']};
-const samples:any={list_files:{path:''},search_files:{query:'report'},get_metadata:{path:'/a'},read_file:{path:'/a'},upload_file:{path:'/a',file:'/tmp/source.txt',mode:'add'},create_folder:{path:'/a'},copy_item:{from_path:'/a',to_path:'/b'},move_item:{from_path:'/a',to_path:'/b'},delete_item:{path:'/a'},list_revisions:{path:'/a'},restore_revision:{path:'/a',rev:'abc'},create_shared_link:{path:'/a'},list_shared_links:{},revoke_shared_link:{url:'https://www.dropbox.com/s/abc/a'}};
+const samples:any={list_files:{path:''},search_files:{query:'report'},get_metadata:{path:'/a'},read_file:{path:'/a'},upload_file:{path:'/a',file:'/tmp/source.txt',overwrite:false},create_folder:{path:'/a'},copy_item:{from_path:'/a',to_path:'/b'},move_item:{from_path:'/a',to_path:'/b'},delete_item:{path:'/a'},list_revisions:{path:'/a'},restore_revision:{path:'/a',rev:'abc'},create_shared_link:{path:'/a'},list_shared_links:{},revoke_shared_link:{url:'https://www.dropbox.com/s/abc/a'}};
 samples.upload_file.file=localFile;
 function fake(tool:any,data:any,opts:any={}) {
  const calls:any[]=[];
@@ -74,7 +74,7 @@ test('MCP discovery, manifest parity, confirmations, real error flag',async()=>{
  for(const t of tools){const m=manifest.tools.find((x:any)=>x.name===t.name);assert.equal(!!m.confirmation,t.write);assert.match(m.description,/Use when/);assert.ok(m.description.length<=100,t.name);assert.equal(m.inputSchema.type,'object');assert.deepEqual(Object.keys(m.inputSchema.properties).sort(),Object.keys(t.schema).sort());}
  for(const t of manifest.tools)assert.ok(t.description.length<=100,t.name);
  assert.match(manifest.tools.find((t:any)=>t.name==='upload_file').description,/existing local file/);
- assert.equal(manifest.tools.find((t:any)=>t.name==='upload_file').inputSchema.properties.mode.default,'add');
+ assert.equal(manifest.tools.find((t:any)=>t.name==='upload_file').inputSchema.properties.overwrite.default,false);
  assert.match(listed.tools.find(t=>t.name==='upload_file')!.description!,/allowed home folder/);
  const result=await c.callTool({name:'delete_item',arguments:{path:'/a'}});assert.equal(result.isError,true);
  }finally{await c.close();await server.close();}

@@ -51,7 +51,11 @@ export function mapArgs(tool:Tool,input:Record<string,any>,schema:any) {
   const p=schema.properties, args:Record<string,any>={};
   for(const [key,value] of Object.entries(input)) {
     if(value===undefined) continue;
-    if(key==='file' && tool.name==='upload_file') {
+    if(key==='overwrite' && tool.name==='upload_file') {
+      if(typeof value!=='boolean') throw new Error('Overwrite must be true or false; no execution attempted.');
+      if(!('mode' in p)) throw new Error('Pinned upload schema does not accept mode; no execution attempted.');
+      args.mode=value?'overwrite':'add';
+    } else if(key==='file' && tool.name==='upload_file') {
       args[uploadField(schema)]=value;
     } else if(tool.name==='search_files' && (key==='path'||key==='max_results') && !(key in p) && 'options' in p) {
       args.options={...args.options,[key]:value};
@@ -62,7 +66,13 @@ export function mapArgs(tool:Tool,input:Record<string,any>,schema:any) {
   }
   for(const key of ['autorename','allow_ownership_transfer','allow_shared_folder']) if(key in p) args[key]=false;
   // Dropbox add mode must conflict instead of silently renaming/overwriting.
-  if(tool.name==='upload_file' && 'strict_conflict' in p) args.strict_conflict=input.mode!=='overwrite';
+  if(tool.name==='upload_file') {
+    if(!('mode' in args)) {
+      if(!('mode' in p)) throw new Error('Pinned upload schema does not accept mode; no execution attempted.');
+      args.mode='add';
+    }
+    if('strict_conflict' in p) args.strict_conflict=args.mode!=='overwrite';
+  }
   if(input.from_path && input.to_path){const from=input.from_path.toLowerCase(),to=input.to_path.toLowerCase();if(from===to||to.startsWith(from+'/'))throw new Error('Destination must differ from the source and cannot be inside it.');}
   const validate=new Ajv({strict:false,allErrors:true,validateFormats:false}).compile(schema);
   if(!validate(args)) throw new Error(`Pinned ${tool.slug} input validation failed: ${JSON.stringify(validate.errors)}. No execution attempted.`);

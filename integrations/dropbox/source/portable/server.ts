@@ -411,8 +411,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 // source/catalog.ts
 import { z } from "zod";
 var VERSION = "20261101_00";
-var BUILD = "dropbox-composio-v29-qa-foreground-cards";
-var INTEGRATION_VERSION = "2.0.27";
+var BUILD = "dropbox-composio-v30-upload-toggle";
+var INTEGRATION_VERSION = "2.0.28";
 var path = z.string().refine((p) => p === "" || p.startsWith("/") && !p.endsWith("/") && !p.includes("//") && !/[\u0000-\u001f]/.test(p) && !p.split("/").some((s) => s === "." || s === ".."), "Use an absolute Dropbox path without control characters, dot segments, or a trailing slash");
 var item = path.refine((p) => p.length > 1, "A file or folder path is required; root is protected");
 var text = z.string().min(1);
@@ -422,7 +422,7 @@ var tools = [
   { name: "search_files", title: "Search files and folders", slug: "DROPBOX_FILES_SEARCH", schema: { query: text, path: path.optional(), max_results: limit }, collection: "matches", use: "find Dropbox files or folders by keyword", write: false },
   { name: "get_metadata", title: "Get file or folder metadata", slug: "DROPBOX_GET_METADATA", schema: { path: item }, use: "inspect Dropbox file or folder metadata", write: false },
   { name: "read_file", title: "Read a file", slug: "DROPBOX_READ_FILE", schema: { path: item }, use: "read a Dropbox file; Word .docx and UTF-8 plain text files return readable text, while other binary formats return a file reference", write: false },
-  { name: "upload_file", title: "Upload File", slug: "DROPBOX_UPLOAD_FILE", schema: { path: item, file: text.describe("Full existing local file path under your home Desktop, Documents, Downloads, Pictures, Movies, Videos, or Music folder, without surrounding quotes or brackets. Supports binary Word/PDF/image files up to 50 MiB; never invent a file reference."), mode: z.enum(["add", "overwrite"]).default("add") }, use: "upload an existing local file from an allowed home folder to Dropbox; overwrite requires explicit approval", write: true },
+  { name: "upload_file", title: "Upload File", slug: "DROPBOX_UPLOAD_FILE", schema: { path: item, file: text.describe("Full existing local file path under your home Desktop, Documents, Downloads, Pictures, Movies, Videos, or Music folder, without surrounding quotes or brackets. Supports binary Word/PDF/image files up to 50 MiB; never invent a file reference."), overwrite: z.boolean().default(false).describe("Use false unless the user explicitly asks to overwrite an existing file. False adds without replacing; true replaces the destination file.") }, use: "upload an existing local file from an allowed home folder to Dropbox; overwrite requires explicit approval", write: true },
   { name: "create_folder", title: "Create folder", slug: "DROPBOX_CREATE_FOLDER", schema: { path: item }, use: "create a Dropbox folder", write: true },
   { name: "copy_item", title: "Copy file or folder", slug: "DROPBOX_COPY_FILE_OR_FOLDER", schema: { from_path: item, to_path: item }, use: "copy a Dropbox file or folder to an exact destination", write: true },
   { name: "move_item", title: "Move file or folder", slug: "DROPBOX_MOVE_FILE_OR_FOLDER", schema: { from_path: item, to_path: item }, use: "move or rename a Dropbox file or folder", write: true },
@@ -745,7 +745,11 @@ function mapArgs(tool, input, schema) {
   const p = schema.properties, args = {};
   for (const [key, value] of Object.entries(input)) {
     if (value === void 0) continue;
-    if (key === "file" && tool.name === "upload_file") {
+    if (key === "overwrite" && tool.name === "upload_file") {
+      if (typeof value !== "boolean") throw new Error("Overwrite must be true or false; no execution attempted.");
+      if (!("mode" in p)) throw new Error("Pinned upload schema does not accept mode; no execution attempted.");
+      args.mode = value ? "overwrite" : "add";
+    } else if (key === "file" && tool.name === "upload_file") {
       args[uploadField(schema)] = value;
     } else if (tool.name === "search_files" && (key === "path" || key === "max_results") && !(key in p) && "options" in p) {
       args.options = { ...args.options, [key]: value };
@@ -755,7 +759,13 @@ function mapArgs(tool, input, schema) {
     }
   }
   for (const key of ["autorename", "allow_ownership_transfer", "allow_shared_folder"]) if (key in p) args[key] = false;
-  if (tool.name === "upload_file" && "strict_conflict" in p) args.strict_conflict = input.mode !== "overwrite";
+  if (tool.name === "upload_file") {
+    if (!("mode" in args)) {
+      if (!("mode" in p)) throw new Error("Pinned upload schema does not accept mode; no execution attempted.");
+      args.mode = "add";
+    }
+    if ("strict_conflict" in p) args.strict_conflict = args.mode !== "overwrite";
+  }
   if (input.from_path && input.to_path) {
     const from = input.from_path.toLowerCase(), to = input.to_path.toLowerCase();
     if (from === to || to.startsWith(from + "/")) throw new Error("Destination must differ from the source and cannot be inside it.");
@@ -857,15 +867,15 @@ async function startSetup() {
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
   }
-  const html = true ? `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect Dropbox · VoiceOS</title>\r
-<style>body{font:16px/1.5 system-ui;background:#f3f6fc;color:#172b4d;margin:8vh auto;padding:24px;max-width:560px}main{background:white;padding:32px;border-radius:20px;box-shadow:0 12px 48px #0061ff14}h1{margin-top:0;color:#0061ff}label{display:block;margin:16px 0}input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #b9c5dc;border-radius:8px;font:inherit}button,a{font:inherit}button{background:#0061ff;color:white;border:0;border-radius:8px;padding:10px 14px;cursor:pointer;margin:5px 3px}button:disabled{opacity:.5;cursor:wait}.secondary{background:#edf2fb;color:#172b4d}.danger{background:#b42318}#toast{padding:12px;border-radius:8px;margin-top:20px;overflow-wrap:anywhere}#toast.error{background:#fff0ee;color:#9c2019}#toast.ok{background:#e9f8ef;color:#126438}progress{width:100%}small{color:#52657e}</style>\r
-<main><h1>Connect Dropbox</h1><p>Link your account through Composio OAuth2. Your Dropbox password and tokens stay with Dropbox and Composio.</p>\r
-<label>Composio API key<input id="key" type="password" autocomplete="off"></label><small>Used in memory for setup. Save this key separately in VoiceOS integration preferences.</small>\r
-<label>Composio user ID (optional)<input id="user" autocomplete="off" placeholder="Leave blank to create one for this connection"></label>\r
-<label>Existing auth config ID (optional)<input id="authConfig" placeholder="Leave blank to create a Dropbox OAuth2 config"></label>\r
-<button id="connect">Connect Dropbox</button><button id="check" class="secondary">Check connection</button><button id="audit" class="secondary">Audit tool schemas</button><button id="disconnect" class="danger">Disconnect</button>\r
-<p><a id="authorize" hidden target="_blank" rel="noopener noreferrer">Continue to Dropbox authorization</a></p><progress hidden></progress><div id="toast" role="status" aria-live="polite"></div><p id="accountRow" hidden>Connected account ID: <output id="account"></output></p><small>No credentials are stored in this page. Disconnect removes the saved Composio connection; revoke app access in Dropbox settings if needed.</small></main>\r
-<script>const token='CSRF_TOKEN';for(const action of ['connect','check','audit','disconnect'])document.getElementById(action).onclick=async()=>{if(action==='disconnect'&&!confirm('Disconnect this Dropbox account from Composio? VoiceOS will lose access.'))return;const buttons=[...document.querySelectorAll('button')],progress=document.querySelector('progress'),toast=document.getElementById('toast');buttons.forEach(b=>b.disabled=true);progress.hidden=false;toast.className='';toast.textContent=action==='check'?'Checking Dropbox authorization…':'Contacting Composio…';try{const response=await fetch('/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Setup-Token':token},body:JSON.stringify(Object.fromEntries(['key','user','authConfig'].map(id=>[id,document.getElementById(id).value])))});const result=await response.json();if(!response.ok)throw Error(result.error||'Setup request failed');toast.textContent=result.message;toast.className='ok';if(result.account){document.getElementById('account').textContent=result.account;document.getElementById('accountRow').hidden=false;}if(action==='disconnect')document.getElementById('accountRow').hidden=true;if(result.url){const a=document.getElementById('authorize');a.href=result.url;a.hidden=false;a.click();}if(action==='check'||action==='disconnect')document.getElementById('authorize').hidden=true;}catch(e){toast.textContent=e.message;toast.className='error';}finally{buttons.forEach(b=>b.disabled=false);progress.hidden=true;}};</script></html>\r
+  const html = true ? `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect Dropbox · VoiceOS</title>
+<style>body{font:16px/1.5 system-ui;background:#f3f6fc;color:#172b4d;margin:8vh auto;padding:24px;max-width:560px}main{background:white;padding:32px;border-radius:20px;box-shadow:0 12px 48px #0061ff14}h1{margin-top:0;color:#0061ff}label{display:block;margin:16px 0}input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #b9c5dc;border-radius:8px;font:inherit}button,a{font:inherit}button{background:#0061ff;color:white;border:0;border-radius:8px;padding:10px 14px;cursor:pointer;margin:5px 3px}button:disabled{opacity:.5;cursor:wait}.secondary{background:#edf2fb;color:#172b4d}.danger{background:#b42318}#toast{padding:12px;border-radius:8px;margin-top:20px;overflow-wrap:anywhere}#toast.error{background:#fff0ee;color:#9c2019}#toast.ok{background:#e9f8ef;color:#126438}progress{width:100%}small{color:#52657e}</style>
+<main><h1>Connect Dropbox</h1><p>Link your account through Composio OAuth2. Your Dropbox password and tokens stay with Dropbox and Composio.</p>
+<label>Composio API key<input id="key" type="password" autocomplete="off"></label><small>Used in memory for setup. Save this key separately in VoiceOS integration preferences.</small>
+<label>Composio user ID (optional)<input id="user" autocomplete="off" placeholder="Leave blank to create one for this connection"></label>
+<label>Existing auth config ID (optional)<input id="authConfig" placeholder="Leave blank to create a Dropbox OAuth2 config"></label>
+<button id="connect">Connect Dropbox</button><button id="check" class="secondary">Check connection</button><button id="audit" class="secondary">Audit tool schemas</button><button id="disconnect" class="danger">Disconnect</button>
+<p><a id="authorize" hidden target="_blank" rel="noopener noreferrer">Continue to Dropbox authorization</a></p><progress hidden></progress><div id="toast" role="status" aria-live="polite"></div><p id="accountRow" hidden>Connected account ID: <output id="account"></output></p><small>No credentials are stored in this page. Disconnect removes the saved Composio connection; revoke app access in Dropbox settings if needed.</small></main>
+<script>const token='CSRF_TOKEN';for(const action of ['connect','check','audit','disconnect'])document.getElementById(action).onclick=async()=>{if(action==='disconnect'&&!confirm('Disconnect this Dropbox account from Composio? VoiceOS will lose access.'))return;const buttons=[...document.querySelectorAll('button')],progress=document.querySelector('progress'),toast=document.getElementById('toast');buttons.forEach(b=>b.disabled=true);progress.hidden=false;toast.className='';toast.textContent=action==='check'?'Checking Dropbox authorization…':'Contacting Composio…';try{const response=await fetch('/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Setup-Token':token},body:JSON.stringify(Object.fromEntries(['key','user','authConfig'].map(id=>[id,document.getElementById(id).value])))});const result=await response.json();if(!response.ok)throw Error(result.error||'Setup request failed');toast.textContent=result.message;toast.className='ok';if(result.account){document.getElementById('account').textContent=result.account;document.getElementById('accountRow').hidden=false;}if(action==='disconnect')document.getElementById('accountRow').hidden=true;if(result.url){const a=document.getElementById('authorize');a.href=result.url;a.hidden=false;a.click();}if(action==='check'||action==='disconnect')document.getElementById('authorize').hidden=true;}catch(e){toast.textContent=e.message;toast.className='error';}finally{buttons.forEach(b=>b.disabled=false);progress.hidden=true;}};</script></html>
 ` : await readFile(new URL("./setup.html", import.meta.url), "utf8");
   const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
