@@ -10,7 +10,7 @@ The root server.ts is the portable runtime: all local helpers are bundled. Keep 
 
 ## Development
 
-Run npm ci at the root and npm install --prefix source --no-package-lock for the test dependencies. The root package-lock.json is the only tracked lockfile. Run npm test for the regression suite, and npm run build to regenerate the root portable server and matching manifest. Rebuild after editing source/; changes there do not modify the deployed bundle automatically. Node 24 is required for the build scripts; the current VoiceOS install uses its built-in Node runtime.
+Run npm ci at the root and npm install --prefix source --no-package-lock for the test dependencies. The root package-lock.json is the only tracked lockfile; CI's Bun install may create an untracked bun.lock temporarily. Run npm test for the regression suite, and npm run build to regenerate the root portable server and matching manifest. Rebuild after editing source/; changes there do not modify the deployed bundle automatically. Node 24 is required for the build scripts; the current VoiceOS install uses its built-in Node runtime.
 
 ## Account setup
 
