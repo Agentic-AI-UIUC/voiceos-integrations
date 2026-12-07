@@ -259,7 +259,7 @@ describe("manifest and MCP contract", () => {
 });
 
 const operationCases: [string, string, JsonObject, JsonObject][] = [
-  ["create_task", "TODOIST_CREATE_TASK", { content: "Buy milk", due_date: "2026-11-02", priority: 3, project_id: "project_1", project_name: "Home", section_id: "section_1", section_name: "Errands", parent_id: "task_9", parent_name: "Groceries", labels: ["Food", "Shopping"], labels_text: "Food, Shopping" }, { content: "Buy milk", due_date: "2026-11-02", priority: 3, project_id: "project_1", section_id: "section_1", parent_id: "task_9", labels: ["Food", "Shopping"] }],
+  ["create_task", "TODOIST_CREATE_TASK", { content: "Buy milk", due_date: "2026-11-02", priority: 3, project_id: "project_1", project_name: "Home", section_id: "section_1", section_name: "Errands", parent_id: "task_9", parent_name: "Groceries" }, { content: "Buy milk", due_date: "2026-11-02", priority: 3, project_id: "project_1", section_id: "section_1", parent_id: "task_9" }],
   ["update_task", "TODOIST_UPDATE_TASK", { task_id: "task_1", content: "Updated task", target_name: "Previous title" }, { task_id: "task_1", content: "Updated task" }],
   ["close_task", "TODOIST_CLOSE_TASK_V1", { task_id: "task_1", target_name: "Buy milk" }, { task_id: "task_1" }],
   ["get_active_tasks", "TODOIST_GET_ALL_TASKS", { filter: "today", limit: 2, cursor: "next_tasks" }, { filter: "today", limit: 2, cursor: "next_tasks" }],
@@ -321,8 +321,40 @@ describe("real server routing through the real Composio SDK", () => {
     });
   });
 
+  test("matches existing labels case-insensitively and creates only new ones before writing the task", async () => {
+    const result = await invoke("create_task", { content: "Buy milk", labels: ["READ", "Errands", "groceries", "Groceries"], labels_text: "read, errands, groceries (new)" });
+    expect(result.isError).toBe(false);
+    expect(result.body.created_labels).toEqual(["groceries"]);
+    const slugs = operations().map(call => call.path.split("/").pop());
+    expect(slugs.slice(0, 2).sort()).toEqual(["TODOIST_LIST_LABELS", "TODOIST_LIST_SHARED_LABELS"]);
+    expect(slugs.slice(2)).toEqual(["TODOIST_CREATE_LABEL_V1", "TODOIST_CREATE_TASK"]);
+    expect(operations()[2].body?.arguments).toEqual({ name: "groceries" });
+    expect(operations()[3].body?.arguments).toEqual({ content: "Buy milk", labels: ["read", "errands", "groceries"] });
+  });
+
+  test("stops before writing the task when a new label cannot be created", async () => {
+    setScenario({ errors: { TODOIST_CREATE_LABEL_V1: "Label limit reached" } });
+    const result = await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", replace_labels: "groceries" });
+    expect(result.isError).toBe(true);
+    expect(operations().some(call => call.path.endsWith("/TODOIST_UPDATE_TASK"))).toBe(false);
+  });
+
+  test("says the new label still exists when the task write fails after creating it", async () => {
+    setScenario({ errors: { TODOIST_CREATE_TASK: "Todoist rejected the task" } });
+    const result = await invoke("create_task", { content: "Buy milk", labels: ["groceries"], labels_text: "groceries (new)" });
+    expect(result.isError).toBe(true);
+    expect(result.body.error).toStartWith(`The task wasn't saved, but the new label "groceries" was already created and still exists in Todoist.`);
+    expect(result.body.error).toContain("Todoist rejected the task");
+  });
+
+  test("clear_labels removes every label and cannot be combined with new labels", async () => {
+    expect((await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", clear_labels: true })).isError).toBe(false);
+    expect((await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", clear_labels: true, replace_labels: "Work" })).isError).toBe(true);
+    expect(operations().map(call => call.body?.arguments)).toEqual([{ task_id: "task_1", labels: [] }]);
+  });
+
   test("partial updates preserve labels and omit all unspecified fields", async () => {
-    await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", labels: [] });
+    await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", replace_labels: "[]" });
     expect(operations()[0].body?.arguments).toEqual({ task_id: "task_1", labels: [] });
   });
 
@@ -339,23 +371,26 @@ describe("real server routing through the real Composio SDK", () => {
 
   test("saves edited descriptions and preserves label boundaries and explicit clearing", async () => {
     expect((await invoke("update_task", {
-      task_id: "task_1", target_name: "Buy milk", description: "Line one\nLine two", current_labels: ["Home, office"], labels: "Home, office\nWork",
+      task_id: "task_1", target_name: "Buy milk", description: "Line one\nLine two", current_labels: "Home, office", replace_labels: "Home, office\nWork",
     })).isError).toBe(false);
-    expect((await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", labels: '["Home, office","Work"]' })).isError).toBe(false);
-    expect((await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", labels: "[]" })).isError).toBe(false);
+    expect((await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", replace_labels: '["Home, office","Work"]' })).isError).toBe(false);
+    expect((await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", replace_labels: "[]" })).isError).toBe(false);
     expect((await invoke("update_task", {
       task_id: "task_1", target_name: "Buy milk", due_date: "2026-11-13", clear_description: true,
     })).isError).toBe(false);
     expect((await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", description: "remove description" })).isError).toBe(false);
-    expect((await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", description: "Only edit", labels: "" })).isError).toBe(false);
-    expect((await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", labels: '["Work", 42]' })).isError).toBe(true);
-    expect(operations().map(call => call.body?.arguments)).toEqual([
+    expect((await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", description: "Only edit", replace_labels: "" })).isError).toBe(false);
+    expect((await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", replace_labels: '["Work", 42]' })).isError).toBe(true);
+    expect((await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", labels: ["Work"] })).isError).toBe(true);
+    expect((await invoke("update_task", { task_id: "task_1", target_name: "Buy milk", labels: ["Work"], replace_labels: "Work\nHome" })).isError).toBe(false);
+    expect(operations().filter(call => call.path.endsWith("/TODOIST_UPDATE_TASK")).map(call => call.body?.arguments)).toEqual([
       { task_id: "task_1", description: "Line one\nLine two", labels: ["Home, office", "Work"] },
       { task_id: "task_1", labels: ["Home, office", "Work"] },
       { task_id: "task_1", labels: [] },
       { task_id: "task_1", due_date: "2026-11-13", description: "" },
       { task_id: "task_1", description: "remove description" },
       { task_id: "task_1", description: "Only edit" },
+      { task_id: "task_1", labels: ["Work", "Home"] },
     ]);
   });
 
@@ -363,7 +398,8 @@ describe("real server routing through the real Composio SDK", () => {
     const result = await invoke("list_labels");
     expect(result.isError).toBe(false);
     expect(result.body.labels).toEqual([{ id: "label_1", name: "read", color: "red", is_favorite: false }]);
-    expect(operations()[0].body?.arguments).toEqual({});
+    expect(result.body.shared_labels).toEqual(["errands"]);
+    expect(operations().find(call => call.path.endsWith("/TODOIST_LIST_LABELS"))?.body?.arguments).toEqual({});
     expect(notifications).toHaveLength(0);
   });
 
@@ -375,7 +411,7 @@ describe("real server routing through the real Composio SDK", () => {
       color: label.color, is_favorite: String(label.is_favorite),
     });
     expect(result.isError).toBe(false);
-    expect(operations()[1].body?.arguments).toEqual({
+    expect(operations().find(call => call.path.endsWith("/TODOIST_UPDATE_LABEL_V1_SECOND"))?.body?.arguments).toEqual({
       label_id: "label_1", name: "reads", color: "red", is_favorite: false,
     });
   });
@@ -480,7 +516,7 @@ describe("result data and native cards", () => {
     ["list_projects", [{ id: "p_1", name: "Home", is_favorite: true }, { id: "p_2" }],
       [{ title: "Home", subtitle: "Favorite" }, { title: "Item" }]],
     ["list_labels", [{ id: "l_1", name: "Read", is_favorite: true }, { id: "l_2", name: "Work" }],
-      [{ title: "Read", subtitle: "Favorite" }, { title: "Work" }]],
+      [{ title: "Read", subtitle: "Favorite" }, { title: "Work" }, { title: "errands", subtitle: "Shared" }]],
     ["get_active_tasks", [
       { id: "t_1", content: "Send notes", due: { date: "2026-11-13" } },
       { id: "t_2", content: "Start draft", due: null },

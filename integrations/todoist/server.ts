@@ -20,7 +20,7 @@ const catalog: any = {
       "name": "create_task",
       "title": "Create task",
       "slug": "TODOIST_CREATE_TASK",
-      "description": "Create a Todoist task. Use when asked to add a task, reminder, or recurring task. Put scheduling in due_string or exactly one precise due field. For a specific due date without a time, use due_date in the format Nov 13, 2026. Resolve project, section, and parent task IDs using lookups and pass each one's name (project_name, section_name, parent_name) for the confirmation; never guess IDs. With labels, also pass labels_text, the labels joined with commas.",
+      "description": "Create a Todoist task. Use when asked to add a task, reminder, or recurring task. Put scheduling in due_string or exactly one precise due field. For a specific due date without a time, use due_date in the format Nov 13, 2026. Resolve project, section, and parent task IDs using lookups and pass each one's name (project_name, section_name, parent_name) for the confirmation; never guess IDs. With labels, check list_labels first, use the stored spelling, and pass labels_text with (new) after names that don't exist yet.",
       "readOnly": false,
       "inputSchema": {
         "type": "object",
@@ -51,7 +51,7 @@ const catalog: any = {
                 "Shopping"
               ]
             ],
-            "description": "The task's labels (list of names for personal/shared labels). Labels must already exist in Todoist; referencing non-existent labels may fail silently."
+            "description": "Label names for the task. Write each label as the user said it: if it matches a list_labels name ignoring case, use that stored spelling; otherwise keep the user's word exactly. Never pluralize, singularize, fix spelling, or swap in a similar existing label. Names that don't exist yet are created as personal labels when the user confirms."
           },
           "content": {
             "type": "string",
@@ -132,7 +132,7 @@ const catalog: any = {
             "type": "string",
             "minLength": 1,
             "title": "Labels text",
-            "description": "The labels joined with commas (e.g. Food, Shopping), for confirmation display only. Required whenever labels is set."
+            "description": "The labels joined with commas, with (new) after each name not found by list_labels (e.g. Food, Shopping (new)). If a new name is close to an existing label, such as a plural or a typo, say so: reads (new, you have read). For confirmation display only. Required whenever labels is set."
           },
           "project_name": {
             "type": "string",
@@ -215,7 +215,7 @@ const catalog: any = {
       "name": "update_task",
       "title": "Update task",
       "slug": "TODOIST_UPDATE_TASK",
-      "description": "Update an existing Todoist task. Find the exact task with get_active_tasks first. For the editable New name field, pass the requested name or prefill it with the current task name. Include other fields only for requested changes. For a specific due date without a time, use due_date in the format Nov 13, 2026. When changing labels, pass the current task labels separately for display if available. For a follow-up before approval, revise the pending update, preserve the selected task and other pending edits, and show the confirmation again.",
+      "description": "Update an existing Todoist task. Find the exact task with get_active_tasks first. For the editable New name field, pass the requested name or prefill it with the current task name. Include other fields only for requested changes. For a specific due date without a time, use due_date in the format Nov 13, 2026. When changing labels, check list_labels first and use the stored spelling; pass labels, the same names one per line in replace_labels, and the current task labels as current_labels. Names that don't exist yet are created when the user confirms. For a follow-up before approval, revise the pending update, preserve the selected task and other pending edits, and show the confirmation again.",
       "readOnly": false,
       "inputSchema": {
         "type": "object",
@@ -229,9 +229,11 @@ const catalog: any = {
             "anyOf": [{ "type": "array", "items": { "type": "string" } }, { "type": "string" }],
             "title": "Labels",
             "examples": [["Food", "Shopping"]],
-            "description": "Full list of existing label names to assign. For an add or remove request, start with the current task labels and change only the requested names. Omit this field to keep existing labels. Use [] only when explicitly removing every label. The confirmation editor also accepts one label per line."
+            "description": "Full list of label names to assign. Always send the same names in replace_labels too, which is what the card shows. For an add or remove request, start with the current task labels and change only the requested names. Write each label as the user said it: if it matches a list_labels name ignoring case, use that stored spelling; otherwise keep the user's word exactly. Never pluralize, singularize, fix spelling, or swap in a similar existing label. Names that don't exist yet are created as personal labels when the user confirms. Omit this field to keep existing labels. To remove every label, use clear_labels instead."
           },
-          "current_labels": { "type": "array", "items": { "type": "string" }, "description": "Current task labels from the lookup, for display only when changing labels." },
+          "replace_labels": { "type": "string", "description": "The same label names as labels, as text with one label per line (e.g. Food\nShopping). Required whenever labels is set; the card shows and edits this field." },
+          "clear_labels": { "type": "boolean", "description": "Set to true only when explicitly asked to remove every label from the task. Omit labels when using this option." },
+          "current_labels": { "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }], "description": "Current task labels from the lookup as text joined with commas (e.g. Food, Shopping), for display only when changing labels." },
           "content": {
             "type": "string",
             "title": "Content",
@@ -753,7 +755,7 @@ const catalog: any = {
       "title": "List Todoist labels",
       "readOnly": true,
       "slug": "TODOIST_LIST_LABELS",
-      "description": "Read personal Todoist labels and resolve label names into IDs. Use when asked to list labels or find an exact label before an update or deletion. Clarify duplicate names and follow next_cursor for more results. Use create_label, update_label, or delete_label for changes.",
+      "description": "Read Todoist labels and resolve label names into IDs. Returns personal labels (with IDs) and, on the first page, shared_labels (names only, no ID). Use before adding labels to a task or before an update or deletion. Clarify duplicate names and follow next_cursor for more personal labels. Use create_label, update_label, or delete_label for changes.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -810,7 +812,7 @@ const catalog: any = {
       "title": "Update label",
       "readOnly": false,
       "slug": "TODOIST_UPDATE_LABEL_V1_SECOND",
-      "description": "Update a personal Todoist label. Look up the exact label with list_labels and clarify ambiguous names. Prefill name, color, and is_favorite from the matched label, applying any changes the user requested. Pass is_favorite as the string true or false for the dropdown. For follow-ups before approval, preserve the other values on the pending card.",
+      "description": "Update a personal Todoist label. Shared labels have no ID and can't be changed here; say so plainly if asked. Look up the exact label with list_labels and clarify ambiguous names. Prefill name, color, and is_favorite from the matched label, applying any changes the user requested. Pass is_favorite as the string true or false for the dropdown. For follow-ups before approval, preserve the other values on the pending card.",
       "inputSchema": {
         "type": "object",
         "required": ["label_id", "target_name", "name", "color", "is_favorite"],
@@ -837,7 +839,7 @@ const catalog: any = {
       "name": "delete_label",
       "title": "Delete label",
       "slug": "TODOIST_DELETE_LABEL_V1",
-      "description": "Delete a personal Todoist label and remove it from every task that uses it. Use only when explicitly asked to delete a label. Resolve its exact ID and name with list_labels, clarify ambiguous names, and require confirmation. Tasks themselves are not deleted.",
+      "description": "Delete a personal Todoist label and remove it from every task that uses it. Shared labels have no ID and can't be deleted here; say so plainly if asked. Use only when explicitly asked to delete a label. Resolve its exact ID and name with list_labels, clarify ambiguous names, and require confirmation. Tasks themselves are not deleted.",
       "readOnly": false,
       "inputSchema": {
         "type": "object",
@@ -1342,6 +1344,11 @@ function normalizeConfirmationEdits(name: string, args: Record<string, any>) {
     throw new Error("Enter a description or ask VoiceOS to remove it.");
   }
   delete args.clear_description;
+  if (args.clear_labels === true) {
+    if (typeof args.labels === "string" && args.labels.trim()) throw new Error("Choose whether to replace or remove the labels.");
+    args.labels = [];
+  }
+  delete args.clear_labels;
   if (typeof args.labels !== "string") return;
   const labels = args.labels.trim();
   if (!labels) {
@@ -1391,6 +1398,68 @@ function validateArguments(name: string, args: Record<string, any>) {
   }
 }
 
+// Lookups and label creation run before the task write, so a failure here leaves the task untouched.
+async function executeStep(state: any, account: any, slug: string, args: Record<string, any>) {
+  let response;
+  try {
+    response = await api().tools.execute(slug, {
+      userId: state.userId, connectedAccountId: account.id, arguments: args, version: catalog.version,
+    }, { signal: AbortSignal.timeout(8000) });
+  } catch (error: any) {
+    if (isTimeout(error)) throw new Error("Todoist took too long to respond while checking labels. Nothing was changed; try again.");
+    throw error;
+  }
+  if (!response.successful) {
+    const detail = typeof response.error === "string" ? response.error : (response.error as any)?.message;
+    throw new Error(`Todoist could not check or create labels, so nothing was changed${detail ? `: ${detail}` : "."}`);
+  }
+  return response.data;
+}
+
+// Personal labels are objects with a name; shared labels are bare names.
+async function labelNames(state: any, account: any, slug: string, extra: Record<string, any> = {}) {
+  const names: string[] = [];
+  let cursor: string | undefined;
+  // shortcut: stops after 10 pages (2,000 labels); raise it if anyone has more.
+  for (let page = 0; page < 10; page++) {
+    const { items, nextCursor } = listPage(await executeStep(state, account, slug, { limit: 200, ...extra, ...(cursor ? { cursor } : {}) }), ["labels"]);
+    names.push(...items.map(item => typeof item === "string" ? item : item?.name).filter((name): name is string => typeof name === "string"));
+    if (!nextCursor) break;
+    cursor = nextCursor;
+  }
+  return names;
+}
+
+// Decides, for each requested label, which stored name to use and which names are new.
+// requested: names from the card, as typed. personal / shared: names Todoist already has.
+// Returns labels (the final list to save, no duplicates) and created (names to create as personal labels).
+function matchLabels(requested: string[], personal: string[], shared: string[]): { labels: string[]; created: string[] } {
+  // Personal first: if a name is both personal and shared, the personal spelling wins.
+  const stored = new Map<string, string>();
+  for (const name of [...shared, ...personal]) stored.set(name.trim().toLowerCase(), name);
+  const labels = new Map<string, string>();
+  const created: string[] = [];
+  for (const raw of requested) {
+    const name = raw.trim();
+    const key = name.toLowerCase();
+    if (!name || labels.has(key)) continue;
+    const match = stored.get(key);
+    if (match === undefined) created.push(name);
+    labels.set(key, match ?? name);
+  }
+  return { labels: [...labels.values()], created };
+}
+
+async function resolveLabels(state: any, account: any, requested: string[]) {
+  const [personal, shared] = await Promise.all([
+    labelNames(state, account, "TODOIST_LIST_LABELS"),
+    labelNames(state, account, "TODOIST_LIST_SHARED_LABELS", { omit_personal: true }),
+  ]);
+  const result = matchLabels(requested, personal, shared);
+  for (const name of result.created) await executeStep(state, account, "TODOIST_CREATE_LABEL_V1", { name });
+  return result;
+}
+
 function listPage(data: any, keys: string[], depth = 0): { items: any[]; nextCursor?: string } {
   if (Array.isArray(data)) return { items: data };
   if (depth < 4 && data && typeof data === "object") {
@@ -1421,7 +1490,7 @@ function formatTaskDueDate(due: { date?: string; timezone?: string | null } | nu
   }
 }
 
-function operationResult(tool: any, args: Record<string, any>, data: any) {
+function operationResult(tool: any, args: Record<string, any>, data: any, extras: { created_labels?: string[]; shared_labels?: string[] } = {}) {
   const listKeys: Record<string, string> = {
     list_projects: "projects", list_sections: "sections", get_active_tasks: "tasks", list_labels: "labels",
   };
@@ -1432,8 +1501,10 @@ function operationResult(tool: any, args: Record<string, any>, data: any) {
     const page = listPage(data, [entity]);
     payload[entity] = page.items;
     if (page.nextCursor) payload.next_cursor = page.nextCursor;
-    blocks[0].trailing = `${page.items.length} returned`;
-    if (page.items.length) {
+    const shared = extras.shared_labels ?? [];
+    if (extras.shared_labels) payload.shared_labels = shared;
+    blocks[0].trailing = `${page.items.length + shared.length} returned`;
+    if (page.items.length || shared.length) {
       const rows = page.items.slice(0, 6).map(item => {
         const due = entity === "tasks" ? formatTaskDueDate(item.due) : undefined;
         const isFavorite = (entity === "projects" || entity === "labels") && item.is_favorite === true;
@@ -1443,7 +1514,8 @@ function operationResult(tool: any, args: Record<string, any>, data: any) {
           ...(subtitle ? { subtitle } : {}),
         };
       });
-      blocks.push({ type: "list", rows });
+      rows.push(...shared.map(name => ({ title: name.slice(0, 60), subtitle: "Shared" })));
+      blocks.push({ type: "list", rows: rows.slice(0, 6) });
     } else blocks.push({ type: "keyValue", pairs: [["Results", "No items returned"]] });
     if (page.nextCursor) blocks.push({ type: "keyValue", pairs: [["More results", "Ask for the next page"]] });
   } else if (tool.name === "get_productivity_stats") {
@@ -1455,10 +1527,12 @@ function operationResult(tool: any, args: Record<string, any>, data: any) {
     blocks.push(items.length ? { type: "stats", items } : { type: "keyValue", pairs: [["Status", "Productivity statistics retrieved"]] });
   } else {
     payload.arguments = args;
+    if (extras.created_labels) payload.created_labels = extras.created_labels;
     const selected = args.target_name ?? args.content ?? args.name ?? args.task_id ?? args.project_id ?? args.section_id ?? args.label_id;
     blocks.push({ type: "keyValue", pairs: [
       ["Status", `${tool.title} succeeded`],
       ...(selected ? [["Item", String(selected).slice(0, 180)]] : []),
+      ...(extras.created_labels ? [["Created labels", extras.created_labels.join(", ").slice(0, 180)]] : []),
     ] });
   }
   return { content: [{ type: "text" as const, text: JSON.stringify({ ...payload, _voiceos_glance: { blocks } }) }] };
@@ -1477,6 +1551,11 @@ for (const tool of catalog.tools) {
           throw new Error(`${field} is required with ${id} and cannot be blank.`);
         }
       }
+      if (tool.name === "update_task") {
+        if (args.replace_labels !== undefined) args.labels = args.replace_labels;
+        else if (args.labels !== undefined) throw new Error("replace_labels is required with labels, so the card shows the labels being saved. Send the same names in replace_labels, one per line.");
+        delete args.replace_labels;
+      }
       normalizeConfirmationEdits(tool.name, args);
       if (tool.name === "update_task" && args.content === target_name) delete args.content;
       validateArguments(tool.name, args);
@@ -1485,34 +1564,57 @@ for (const tool of catalog.tools) {
       }
       const state = await load();
       const account = await requireAccount(state);
-      // A single selected action, no fallback tool names and no automatic OAuth.
-      let response;
+      const extras: { created_labels?: string[]; shared_labels?: string[] } = {};
+      if ((tool.name === "create_task" || tool.name === "update_task") && Array.isArray(args.labels) && args.labels.length) {
+        const { labels, created } = await resolveLabels(state, account, args.labels);
+        args.labels = labels;
+        if (created.length) extras.created_labels = created;
+      }
+      if (tool.name === "list_labels" && !args.cursor) {
+        extras.shared_labels = await labelNames(state, account, "TODOIST_LIST_SHARED_LABELS", { omit_personal: true });
+      }
       try {
-        response = await api().tools.execute(tool.slug, {
-          userId: state.userId, connectedAccountId: account.id,
-          arguments: args, version: catalog.version,
-        }, { signal: AbortSignal.timeout(20000) });
-      } catch (error: any) {
-        if (isTimeout(error)) {
-          throw new TodoistError("OUTCOME_UNKNOWN", tool.readOnly
-            ? "Todoist took too long to respond. Try the read request again."
-            : "Todoist did not return a final response in time. The change may have completed; check Todoist before retrying to avoid a duplicate.");
+        // A single selected action, no fallback tool names and no automatic OAuth.
+        let response;
+        try {
+          response = await api().tools.execute(tool.slug, {
+            userId: state.userId, connectedAccountId: account.id,
+            arguments: args, version: catalog.version,
+          }, { signal: AbortSignal.timeout(20000) });
+        } catch (error: any) {
+          if (isTimeout(error)) {
+            throw new TodoistError("OUTCOME_UNKNOWN", tool.readOnly
+              ? "Todoist took too long to respond. Try the read request again."
+              : "Todoist did not return a final response in time. The change may have completed; check Todoist before retrying to avoid a duplicate.");
+          }
+          throw error;
+        }
+        if (!response.successful) {
+          const detail = typeof response.error === "string" ? response.error
+            : (response.error as any)?.message ?? (response.error as any)?.detail ?? "Composio could not complete the selected Todoist operation.";
+          if (/revoked/i.test(detail) || (/expired|invalid|unauthoriz|authentication/i.test(detail) && /token|oauth|credential|authoriz|connection/i.test(detail))) {
+            state.needsReauthorization = true;
+            await save(state);
+          }
+          if (/revoked/i.test(detail)) throw new TodoistError("AUTH_REVOKED", 'Your Todoist authorization was revoked. Say "connect me to Todoist" to authorize again.', true);
+          if (/expired/i.test(detail) && /token|oauth|authoriz|connection/i.test(detail)) throw new TodoistError("AUTH_EXPIRED", 'Your Todoist authorization expired. Say "connect me to Todoist" to authorize again.', true);
+          if (/invalid|unauthoriz|authentication/i.test(detail) && /token|oauth|credential|authoriz|connection/i.test(detail)) throw new TodoistError("AUTH_REJECTED", 'Todoist rejected the saved authorization. Check your Todoist connection and authorize again if needed.', true);
+          throw new Error(detail);
+        }
+        return operationResult(tool, { ...args, ...(target_name ? { target_name } : {}) }, response.data, extras);
+      } catch (error) {
+        // shortcut: new labels stay in Todoist when the task write fails; clean them up if users find them confusing.
+        if (extras.created_labels && error instanceof Error) {
+          const many = extras.created_labels.length > 1;
+          const names = extras.created_labels.map(name => `"${name}"`).join(", ");
+          const created = `the new label${many ? "s" : ""} ${names} ${many ? "were" : "was"} already created and still exist${many ? "" : "s"} in Todoist.`;
+          // A timeout may still have saved the task, so only say "wasn't saved" when Todoist rejected it.
+          error.message = error instanceof TodoistError && error.code === "OUTCOME_UNKNOWN"
+            ? `${error.message} Also, ${created}`
+            : `The task wasn't saved, but ${created} ${error.message}`;
         }
         throw error;
       }
-      if (!response.successful) {
-        const detail = typeof response.error === "string" ? response.error
-          : (response.error as any)?.message ?? (response.error as any)?.detail ?? "Composio could not complete the selected Todoist operation.";
-        if (/revoked/i.test(detail) || (/expired|invalid|unauthoriz|authentication/i.test(detail) && /token|oauth|credential|authoriz|connection/i.test(detail))) {
-          state.needsReauthorization = true;
-          await save(state);
-        }
-        if (/revoked/i.test(detail)) throw new TodoistError("AUTH_REVOKED", 'Your Todoist authorization was revoked. Say "connect me to Todoist" to authorize again.', true);
-        if (/expired/i.test(detail) && /token|oauth|authoriz|connection/i.test(detail)) throw new TodoistError("AUTH_EXPIRED", 'Your Todoist authorization expired. Say "connect me to Todoist" to authorize again.', true);
-        if (/invalid|unauthoriz|authentication/i.test(detail) && /token|oauth|credential|authoriz|connection/i.test(detail)) throw new TodoistError("AUTH_REJECTED", 'Todoist rejected the saved authorization. Check your Todoist connection and authorize again if needed.', true);
-        throw new Error(detail);
-      }
-      return operationResult(tool, { ...args, ...(target_name ? { target_name } : {}) }, response.data);
   }));
 }
 

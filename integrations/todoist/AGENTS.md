@@ -74,6 +74,35 @@ Then in VoiceOS: Dashboard → Agent tab → Integration Studio → My
 Integrations → open **Todoist** → **Reload**. The agent sees your
 changes on its next turn — just talk to it.
 
+### Testing local edits in an installed copy (macOS)
+
+If Todoist was installed from a share link, VoiceOS runs its **own copy**
+of this folder and caches the manifest in its config. Restarting VoiceOS
+alone loads none of your edits. Patch the installed copy instead;
+reinstalling can lose the saved Composio connection.
+
+1. Find the install folder: in
+   `~/Library/Application Support/VoiceOS/config.json`, the
+   `installedIntegrations[]` entry whose `manifest.id` is
+   `com.voiceos.generated.composio-todoist` has a `dirPath`
+   (`.../VoiceOS/custom-mcps/composio-todoist-<suffix>/`).
+2. Back up `config.json` and that folder.
+3. Quit VoiceOS: `osascript -e 'quit app "VoiceOS"'`, then wait until
+   `pgrep -x VoiceOS` prints nothing.
+4. Sync this folder into the install folder, keeping the saved connection:
+   `rsync -a --exclude node_modules --exclude '.composio-auth*' --exclude '.env*' --exclude studio-meta.json ./ "<dirPath>/"`
+5. In `config.json`, replace that entry's `manifest` with the new
+   `voiceos.integration.json`. Check that `customMcpServers[].confirmTools`
+   still lists exactly the tools that have a `confirmation` card. The
+   file is tab-indented and must stay `0600`: write it to a temp file
+   in the same folder, `chmod 600`, then rename it over the original.
+6. `open -a VoiceOS`, then confirm the server runs from the install folder:
+   `pgrep -fl "bun-runtime/bun .*composio-todoist-.*/server.ts"`
+   (a plain `ps | grep` can match your own shell command).
+
+Never print `configValues` or `env` from `config.json`: they hold the
+user's keys.
+
 ## Definition of done
 
 - Manifest tools and server.ts registrations match exactly.
