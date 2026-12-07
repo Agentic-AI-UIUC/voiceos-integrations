@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.dropbox",
-  "version": "2.0.27",
+  "version": "2.0.28",
   "name": "Dropbox",
   "summary": "Find, read, upload, organize, version and share Dropbox files through Composio OAuth2.",
   "supportedPlatforms": [
@@ -146,13 +146,10 @@
             "minLength": 1,
             "description": "Full existing local file path under your home Desktop, Documents, Downloads, Pictures, Movies, Videos, or Music folder, without surrounding quotes or brackets. Supports binary Word/PDF/image files up to 50 MiB; never invent a file reference."
           },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "add",
-              "overwrite"
-            ],
-            "default": "add"
+          "overwrite": {
+            "type": "boolean",
+            "default": false,
+            "description": "Use false unless the user explicitly asks to overwrite an existing file. False adds without replacing; true replaces the destination file."
           }
         },
         "required": [
@@ -174,7 +171,7 @@
               "children": [
                 {
                   "type": "text",
-                  "text": "Add stops if the destination exists. Overwrite replaces its contents.",
+                  "text": "If the file already exists, upload stops unless Overwrite is on.",
                   "color": "muted"
                 },
                 {
@@ -190,25 +187,10 @@
                   "required": true
                 },
                 {
-                  "type": "text",
-                  "text": "Selected file: {{file}}",
-                  "color": "muted"
-                },
-                {
-                  "type": "select",
-                  "bind": "{{mode}}",
-                  "label": "Upload behavior",
-                  "value": "add",
-                  "options": [
-                    {
-                      "label": "Add (no replace)",
-                      "value": "add"
-                    },
-                    {
-                      "label": "Overwrite",
-                      "value": "overwrite"
-                    }
-                  ]
+                  "type": "toggle",
+                  "bind": "{{overwrite}}",
+                  "label": "Overwrite if the file exists",
+                  "value": false
                 }
               ]
             }
