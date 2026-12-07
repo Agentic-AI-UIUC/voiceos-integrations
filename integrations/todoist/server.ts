@@ -11,7 +11,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 // Composio owns OAuth, token storage/refresh, and Todoist requests.
 // This adapter only saves this installation's identity and connection reference.
-const server = new McpServer({ name: "composio-todoist", version: "1.0.17" });
+const server = new McpServer({ name: "composio-todoist", version: "1.0.18" });
 // BEGIN TOOL CATALOG
 const catalog: any = {
   "version": "20260731_00",
@@ -20,7 +20,7 @@ const catalog: any = {
       "name": "create_task",
       "title": "Create task",
       "slug": "TODOIST_CREATE_TASK",
-      "description": "Create a Todoist task. Use when asked to add a task, reminder, or recurring task. Put scheduling in due_string or exactly one precise due field. For a specific due date without a time, use due_date in the format Nov 13, 2026. Resolve project, section, and parent task IDs using lookups and pass each one's name (project_name, section_name, parent_name) for the confirmation; never guess IDs.",
+      "description": "Create a Todoist task. Use when asked to add a task, reminder, or recurring task. Put scheduling in due_string or exactly one precise due field. For a specific due date without a time, use due_date in the format Nov 13, 2026. Resolve project, section, and parent task IDs using lookups and pass each one's name (project_name, section_name, parent_name) for the confirmation; never guess IDs. With labels, also pass labels_text, the labels joined with commas.",
       "readOnly": false,
       "inputSchema": {
         "type": "object",
@@ -127,6 +127,12 @@ const catalog: any = {
               "Jan 21, 2026"
             ],
             "description": "Human-defined due date in arbitrary format. Accepts natural language expressions like 'tomorrow', 'next Monday at 3pm', 'in 2 hours', 'every Friday'. Also accepts formatted dates like 'Jan 21, 2026' or ISO dates like '2026-01-21'. Value is interpreted using local time. IMPORTANT: If the due string is in a language other than English (e.g., 'esta semana' in Portuguese, 'ma\u00f1ana' in Spanish, 'demain' in French), you MUST also set the due_lang field with the appropriate 2-letter language code (e.g., 'pt' for Portuguese, 'es' for Spanish, 'fr' for French, 'de' for German), otherwise the API will reject it with 'Invalid date format'. Do NOT include duration phrases like 'for X minutes' or 'for X days' in this field - use the separate duration and duration_unit fields instead. If duration is included, it will be automatically extracted and applied to the duration fields. Only one due_* field can be used at a time (except due_lang)."
+          },
+          "labels_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Labels text",
+            "description": "The labels joined with commas (e.g. Food, Shopping), for confirmation display only. Required whenever labels is set."
           },
           "project_name": {
             "type": "string",
@@ -1463,10 +1469,10 @@ for (const tool of catalog.tools) {
     title: tool.title, description: tool.description, inputSchema: z.object(inputShape(tool.inputSchema)).strict(),
     annotations: { readOnlyHint: tool.readOnly, destructiveHint: ["delete_project", "delete_section", "delete_label"].includes(tool.name), openWorldHint: true },
   }, async (input: Record<string, any>, extra) => withFeedback(tool.title, extra, async () => {
-      const { target_name, current_labels, project_name, section_name, parent_name, ...args } = input;
+      const { target_name, current_labels, project_name, section_name, parent_name, labels_text, ...args } = input;
       if (target_name !== undefined && !target_name.trim()) throw new Error("target_name cannot be blank.");
-      // Display-only names label their ID's card row, so an ID without its name would show a blank row.
-      for (const [id, field, value] of [["project_id", "project_name", project_name], ["section_id", "section_name", section_name], ["parent_id", "parent_name", parent_name]]) {
+      // Display-only names label their field's card row, so a field without its name would show a blank or raw row.
+      for (const [id, field, value] of [["project_id", "project_name", project_name], ["section_id", "section_name", section_name], ["parent_id", "parent_name", parent_name], ["labels", "labels_text", labels_text]]) {
         if (tool.inputSchema.properties?.[field] && (args[id] !== undefined || value !== undefined) && !value?.trim()) {
           throw new Error(`${field} is required with ${id} and cannot be blank.`);
         }

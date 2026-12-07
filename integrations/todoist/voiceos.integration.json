@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.composio-todoist",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "name": "Todoist",
   "summary": "Manage Todoist tasks, projects, sections, and labels through Composio OAuth.",
   "description": "Todoist account controls, task/project/section/label actions, and productivity statistics. Actions show consistent confirmation cards; lookups run without confirmation.",
@@ -60,7 +60,7 @@
     {
       "name": "connect_account",
       "title": "Connect Todoist",
-      "description": "Connect Todoist using Composio OAuth. Use when asked to connect or authorize Todoist. Verify a saved active connection; otherwise open browser authorization and immediately return pending with its link. To check or verify connection status without opening another tab, use connection_status.",
+      "description": "Connect your Todoist account by signing in through your browser.",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -100,7 +100,7 @@
     {
       "name": "connection_status",
       "title": "Todoist account",
-      "description": "Show Todoist connection status with an account status card. Use when asked about Todoist account settings, connection status, expired authorization, or account linking. Read only; does not start OAuth.",
+      "description": "Check whether your Todoist account is connected.",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -110,7 +110,7 @@
     {
       "name": "disconnect_account",
       "title": "Disconnect Todoist",
-      "description": "Disconnect this installation\u2019s saved Todoist account, revoke its authorization when supported, and clear its local account and pending-link references. Use only when explicitly asked to disconnect or unlink Todoist. Does not delete Todoist tasks or projects.",
+      "description": "Disconnect your Todoist account. Your tasks and projects stay in Todoist.",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -140,7 +140,7 @@
     {
       "name": "create_task",
       "title": "Create task",
-      "description": "Create a Todoist task. Use when asked to add a task, reminder, or recurring task. Put scheduling in due_string or exactly one precise due field. For a specific due date without a time, use due_date in the format Nov 13, 2026. Resolve project, section, and parent task IDs using lookups and pass each one's name (project_name, section_name, parent_name) for the confirmation; never guess IDs.",
+      "description": "Add a task to Todoist, with an optional due date, project, section, priority and labels.",
       "inputSchema": {
         "type": "object",
         "title": "CreateTaskRequest",
@@ -247,6 +247,12 @@
             ],
             "description": "Human-defined due date in arbitrary format. Accepts natural language expressions like 'tomorrow', 'next Monday at 3pm', 'in 2 hours', 'every Friday'. Also accepts formatted dates like 'Jan 21, 2026' or ISO dates like '2026-01-21'. Value is interpreted using local time. IMPORTANT: If the due string is in a language other than English (e.g., 'esta semana' in Portuguese, 'ma\u00f1ana' in Spanish, 'demain' in French), you MUST also set the due_lang field with the appropriate 2-letter language code (e.g., 'pt' for Portuguese, 'es' for Spanish, 'fr' for French, 'de' for German), otherwise the API will reject it with 'Invalid date format'. Do NOT include duration phrases like 'for X minutes' or 'for X days' in this field - use the separate duration and duration_unit fields instead. If duration is included, it will be automatically extracted and applied to the duration fields. Only one due_* field can be used at a time (except due_lang)."
           },
+          "labels_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Labels text",
+            "description": "The labels joined with commas (e.g. Food, Shopping), for confirmation display only. Required whenever labels is set."
+          },
           "project_name": {
             "type": "string",
             "minLength": 1,
@@ -343,7 +349,7 @@
                     { "type": "keyValue", "visibleIf": "{{due_datetime}}", "rows": [{ "label": "Due time", "value": "{{due_datetime}}" }] },
                     { "type": "keyValue", "visibleIf": "{{due_lang}}", "rows": [{ "label": "Scheduling language", "value": "{{due_lang}}" }] },
                     { "type": "keyValue", "visibleIf": "{{priority}}", "rows": [{ "label": "Priority", "value": "{{priority}}" }] },
-                    { "type": "keyValue", "visibleIf": "{{labels}}", "rows": [{ "label": "Labels", "value": "{{labels}}" }] },
+                    { "type": "keyValue", "visibleIf": "{{labels}}", "rows": [{ "label": "Labels", "value": "{{labels_text}}" }] },
                     { "type": "keyValue", "visibleIf": "{{project_id}}", "rows": [{ "label": "Project", "value": "{{project_name}}" }] },
                     { "type": "keyValue", "visibleIf": "{{section_id}}", "rows": [{ "label": "Section", "value": "{{section_name}}" }] },
                     { "type": "keyValue", "visibleIf": "{{parent_id}}", "rows": [{ "label": "Parent task", "value": "{{parent_name}}" }] },
@@ -365,7 +371,7 @@
     {
       "name": "update_task",
       "title": "Update task",
-      "description": "Update an existing Todoist task. Find the exact task with get_active_tasks first. For the editable New name field, pass the requested name or prefill it with the current task name. Include other fields only for requested changes. For a specific due date without a time, use due_date in the format Nov 13, 2026. When changing labels, pass the current task labels separately for display if available. For a follow-up before approval, revise the pending update, preserve the selected task and other pending edits, and show the confirmation again.",
+      "description": "Change a task's name, description, due date, priority, duration, deadline or labels.",
       "inputSchema": {
         "type": "object",
         "title": "UpdateTaskRequest",
@@ -569,7 +575,7 @@
     {
       "name": "close_task",
       "title": "Complete task",
-      "description": "Complete a Todoist task. Use when asked to finish or check off a task. Find its ID with get_active_tasks. Recurring tasks advance to their next occurrence instead of permanently completing.",
+      "description": "Mark a Todoist task as complete. A recurring task moves to its next date.",
       "inputSchema": {
         "type": "object",
         "title": "CloseTaskV1Request",
@@ -621,7 +627,7 @@
     {
       "name": "get_active_tasks",
       "title": "Get active tasks",
-      "description": "Read incomplete Todoist tasks. Use for a task list, tasks due today, overdue tasks, or finding IDs before updating or completing a task. Use valid Todoist filter syntax and follow next_cursor for more results. Does not retrieve completed tasks.",
+      "description": "Find your open Todoist tasks, filtered by date, project, label, priority or keyword.",
       "inputSchema": {
         "type": "object",
         "title": "GetAllTasksRequest",
@@ -687,7 +693,7 @@
     {
       "name": "create_project",
       "title": "Create project",
-      "description": "Create a Todoist project or subproject. Resolve the parent ID with list_projects, pass its name as parent_name, and clarify duplicate names. For a follow-up before approval, revise the pending project, preserve its other fields, and show the confirmation again.",
+      "description": "Create a new Todoist project, optionally inside another project.",
       "inputSchema": {
         "type": "object",
         "title": "TodoistCreateProject2Request",
@@ -837,7 +843,7 @@
     {
       "name": "delete_project",
       "title": "Delete project",
-      "description": "Delete a Todoist project and its contents. Use only when explicitly asked to delete a project. First resolve its exact ID and name using list_projects. Clarify ambiguous names before proposing deletion.",
+      "description": "Delete a Todoist project with all of its sections and tasks.",
       "inputSchema": {
         "type": "object",
         "title": "TodoistDeleteProject2Request",
@@ -901,7 +907,7 @@
     {
       "name": "create_section",
       "title": "Create section",
-      "description": "Create a section inside an existing Todoist project. Use when asked to add a section. Resolve the project ID with list_projects and pass its name as project_name before proposing the action.",
+      "description": "Add a section to a Todoist project.",
       "inputSchema": {
         "type": "object",
         "title": "CreateSectionV1Request",
@@ -980,7 +986,7 @@
     {
       "name": "delete_section",
       "title": "Delete section",
-      "description": "Delete a Todoist section and its tasks. Use only when explicitly asked to delete a section. Resolve its exact ID using list_sections within the selected project; clarify ambiguity.",
+      "description": "Delete a section from a Todoist project, along with its tasks.",
       "inputSchema": {
         "type": "object",
         "title": "DeleteSection2Request",
@@ -1044,7 +1050,7 @@
     {
       "name": "get_productivity_stats",
       "title": "Get productivity stats",
-      "description": "Read Todoist productivity statistics. Use for karma, completion totals, daily or weekly completion history, and productivity questions. Report only values returned by Todoist.",
+      "description": "Show your Todoist karma and how many tasks you completed each day and week.",
       "inputSchema": {
         "type": "object",
         "title": "GetProductivityStatsRequest",
@@ -1055,7 +1061,7 @@
     {
       "name": "list_projects",
       "title": "List Todoist projects",
-      "description": "Read Todoist projects. Use when asked to show projects or to resolve project names into IDs before an approved action. Names may repeat: clarify ambiguous matches. Follow next_cursor for more results.",
+      "description": "List your Todoist projects.",
       "inputSchema": {
         "type": "object",
         "title": "GetAllProjectsRequest",
@@ -1077,7 +1083,7 @@
     {
       "name": "list_sections",
       "title": "List Todoist sections",
-      "description": "Read Todoist sections, optionally restricted to a project ID. Use when asked for sections or to find the exact section ID before an approved action. Follow next_cursor for more results.",
+      "description": "List the sections in your Todoist projects.",
       "inputSchema": {
         "type": "object",
         "title": "ListSectionsRequest",
@@ -1115,7 +1121,7 @@
     {
       "name": "list_labels",
       "title": "List Todoist labels",
-      "description": "Read personal Todoist labels and resolve label names into IDs. Use when asked to list labels or find an exact label before an update or deletion. Clarify duplicate names and follow next_cursor for more results. Use create_label, update_label, or delete_label for changes.",
+      "description": "List your personal Todoist labels.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1144,7 +1150,7 @@
     {
       "name": "create_label",
       "title": "Create label",
-      "description": "Create a personal Todoist label. For a follow-up before approval, revise the pending label, preserve its other fields, and show the confirmation again.",
+      "description": "Create a personal Todoist label.",
       "inputSchema": {
         "type": "object",
         "required": ["name"],
@@ -1215,7 +1221,7 @@
     {
       "name": "update_label",
       "title": "Update label",
-      "description": "Update a personal Todoist label. Look up the exact label with list_labels and clarify ambiguous names. Prefill name, color, and is_favorite from the matched label, applying any changes the user requested. Pass is_favorite as the string true or false for the dropdown. For follow-ups before approval, preserve the other values on the pending card.",
+      "description": "Rename a personal Todoist label or change its color or favorite status.",
       "inputSchema": {
         "type": "object",
         "required": ["label_id", "target_name", "name", "color", "is_favorite"],
@@ -1293,7 +1299,7 @@
     {
       "name": "delete_label",
       "title": "Delete label",
-      "description": "Delete a personal Todoist label and remove it from every task that uses it. Use only when explicitly asked to delete a label. Resolve its exact ID and name with list_labels, clarify ambiguous names, and require confirmation. Tasks themselves are not deleted.",
+      "description": "Delete a personal Todoist label and remove it from every task. The tasks stay.",
       "inputSchema": {
         "type": "object",
         "title": "DeleteLabelV1Request",
