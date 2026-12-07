@@ -17,6 +17,8 @@ The same local Word file and earlier Dropbox destination had identical Dropbox c
 
 After publishing, the share page displayed v2.0.28. VoiceOS installed the share-link package in `shared-integrations/sP1smIT5hsor`. Its manifest and package both reported 2.0.28 and 17 tools. Installed dependency versions were `@composio/core` 0.28.0, `ajv` 8.17.1, `mammoth` 1.13.0, and `yauzl` 3.4.0. The verification command and output were:
 
+The shared `server.ts`, `package.json`, and `widgetKit.ts` match the PR byte for byte after line-ending normalization. VoiceOS reordered fields in the published manifest and removed the toggle's explicit `value: false`; with that host normalization accounted for, its parsed manifest matches the PR. The live card was observed off by default when overwrite was not requested.
+
 ```text
 node scripts/verify-installed.mjs 'C:\Users\prera\AppData\Roaming\VoiceOS\shared-integrations\sP1smIT5hsor'
 C:\Users\prera\AppData\Roaming\VoiceOS\shared-integrations\sP1smIT5hsor: version 2.0.28 matches manifest/package/MCP; exact pins (@composio/core, ajv, mammoth, yauzl), portable startup, 14 Dropbox actions plus 3 account tools, 2-field fallback setup and missing-key handling passed
