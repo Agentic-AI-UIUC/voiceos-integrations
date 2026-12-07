@@ -54,7 +54,7 @@ export function detailTime(value?: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString("en-US", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 }
 
-const server = new McpServer({ name: "calcom-composio", version: "1.1.1" });
+const server = new McpServer({ name: "calcom-composio", version: "1.1.2" });
 const ACCENT = "#292929";
 
 // --- Icons ---
@@ -1019,7 +1019,7 @@ server.registerTool(
       bookingId: z.string().min(1).describe("Booking UID to cancel (the id returned by get_bookings)."),
       title: z.string().min(1).describe("Exact meeting title from get_bookings, verified before execution."),
       startTime: z.string().min(1).describe("Exact current start time with timezone from get_bookings."),
-      startTimeLabel: z.string().optional().describe("Copy startTimeLabel from get_bookings for the confirmation card."),
+      startTimeLabel: z.string().min(1).describe("Copy startTimeLabel from get_bookings for the confirmation card."),
       attendeeName: z.string().optional().describe("Attendee name for confirmation."),
       reason: z.string().optional().describe("Cancellation reason."),
     } as any,
@@ -1027,7 +1027,7 @@ server.registerTool(
   async (args: any) => {
     try {
       const c = getComposio();
-      if (args.startTimeLabel !== undefined && args.startTimeLabel !== bookingTimeLabel(args.startTime)) throw new Error("Booking time changed. Refresh the booking before cancelling.");
+      if (args.startTimeLabel !== bookingTimeLabel(args.startTime)) throw new Error("Booking time changed. Refresh the booking before cancelling.");
       await verifyBooking(c, args, "startTime");
       const raw = await c.run("CAL_CANCEL_BOOKING_VIA_UID", {
         bookingUid: args.bookingId.trim(),

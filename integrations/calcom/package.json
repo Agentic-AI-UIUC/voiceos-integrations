@@ -1,6 +1,6 @@
 {
   "name": "calcom-composio",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "description": "Manage Cal.com bookings, event types, and availability via Composio OAuth2.",
   "type": "module",
