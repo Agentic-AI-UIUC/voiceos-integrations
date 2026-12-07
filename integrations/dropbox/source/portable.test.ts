@@ -19,22 +19,22 @@ test('all writes stay foreground so confirmation cards and multi-step requests c
  assert.equal(manifest.tools.find((item:any)=>item.name==='read_file').execution?.mode,'background');
 });
 
-test('release packages and lockfiles pin the same Composio SDK',async()=>{
+test('release packages and the single lockfile pin the same Composio SDK',async()=>{
  const root=new URL('../',import.meta.url);
  for(const relative of ['package.json','source/package.json','source/portable/package.json']){
   const pkg=JSON.parse(await readFile(new URL(relative,root),'utf8'));
   assert.equal(pkg.version,INTEGRATION_VERSION,relative);
   assert.equal(pkg.dependencies['@composio/core'],'0.28.0',relative);
  }
- for(const relative of ['package-lock.json','source/package-lock.json']){
+ for(const relative of ['package-lock.json']){
   const lock=JSON.parse(await readFile(new URL(relative,root),'utf8'));
   assert.equal(lock.version,INTEGRATION_VERSION,relative);
   assert.equal(lock.packages[''].dependencies['@composio/core'],'0.28.0',relative);
   assert.equal(lock.packages['node_modules/@composio/core'].version,'0.28.0',relative);
  }
- const bun=await readFile(new URL('bun.lock',root),'utf8');
- assert.match(bun,/"@composio\/core": "0\.28\.0"/);
- assert.match(bun,/"@composio\/core": \["@composio\/core@0\.28\.0"/);
+ const files=await readdir(root);
+ assert.ok(!files.includes('bun.lock'));
+ assert.ok(!(await readdir(new URL('source/',root))).includes('package-lock.json'));
 });
 test('Studio-style clean folder starts and discovers 14 actions plus 3 account tools without local helpers',{timeout:20000},async()=>{
  const dir=await mkdtemp(fileURLToPath(new URL('./portable-check-',import.meta.url)));

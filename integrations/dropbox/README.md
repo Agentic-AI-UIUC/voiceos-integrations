@@ -10,7 +10,7 @@ The root server.ts is the portable runtime: all local helpers are bundled. Keep 
 
 ## Development
 
-Run npm install at the root and npm install --prefix source. Run npm test for the regression suite, and npm run build to regenerate the root portable server and matching manifest. Rebuild after editing source/; changes there do not modify the deployed bundle automatically. Node 24 is required for the build scripts; the current VoiceOS install uses its built-in Node runtime.
+Run npm ci at the root and npm install --prefix source --no-package-lock for the test dependencies. The root package-lock.json is the only tracked lockfile. Run npm test for the regression suite, and npm run build to regenerate the root portable server and matching manifest. Rebuild after editing source/; changes there do not modify the deployed bundle automatically. Node 24 is required for the build scripts; the current VoiceOS install uses its built-in Node runtime.
 
 ## Account setup
 
@@ -20,19 +20,18 @@ A local OAuth setup screen is embedded in the portable server. From the integrat
 
 ## Deployment
 
-Updating repository files does not update VoiceOS automatically. Back up the selected installed folder and deploy the root runtime files, preserving its generated identity and runtime. VoiceOS also caches the installed manifest separately, so its displayed version and action count must match the new manifest. Do not copy credentials or a complete user config into this repository. See REPAIR-NOTES.md for the previous packaging and cache regressions.
+Updating repository files does not update VoiceOS automatically. Back up the selected installed folder and deploy the root runtime files, preserving its generated identity and runtime. VoiceOS also caches the installed manifest separately, so its displayed version and action count must match the new manifest. Do not copy credentials or a complete user config into this repository.
 
 Historical 2.0.2 and 2.0.3 checks covered early reads, feedback, and startup. The later Windows 2.0.10 run exercised all 14 tools; the 2.0.11 limit-10 revisions fix has separate live evidence in [the QA report](docs/QA-2026-11-10.md).
 
 ## Canonical source and maintenance
 
-This folder is the canonical Dropbox checkout. See CONSOLIDATION.md for the comparison with the former excel/dropbox-work directory. Edit source/, then run npm run build and npm test here.
+This folder is the canonical Dropbox checkout. Edit source/, then run npm run build and npm test here.
 
 After building, reusable maintenance commands are:
 
 - node scripts/deploy-portable.mjs "<installed Dropbox folder>" — backs up and deploys the portable release.
 - node scripts/verify-installed.mjs "<installed Dropbox folder>" — checks startup, version and 17-tool manifest parity. Set DROPBOX_QA_RUNTIME to the bundled Bun executable only when that runtime exists.
-- node scripts/repair-installed-record.mjs — dry-run comparison of the cached installed manifest; --apply requires VoiceOS fully stopped and creates a backup. Credentials and unrelated settings are preserved.
 
 Do not commit generated credential/account state or VoiceOS config backups.
 
@@ -51,4 +50,4 @@ Version 2.0.6 reads text from .docx documents up to 20 MiB. Ask Read a file norm
 
 ## Current native confirmations and live QA
 
-All eight Dropbox writes and both account mutations use native card roots with Cancel and action-specific confirmation. Upload uses a native Add/Overwrite select and the same footer actions as the other writes. Uploads accept existing local files only under Desktop, Documents, Downloads, Pictures, Movies/Videos, or Music in the user's home folder. The choice sends the exact `mode` edit through VoiceOS's confirmation bridge; the server still validates it as `add` or `overwrite`. All other write-card arguments are free-form paths, revision IDs, or links. Revision IDs and raw ISO dates remain in model data but not visible result cards. See [live QA evidence](docs/QA-2026-11-10.md). VoiceOS QA passed all 14 Dropbox actions on Mac and Windows; the 2.0.27 card and execution changes still need live verification. Upload notifications identify phases, not measured byte percentages.
+All eight Dropbox writes and both account mutations use native card roots with Cancel and action-specific confirmation. Upload uses a native Overwrite toggle, off by default, and the same footer actions as the other writes. Uploads accept existing local files only under Desktop, Documents, Downloads, Pictures, Movies/Videos, or Music in the user's home folder. VoiceOS passes an edited `overwrite` value through the confirmation bridge; the server treats a missing value as false. All other write-card arguments are free-form paths, revision IDs, or links. Revision IDs and raw ISO dates remain in model data but not visible result cards. See [live QA evidence](docs/QA-2026-11-10.md) and [upload toggle QA](docs/QA-2026-12-06-UPLOAD-TOGGLE.md). VoiceOS QA passed all 14 Dropbox actions on Mac and Windows. Upload notifications identify phases, not measured byte percentages.
