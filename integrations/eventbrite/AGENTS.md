@@ -4,16 +4,16 @@
 
 ## VoiceOS contract
 
-- Register each manifest tool in `server.ts` with matching names and inputs. Descriptions tell the voice agent when to use a tool. Resolve named events with `list_events` and verify the confirmed event name before writing.
+- Register each manifest tool in `server.ts` with matching names and inputs. Descriptions tell the voice agent when to use a tool. Resolve named events with `find_event` and verify the confirmed event name before writing.
 - Every write has a native `confirmation` card with exactly one confirm and one cancel action in its footer. Every `{{arg}}` binding must exist in the input schema. The server uses the approved edits. Card text fields can submit blank strings and numbers as strings. Keep `editedText()` as a factory so MCP emits inline field schemas. Keep update-event visibility and online settings voice-only so untouched card controls cannot apply changes.
 - Create and update schedule changes go through `prepare_create_event` or `prepare_update_event`. Cards display the server-formatted local range as read-only. Change times by voice and prepare a new card. The server validates the preview against a 15-minute, single-use draft and writes the stored values.
 - Return model-readable data plus `_voiceos_glance.blocks`. Use at most three blocks, six list rows, and 60 characters per title. Use native `header`, `list`, `stats`, and `keyValue` blocks for event results. Keep attendee and buyer emails out of cards.
 - Writes use `withFeedback` for progress and notification. Reads have neither a confirmation card nor a write toast. An accepted write with an unexpected response shape uses `written()` so it cannot prompt an unsafe retry. Never retry a write automatically.
-- Use `executeAction` for provider actions and keep the allowlist aligned with the spec. Composio owns OAuth and refresh. The only network permission is `backend.composio.dev`. Long-running tools use background execution, and secrets come from the required password preference `COMPOSIO_API_KEY`. Write diagnostics to stderr and redact credentials.
+- Keep the 10 `executeAction` slugs aligned with the spec. Ticket writes use the Composio proxy and open their cards directly. Composio owns OAuth and refresh. The only network permission is `backend.composio.dev`. Long-running tools use background execution, and secrets come from the required password preference `COMPOSIO_API_KEY`. Write diagnostics to stderr and redact credentials.
 
 ## Refresh an installed copy on macOS
 
-VoiceOS runs the installed copy at `~/Library/Application Support/VoiceOS/custom-mcps/composio-eventbrite/`. It also reads cached tool definitions from `~/Library/Application Support/VoiceOS/config.json`. Installation and refresh steps below follow the Monday.com workflow. Live Eventbrite verification is still pending.
+VoiceOS runs the installed copy at `~/Library/Application Support/VoiceOS/custom-mcps/composio-eventbrite/`. It also reads cached tool definitions from `~/Library/Application Support/VoiceOS/config.json`.
 
 1. From `integrations/eventbrite/`, run `bun install`, `bun test`, and `bun build server.ts --target=bun --packages=external >/dev/null`. If Bun is missing from the shell, use `/Applications/VoiceOS.app/Contents/Resources/bun-runtime/bun`.
 2. Quit VoiceOS with `osascript -e 'tell application "VoiceOS" to quit'`. Wait until `pgrep -fl '^/Applications/VoiceOS.app/Contents/MacOS/VoiceOS$'` returns no match.
@@ -63,5 +63,5 @@ VoiceOS runs the installed copy at `~/Library/Application Support/VoiceOS/custom
 
    Keep backups local because the config contains credentials. Preserve local `.env` files and `~/.voiceos/eventbrite-composio-user.json`. If dependencies changed, also back up and copy `package.json` and `bun.lock`, then run `bun install` in the installed folder before reopening. To roll back, quit VoiceOS and restore the backed-up files and config.
 
-4. Reopen with `env -u ELECTRON_RUN_AS_NODE open -a /Applications/VoiceOS.app`. Check that MCP `tools/list` against the installed server exposes the 14 manifest tools. Tool discovery requires no Composio key.
-5. Check live browser OAuth and saved status in VoiceOS. Try a read, then edit a draft or ticket confirmation on a disposable event. Verify that blank optional fields stay absent and edited numeric fields submit correctly. Check how Composio wraps live read, success, and rejected-write responses. Verify Publish and Cancel warnings and result feedback on a disposable event with the appropriate authorization. The offline suite covers these paths with fixtures.
+4. Reopen with `env -u ELECTRON_RUN_AS_NODE open -a /Applications/VoiceOS.app`. Check that MCP `tools/list` against the installed server exposes the 17 manifest tools. Tool discovery requires no Composio key.
+5. Live VoiceOS checks covered connection, event list/get/create/update, and ticket list/create/update/hide and type switches. Remaining checks are orders and attendees with real data, plus Publish and Cancel warnings and result feedback on a disposable event.

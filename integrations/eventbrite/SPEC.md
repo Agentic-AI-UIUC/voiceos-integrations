@@ -1,13 +1,12 @@
 # Eventbrite integration: first-pass spec
 
-Status: draft for review. Owner: orchestrator (Opus 5.5). Coder: gpt6.2 sol.
+Live verification status is in the [README](README.md#platform-and-setup).
 
 ## Goal
 
 A VoiceOS integration in `integrations/eventbrite/` that lets the voice agent
 create, manage and publish Eventbrite events through Composio (OAuth2,
 Composio-managed auth). First pass: all tools, account flow, offline tests.
-The user then tests against a real Eventbrite account.
 
 ## References (read before coding)
 
@@ -58,6 +57,7 @@ tools never do.
 | `connection_status` | (Composio account) | no | uiCallable; shows Connect/Disconnect |
 | `disconnect_account` | (Composio delete) | yes | uiCallable |
 | `list_events` | `EVENTBRITE_LIST_ORGANIZATION_EVENTS` | no | |
+| `find_event` | `EVENTBRITE_LIST_ORGANIZATION_EVENTS` | no | search by name |
 | `get_event` | `EVENTBRITE_GET_EVENT` | no | `expand=venue,ticket_classes` |
 | `get_attendees` | `EVENTBRITE_LIST_EVENT_ATTENDEES` | no | per event |
 | `get_orders` | `EVENTBRITE_LIST_EVENT_ORDERS` | no | per event |
@@ -65,24 +65,25 @@ tools never do.
 | `create_event` | `EVENTBRITE_CREATE_EVENT` | yes | creates a **draft** |
 | `prepare_update_event` | `EVENTBRITE_GET_EVENT` | no | validates target and prepares the confirmation |
 | `update_event` | `EVENTBRITE_UPDATE_EVENT` | yes | |
-| `create_ticket_class` | `EVENTBRITE_CREATE_TICKET_CLASS` | yes | |
+| `list_ticket_classes` | `EVENTBRITE_LIST_TICKET_CLASSES` | no | availability, IDs and names |
+| `create_ticket_class` | Composio proxy | yes | Free, Paid or Donation |
+| `update_ticket_class` | Composio proxy | yes | edit or hide a class |
 | `publish_event` | `EVENTBRITE_PUBLISH_EVENT` | yes | high-impact warning |
 | `cancel_event` | `EVENTBRITE_CANCEL_EVENT` | yes | high-impact, cannot be undone |
 
 Internal only (never a manifest tool): `EVENTBRITE_LIST_USER_ORGANIZATIONS`,
-used to resolve `organization_id`. The agent never sees the other 80+
-Eventbrite tools. Only the slugs above are called (tests assert this).
+used to resolve `organization_id`. The server allowlists 10 Composio action slugs.
 
 ### Shared behaviour
 
-- **Organization**: `list_events` and `prepare_create_event` resolve the org through
+- **Organization**: `list_events`, `find_event` and `prepare_create_event` resolve the org through
   `LIST_USER_ORGANIZATIONS`. One org: use it. Several: take an optional
   `organization_id` input; if it's missing, return the org list (read result,
   no write) so the agent can ask the user. Cache the org id in memory per process.
-- **Finding events**: descriptions tell the agent to call `list_events`
-  first when the user names an event.
+- **Finding events**: `find_event` returns exact names first, then names containing the query.
+  For a vague reference, the agent may reuse the event the user is working on.
 - **Stale or wrong-target guard**: `prepare_update_event`, `publish_event`,
-  `cancel_event`, and `create_ticket_class` take `event_id` and a display arg
+  `cancel_event`, and both ticket writes take `event_id` and a display arg
   `event_name`. The server reads the event and compares the live name,
   ignoring case and whitespace differences. `update_event` rechecks the
   target stored in the reviewed draft before writing.
@@ -98,10 +99,9 @@ Eventbrite tools. Only the slugs above are called (tests assert this).
   them into `{html}` (description newlines become `<br>`).
 - **Money**: `price` is a decimal in major units (e.g. `25` or `12.50`). The
   server converts it to Eventbrite's `"USD,2500"` using the event's currency.
-  `price` omitted or 0 means free.
+  Paid tickets require a positive price.
 - **Feedback**: every write shows a progress message while running, then a
-  `notify` success or failure (the "toast"), and a glance card. Reads show a
-  glance card only. Same mechanism as todoist's `withFeedback`.
+  `notify` success or failure (the "toast"), and a glance card. List and detail reads show a glance card. Search and preparation return data only. Same mechanism as todoist's `withFeedback`.
 - **Errors**: throw honest errors. Map Eventbrite and Composio errors to plain
   messages: 401 / expired / revoked → "Eventbrite connection expired. Say
   'connect me to Eventbrite' to reconnect." Never fabricate success. Redact
@@ -157,9 +157,14 @@ paused turn on a spoken revision, so the agent cannot rely on the old
 drops pending cards, and confirming an update clears the event's other cards. The server writes the drafted values, verifies the target again, and
 reports the updated fields.
 
-**create_ticket_class**: `event_id`, `event_name`, `name`, `price?`,
-`quantity_total`, `description?`, `maximum_quantity?`. Card: editable name,
-price, quantity.
+**create_ticket_class** takes the event ID and name, ticket name, type and quantity.
+Only name and description are editable. Optional rows for price, sales dates and
+per-order limits appear when set.
+
+**update_ticket_class** takes the event and class IDs and names. The card identifies
+both targets and lists only requested changes. To revise it, cancel and call again
+with all changes. For a deletion request, offer to hide the class with
+`visibility: Hidden` and wait for the user to agree.
 
 **publish_event**: `event_id`, `event_name`. Card: event name, warning that it
 goes live publicly and attendees can buy tickets, and a confirm button labeled
@@ -192,7 +197,7 @@ Monday-style harness. Required coverage:
 ## Done when (first pass)
 
 - `bun install && bun test` passes from `integrations/eventbrite/`.
-- `bun server.ts` starts and lists exactly the 14 tools.
+- `bun server.ts` starts and lists exactly the 17 tools.
 - README and AGENTS.md written. Changes are local commits only; nothing is pushed.
 
 ## Out of scope (first pass)
@@ -208,7 +213,21 @@ discounts, `dist/` build, Windows verification.
 2. No unpublish. Once an event is live, VoiceOS can only cancel it.
 3. Helper tools are fine: if a flow genuinely needs a small read/helper tool
    (like monday's prepare helpers), add it and list it in the README tools
-   table. Don't add new Eventbrite *actions* beyond the 9 approved ones.
+   table. Don't add new Eventbrite *actions* beyond the 10 allowlisted slugs.
 4. Times are read-only on create and update confirmation cards. Ask by voice
    to change a time and prepare a new preview before confirming. Update cards
    list only the requested changes, read-only, like Todoist's update cards.
+5. Ticket creation and updates each use one confirmed tool. The VoiceOS cloud
+   agent skips ticket preparation steps, so its schema check rejects a write that
+   expects prepared arguments.
+6. Composio's ticket write actions strip `donation` and `hidden`. Use
+   `composio.tools.proxyExecute` only for `POST /v3/events/{id}/ticket_classes/`
+   (create) and `POST /v3/events/{id}/ticket_classes/{class_id}/` (update).
+   Both paths require the `/v3` prefix.
+7. For a $0 ticket, use Free and send `free: true`. Switching from Paid to
+   Free or Donation clears the old price with `cost: "<CUR>,0"`. Switching
+   from Donation to Paid or Free sends `donation: false` and `quantity_total`.
+8. Ticket sales dates accept `Dec 11, 2026 8:00 PM` or `YYYY-MM-DDTHH:mm`
+   in the event timezone. On creation, sales end defaults to the event start.
+   The per-order maximum is sent as `maximum_quantity`. Total quantity cannot
+   drop below the number already sold.
