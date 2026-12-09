@@ -1,0 +1,19 @@
+{
+  "name": "voiceos-integration-docs",
+  "private": true,
+  "scripts": {
+    "start": "docusaurus start",
+    "build": "docusaurus build"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@docusaurus/core": "3.10.2",
+    "@docusaurus/plugin-content-docs": "3.10.2",
+    "@docusaurus/preset-classic": "3.10.2",
+    "fast-glob": "^3.3.3",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}
