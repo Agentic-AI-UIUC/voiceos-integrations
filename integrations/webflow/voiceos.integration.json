@@ -73,7 +73,7 @@
                   {
                       "name":  "publish_site",
                       "title":  "Publish site",
-                      "description":  "Use when the user asks to publish a specific site. Ask whether to publish to staging or named custom domains each time. Never infer a live destination.",
+                      "description":  "Use when the user asks to publish a Webflow site to a reviewed destination.",
                       "inputSchema":  {
                                           "type":  "object",
                                           "properties":  {
@@ -191,7 +191,7 @@
                   {
                       "name":  "create_collection_item",
                       "title":  "Create collection item",
-                      "description":  "Use when the user asks to create an item in a specific CMS collection. Via Composio OAuth2. Read the collection schema first and use field slugs.",
+                      "description":  "Use when the user asks to create a Webflow CMS item in a collection.",
                       "inputSchema":  {
                                           "type":  "object",
                                           "properties":  {
@@ -266,7 +266,7 @@
                   {
                       "name":  "update_collection_item",
                       "title":  "Update collection item",
-                      "description":  "Use when the user asks to edit a specific CMS item. Via Composio OAuth2. Read the collection schema first and use field slugs.",
+                      "description":  "Use when the user asks to edit a specific Webflow CMS item.",
                       "inputSchema":  {
                                           "type":  "object",
                                           "properties":  {
@@ -484,7 +484,7 @@
                   {
                       "name":  "update_page_content",
                       "title":  "Update page content",
-                      "description":  "Use when the user asks to update a Webflow page title, slug, SEO title or description, or Open Graph metadata. For an SEO description request, set seo.description. This is the approved page update action.",
+                      "description":  "Use when the user asks to edit Webflow page metadata, SEO, or Open Graph settings.",
                       "inputSchema":  {
                                           "type":  "object",
                                           "properties":  {

@@ -34,6 +34,7 @@ test("every write has a confirmation and no read has one", () => {
     const entry = manifest.tools.find((item: any) => item.name === tool.name);
     assert.equal(Boolean(entry.confirmation), tool.write, tool.name);
     assert.match(entry.description, /Use when the user/i);
+    assert.ok(entry.description.length <= 100, `${tool.name} description exceeds VoiceOS Actions panel limit`);
     if (tool.write) {
       const roles = entry.confirmation.root.footer[0].items.map((item: any) => item.role);
       assert.deepEqual(roles.sort(), ["cancel", "confirm"]);
