@@ -3,6 +3,3 @@ node_modules/
 .env.*
 !.env.example
 .DS_Store
-/website/node_modules/
-/website/build/
-/website/.docusaurus/

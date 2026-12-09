@@ -1,7 +1,7 @@
 # Before starting an integration
 
 :::note[Sample]
-If we used this for VoiceOS, this would be the page every agent reads before starting an integration. The root `AGENTS.md` points agents here automatically.
+If we used this for VoiceOS, this would be the page every agent reads before starting an integration. Teams adopting this workflow could link here from their root `AGENTS.md`.
 :::
 
 Read the [VoiceOS bug log](general/pitfalls.md) first, plus the bug log of any integration you build on, such as [Eventbrite](eventbrite/pitfalls.md). The [brief and review templates](../workflow/agent-team.md) help agree on scope, checks, and review criteria; the multi-agent setup there is optional.
