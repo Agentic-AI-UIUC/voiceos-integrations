@@ -24,7 +24,7 @@ Round 3 is over, so this was a trial for future projects. The Markdown content i
 
 Keep the docs as Markdown in the repo, in the structure this sample uses, and update them in the same PR as the code. When you hit a bug while building an integration, add its entry in that integration's PR. No separate docs PR, no announcement: every new branch starts from `main`, so the next person and their agents get it automatically.
 
-## This only works if PRs merge quickly
+## This only works if PRs merge quickly!!!
 
 Docs in the repo are only as current as `main`. Right now they would sit in unmerged PRs:
 
