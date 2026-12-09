@@ -567,7 +567,7 @@ test("list_ticket_classes follows the cursor, maps prices and local dates, and f
   expect(body.ticket_classes[0]).toMatchObject({ type: "free", price: null, sales_start: null, sales_end: null });
   expect(body.ticket_classes[1]).toEqual({
     id: "2", name: "VIP", type: "paid", price: "$5.00", quantity_sold: 3, sale_state: "On sale", sold: 3, total: 10, remaining: 7,
-    on_sale_status: "AVAILABLE", sales_start: "Fri, Dec 4 at 6:00 PM CST", sales_end: "Sat, Dec 5 at 6:30 PM CST",
+    on_sale_status: "AVAILABLE", sales_start: "Fri, Dec 4, 6:00 PM CST", sales_end: "Sat, Dec 5, 6:30 PM CST",
     minimum_quantity: 1, maximum_quantity: 2, hidden: false,
   });
   expect(body.ticket_classes[2]).toMatchObject({ type: "donation", price: null, remaining: 4, hidden: true });

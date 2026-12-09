@@ -1160,7 +1160,8 @@ function timePreview(startUtc: string, endUtc: string, timeZone: string) {
     timeZone, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
     ...(showYear ? { year: "numeric" } : {}),
   });
-  const range = format.formatRange(start, end).replace(/\s/g, " ");
+  // ICU versions differ on "Dec 4 at 6:00 PM" vs "Dec 4, 6:00 PM"; always use the comma like event ranges.
+  const range = format.formatRange(start, end).replace(/\s/g, " ").replace(" at ", ", ");
   const zone = (date: Date) => format.formatToParts(date).find(part => part.type === "timeZoneName")?.value;
   const startZone = zone(start);
   // ICU can omit the start zone when the clocks change during a same-day range.
