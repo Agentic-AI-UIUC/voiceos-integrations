@@ -862,7 +862,8 @@ async function listTicketClasses({ event_id, event_name }: z.infer<typeof eventT
     const start = formatSaleTime(ticket.sales_start);
     return {
       id: ticket.id, name: ticket.name, type, price: type === "paid" ? ticket.cost?.display ?? null : null,
-      quantity_sold: sold, sale_state: ticketSaleState(ticket, start), sold, total, remaining: Math.max(0, total - sold), on_sale_status: ticket.on_sale_status ?? null,
+      // Eventbrite reports draft-event tickets as available, but nobody can buy them until the event is published.
+      quantity_sold: sold, sale_state: event.status === "draft" ? "Not on sale (draft)" : ticketSaleState(ticket, start), sold, total, remaining: Math.max(0, total - sold), on_sale_status: ticket.on_sale_status ?? null,
       sales_start: start, sales_end: formatSaleTime(ticket.sales_end),
       minimum_quantity: ticket.minimum_quantity ?? null, maximum_quantity: ticket.maximum_quantity ?? null,
       hidden: ticket.hidden,
@@ -1460,9 +1461,11 @@ async function createTicketClass(input: z.infer<typeof createTicketClassSchema>)
   const ticket_class = await executeTicketRequest(event_id, {
     ...pricing.fields, name, description, quantity_total, sales_start, sales_end, minimum_quantity, maximum_quantity,
   });
-  const details = [type.toLowerCase(), pricing.price, `${quantity_total} ${quantity_total === 1 ? "spot" : "spots"}`].filter(Boolean).join(", ");
-  const message = `Created the ${name} ticket class (${details}) for ${event.name?.text || event_name}.`;
-  const status = [type, pricing.price, `${quantity_total} ${quantity_total === 1 ? "ticket" : "tickets"}`].filter(Boolean).join(" · ");
+  const summary = [type.toLowerCase(), pricing.price, `${quantity_total} ${quantity_total === 1 ? "spot" : "spots"}`].filter(Boolean).join(", ");
+  const message = `Created the ${name} ticket class (${summary}) for ${event.name?.text || event_name}.`;
+  const details = [type, pricing.price, `${quantity_total} ${quantity_total === 1 ? "ticket" : "tickets"}`].filter(Boolean).join(" · ");
+  const named = `${cardText(name)} ticket created: ${details}`;
+  const status = named.length <= statusLimit ? named : `Ticket created: ${details}`;
   return { data: { event_id, ticket_class, message }, blocks: statusGlance(cardTitle(name), status) };
 }
 

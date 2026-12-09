@@ -605,6 +605,28 @@ test("list_ticket_classes stops if Eventbrite repeats a cursor", async () => {
   expect(actionCalls()).toHaveLength(3);
 });
 
+test("list_ticket_classes shows draft-event tickets as not on sale", async () => {
+  save();
+  const ticket = {
+    id: "1", name: "VIP", free: true, donation: false, hidden: false, quantity_sold: 0, quantity_total: 10,
+    on_sale_status: "AVAILABLE", minimum_quantity: 1, maximum_quantity: null, sales_start: null, sales_end: null,
+  };
+  scenario({ actionDataBySlug: {
+    EVENTBRITE_GET_EVENT: { raw_response: { ...exampleEvent, status: "draft" } },
+    EVENTBRITE_LIST_TICKET_CLASSES: wrappedPage("ticket_classes", [ticket]).raw_response,
+  } });
+  const { body } = await invoke("list_ticket_classes", undefined, ticketTarget);
+  expect(body.ticket_classes[0].sale_state).toBe("Not on sale (draft)");
+  expect(body._voiceos_glance.blocks[1].pairs[0]).toEqual(["VIP", "Not on sale (draft) · 0/10 sold · Free"]);
+});
+
+test("create_ticket_class names a short ticket in its status", async () => {
+  save();
+  scenario({ actionData: exampleEvent, proxyStatus: 201, proxyData: exampleTicket });
+  const { body } = await invoke("create_ticket_class", undefined, { ...targetInput, type: "Free", name: "VIP", quantity_total: 5 });
+  expect(body._voiceos_glance.blocks[1]).toEqual({ type: "keyValue", pairs: [["Status", "VIP ticket created: Free · 5 tickets"]] });
+});
+
 test("list_ticket_classes checks the event name before reading tickets", async () => {
   save();
   scenario({ actionDataBySlug: ticketEventData });
@@ -906,7 +928,7 @@ test("create_ticket_class accepts the live free-ticket request and ends sales at
   expect(await invoke("create_ticket_class", undefined, {
     ...targetInput, type: "Free", name: "General Admission", quantity_total: 10,
   })).toMatchObject({ isError: false, body: {
-    _voiceos_glance: { blocks: [expect.anything(), { type: "keyValue", pairs: [["Status", "Free · 10 tickets"]] }] },
+    _voiceos_glance: { blocks: [expect.anything(), { type: "keyValue", pairs: [["Status", "Ticket created: Free · 10 tickets"]] }] },
   } });
   expect(notifications).toEqual([]);
   expect(proxyCalls()).toHaveLength(1);
