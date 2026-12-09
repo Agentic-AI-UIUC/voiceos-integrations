@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.composio-eventbrite",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Eventbrite",
   "summary": "Connect and manage your Eventbrite account link through Composio OAuth.",
   "icon": "icon.svg",

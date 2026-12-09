@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 
-const server = new McpServer({ name: "composio-eventbrite", version: "1.0.0" });
+const server = new McpServer({ name: "composio-eventbrite", version: "1.0.1" });
 const toolkit = "eventbrite";
 const allowedActions = new Set([
   "EVENTBRITE_LIST_ORGANIZATION_EVENTS",
