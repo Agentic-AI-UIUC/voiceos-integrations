@@ -17,6 +17,8 @@ export type Scenario = {
   actionData?: Record<string, unknown>;
   actionDataBySlug?: Record<string, Record<string, unknown>>;
   organizationPages?: Record<string, Record<string, unknown>>;
+  attendeePages?: Record<string, Record<string, unknown>>;
+  orderPages?: Record<string, Record<string, unknown>>;
   eventPages?: Record<string, Record<string, unknown>>;
   ticketClassPages?: Record<string, Record<string, unknown>>;
   proxyStatus?: number;
@@ -55,7 +57,7 @@ const actions = new Set([
   "EVENTBRITE_LIST_EVENT_ATTENDEES", "EVENTBRITE_LIST_EVENT_ORDERS",
   "EVENTBRITE_LIST_TICKET_CLASSES",
   "EVENTBRITE_CREATE_EVENT", "EVENTBRITE_UPDATE_EVENT",
-  "EVENTBRITE_PUBLISH_EVENT", "EVENTBRITE_CANCEL_EVENT", "EVENTBRITE_LIST_USER_ORGANIZATIONS",
+  "EVENTBRITE_PUBLISH_EVENT", "EVENTBRITE_UNPUBLISH_EVENT", "EVENTBRITE_CANCEL_EVENT", "EVENTBRITE_LIST_USER_ORGANIZATIONS",
 ]);
 
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -107,6 +109,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       const organizationPage = slug === "EVENTBRITE_LIST_USER_ORGANIZATIONS"
         ? config.organizationPages?.[body?.arguments?.continuation]
         : undefined;
+      const attendeePage = slug === "EVENTBRITE_LIST_EVENT_ATTENDEES" ? config.attendeePages?.[body?.arguments?.continuation] : undefined;
+      const orderPage = slug === "EVENTBRITE_LIST_EVENT_ORDERS" ? config.orderPages?.[body?.arguments?.continuation] : undefined;
       const eventPage = slug === "EVENTBRITE_LIST_ORGANIZATION_EVENTS"
         ? config.eventPages?.[body?.arguments?.continuation]
         : undefined;
@@ -118,7 +122,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
         : respond({
           successful: !config.actionError,
           error: config.actionError ?? null,
-          data: organizationPage ?? eventPage ?? ticketClassPage ?? config.actionDataBySlug?.[slug] ?? config.actionData ?? { id: "123" },
+          data: attendeePage ?? orderPage ?? organizationPage ?? eventPage ?? ticketClassPage ?? config.actionDataBySlug?.[slug] ?? config.actionData ?? { id: "123" },
         });
     }
   }

@@ -36,7 +36,6 @@
       "description": "Connect Eventbrite through Composio OAuth. Use when asked to connect, authorize, or reconnect Eventbrite. Verify a saved connection or open browser authorization and return pending. Only report connected when connected=true.",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
       "execution": { "mode": "background", "estimatedDurationMs": 12000 },
-      "uiCallable": true,
       "confirmation": {
         "schemaVersion": 1,
         "root": {
@@ -56,15 +55,13 @@
       "name": "connection_status",
       "title": "Eventbrite account",
       "description": "Show whether Eventbrite is connected. Use when asked about the saved account, connection status, or browser approval.",
-      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
-      "uiCallable": true
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
     },
     {
       "name": "disconnect_account",
       "title": "Disconnect Eventbrite",
       "description": "Remove this installation's saved and pending Eventbrite connections from Composio. Use when explicitly asked to disconnect or unlink Eventbrite.",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
-      "uiCallable": true,
       "confirmation": {
         "schemaVersion": 1,
         "root": {
@@ -83,12 +80,13 @@
     {
       "name": "list_events",
       "title": "List Eventbrite events",
-      "description": "Use when the user asks to browse Eventbrite events. If the result lists organizations, ask which one to use and pass its organization_id. For the next page, reuse the filters and organization_id with next_continuation as continuation.",
+      "description": "Use when the user asks to browse Eventbrite events. Use change_organization only when the user asks for another organization. Otherwise reuse the saved choice. If the result lists organizations, ask which one to use and pass its organization_id. For the next page, reuse the filters and organization_id with next_continuation as continuation.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "status": { "type": "string", "enum": ["live", "draft", "started", "ended", "canceled", "all"], "default": "all" },
           "time_filter": { "type": "string", "enum": ["current_future", "past", "all"], "default": "current_future" },
+          "change_organization": { "type": "boolean" },
           "organization_id": { "type": "string", "minLength": 1 },
           "continuation": { "type": "string", "minLength": 1 }
         },
@@ -98,11 +96,12 @@
     {
       "name": "find_event",
       "title": "Find Eventbrite event",
-      "description": "Use this silent lookup to get event_id and event_name by name before calling any per-event tool. If several events match, ask which one. If the result lists organizations, ask which one to use and search again with its organization_id.",
+      "description": "Use this silent lookup to get event_id and event_name by name before calling any per-event tool. If several events match, ask which one. Use change_organization only when the user asks for another organization. Otherwise reuse the saved choice. If the result lists organizations, ask which one to use and search again with its organization_id.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "name": { "type": "string", "minLength": 1 },
+          "change_organization": { "type": "boolean" },
           "organization_id": { "type": "string", "minLength": 1 }
         },
         "required": ["name"],
@@ -125,13 +124,12 @@
     {
       "name": "get_attendees",
       "title": "Get Eventbrite attendees",
-      "description": "Use when the user asks for the attendee list or check-ins for an Eventbrite event. Call find_event to find the event_id when the user names the event. For the next page, reuse the filters with next_continuation as continuation.",
+      "description": "Use to count how many people registered or checked in. Always call this tool to get current numbers, even if you answered a similar question earlier, because registrations and check-ins change. This tool does not return names or emails. For a specific person, ask the user to check Eventbrite on the web. Call find_event to find the event_id when the user names the event.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "event_id": { "type": "string", "minLength": 1 },
-          "status": { "type": "string", "enum": ["attending", "not_attending", "all"] },
-          "continuation": { "type": "string", "minLength": 1 }
+          "status": { "type": "string", "enum": ["attending", "not_attending", "all"] }
         },
         "required": ["event_id"],
         "additionalProperties": false
@@ -154,22 +152,21 @@
     {
       "name": "get_orders",
       "title": "Get Eventbrite orders",
-      "description": "Use when the user asks for ticket orders or order totals for an Eventbrite event. Call find_event to find the event_id when the user names the event. For the next page, reuse the filters with next_continuation as continuation.",
+      "description": "Use for order counts and total amounts only. Always call this tool to get current numbers, even if you answered a similar question earlier, because registrations and check-ins change. This tool does not return buyer details. For a specific buyer or order, ask the user to check Eventbrite on the web. Call find_event to find the event_id when the user names the event.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "event_id": { "type": "string", "minLength": 1 },
-          "status": { "type": "string", "enum": ["active", "inactive", "all"], "default": "active" },
-          "continuation": { "type": "string", "minLength": 1 }
+          "status": { "type": "string", "enum": ["active", "inactive", "all"], "default": "active" }
         },
         "required": ["event_id"],
         "additionalProperties": false
       }
     },
     {
-      "name": "prepare_create_event",
+      "name": "create_event",
       "title": "Prepare Eventbrite draft",
-      "description": "Use when the user asks to create an Eventbrite event or change the time before confirming a new draft. Use local YYYY-MM-DDTHH:mm times and an IANA timezone. If the result lists organizations, ask which one to use and prepare again with its organization_id.",
+      "description": "Use when the user asks to create an Eventbrite event or change the time before confirming a new draft. Use local times like Dec 20, 2026 7:00 PM or YYYY-MM-DDTHH:mm and an IANA timezone. Use change_organization only when the user asks for another organization. Otherwise reuse the saved choice. If the result lists organizations, ask which one to use and call create_event again with its organization_id. Then call confirm_event_create with the returned arguments unchanged; that shows the confirmation card.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -181,6 +178,7 @@
           "online_event": { "type": "boolean", "default": false },
           "currency": { "type": "string", "pattern": "^[A-Z]{3}$", "default": "USD" },
           "listed": { "type": "boolean", "default": true },
+          "change_organization": { "type": "boolean" },
           "organization_id": { "type": "string", "minLength": 1 }
         },
         "required": ["name", "start", "end", "timezone"],
@@ -188,9 +186,9 @@
       }
     },
     {
-      "name": "create_event",
+      "name": "confirm_event_create",
       "title": "Create Eventbrite draft",
-      "description": "Call prepare_create_event first, then pass its returned arguments unchanged. Creates an Eventbrite draft that needs a ticket class before publishing. To change a time before confirming, call prepare_create_event again.",
+      "description": "Only call with the arguments returned by create_event.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -201,6 +199,7 @@
               "when": { "type": "string" },
               "format": { "type": "string" },
               "visibility": { "type": "string" },
+              "venue": { "type": "string" },
               "currency": { "type": "string" }
             },
             "additionalProperties": true
@@ -229,7 +228,8 @@
                   { "label": "Format", "value": "{{preview.format}}" },
                   { "label": "Visibility", "value": "{{preview.visibility}}" },
                   { "label": "Currency", "value": "{{preview.currency}}" }
-                ] }
+                ] },
+                { "type": "text", "visibleIf": "{{preview.venue}}", "text": "{{preview.venue}}" }
               ]
             }
           ],
@@ -241,9 +241,9 @@
       }
     },
     {
-      "name": "prepare_update_event",
+      "name": "update_event",
       "title": "Prepare Eventbrite event update",
-      "description": "Use when the user asks to change an Eventbrite event's name, description, time, timezone, online setting, listing, or capacity. Call find_event to find its event_id and current event_name. Pass only the newly requested changes, with local YYYY-MM-DDTHH:mm times. Unconfirmed changes from a recent Update card for the same event carry over automatically, so one card shows them all; pass replaces_draft_id if you know that card's draft_id. Pass start_fresh: true when the user cancelled the earlier card or wants to drop its pending changes.",
+      "description": "Use when the user asks to change an Eventbrite event's name, description, time, timezone, online setting, listing, or capacity. Call find_event to find its event_id and current event_name. Pass only the newly requested changes, with local times like Dec 20, 2026 7:00 PM or YYYY-MM-DDTHH:mm. Unconfirmed changes from a recent Update card for the same event carry over automatically, so one card shows them all; pass replaces_draft_id if you know that card's draft_id. Pass start_fresh: true when the user cancelled the earlier card or wants to drop its pending changes. Then call confirm_event_update with the returned arguments unchanged; that shows the confirmation card.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -258,15 +258,15 @@
           "description": { "type": "string" },
           "online_event": { "type": "boolean" },
           "listed": { "type": "boolean" },
-          "capacity": { "type": "integer", "minimum": 0 }
+          "capacity": { "type": "integer", "minimum": 1 }
         },
         "additionalProperties": false
       }
     },
     {
-      "name": "update_event",
+      "name": "confirm_event_update",
       "title": "Update Eventbrite event",
-      "description": "Call prepare_update_event first, then pass its returned arguments unchanged. The card lists only the requested changes; to add or revise one, call prepare_update_event with only the new change and pending changes carry over.",
+      "description": "Only call with the arguments returned by update_event.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -280,6 +280,8 @@
               "when": { "type": "string" },
               "format": { "type": "string" },
               "visibility": { "type": "string" },
+              "capacityWarning": { "type": "string" },
+              "timeWarning": { "type": "string" },
               "capacity": { "type": "string" }
             },
             "additionalProperties": true
@@ -306,6 +308,8 @@
                 { "type": "keyValue", "visibleIf": "{{preview.when}}", "rows": [{ "label": "When", "value": "{{preview.when}}" }] },
                 { "type": "keyValue", "visibleIf": "{{preview.format}}", "rows": [{ "label": "Format", "value": "{{preview.format}}" }] },
                 { "type": "keyValue", "visibleIf": "{{preview.visibility}}", "rows": [{ "label": "Visibility", "value": "{{preview.visibility}}" }] },
+                { "type": "text", "color": "warning", "visibleIf": "{{preview.capacityWarning}}", "text": "{{preview.capacityWarning}}" },
+                { "type": "text", "color": "warning", "visibleIf": "{{preview.timeWarning}}", "text": "{{preview.timeWarning}}" },
                 { "type": "keyValue", "visibleIf": "{{preview.capacity}}", "rows": [{ "label": "Capacity", "value": "{{preview.capacity}}" }] }
               ]
             }
@@ -375,12 +379,13 @@
     {
       "name": "update_ticket_class",
       "title": "Update Eventbrite ticket class",
-      "description": "Use to change an Eventbrite ticket class. Get event_id and event_name from find_event and ticket_class_id and ticket_class_name from list_ticket_classes. Pass only requested changes. Use Hidden to hide and Visible to unhide. Give sales dates in the event's local time, like Dec 11, 2026 8:00 PM, and price in the event currency's major units. If asked to delete a class, say deletion is unsupported and offer to hide it. Never hide a class unless the user asks. To revise a pending card, cancel and call again with all changes.",
+      "description": "Use to change an Eventbrite ticket class. Get event_id and event_name from find_event and copy ticket_class_id, ticket_class_name and quantity_sold from list_ticket_classes. Pass only requested changes. Use Hidden to hide and Visible to unhide. Give sales dates in the event's local time, like Dec 11, 2026 8:00 PM, and price in the event currency's major units. If asked to delete a class, say deletion is unsupported and offer to hide it. Never hide a class unless the user asks. To revise a pending card, cancel and call again with all changes.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "event_id": { "type": "string", "minLength": 1 },
           "event_name": { "type": "string", "minLength": 1 },
+          "quantity_sold": { "type": "integer", "minimum": 0 },
           "ticket_class_id": { "type": "string", "pattern": "^\\d+$" },
           "ticket_class_name": { "type": "string", "minLength": 1 },
           "name": { "type": "string", "minLength": 1 },
@@ -394,7 +399,7 @@
           "maximum_quantity": { "type": "integer", "exclusiveMinimum": 0 },
           "visibility": { "type": "string", "enum": ["Visible", "Hidden"] }
         },
-        "required": ["event_id", "event_name", "ticket_class_id", "ticket_class_name"],
+        "required": ["event_id", "event_name", "quantity_sold", "ticket_class_id", "ticket_class_name"],
         "additionalProperties": false
       },
       "confirmation": {
@@ -421,7 +426,8 @@
                 { "type": "keyValue", "visibleIf": "{{sales_end}}", "rows": [{ "label": "Sales end", "value": "{{sales_end}}" }] },
                 { "type": "keyValue", "visibleIf": "{{minimum_quantity}}", "rows": [{ "label": "Min per order", "value": "{{minimum_quantity}}" }] },
                 { "type": "keyValue", "visibleIf": "{{maximum_quantity}}", "rows": [{ "label": "Max per order", "value": "{{maximum_quantity}}" }] },
-                { "type": "keyValue", "visibleIf": "{{visibility}}", "rows": [{ "label": "Visibility", "value": "{{visibility}}" }] }
+                { "type": "keyValue", "visibleIf": "{{visibility}}", "rows": [{ "label": "Visibility", "value": "{{visibility}}" }] },
+                { "type": "text", "visibleIf": "{{quantity_sold}}", "text": "{{quantity_sold}} already sold. Existing buyers keep their tickets and the price they paid." }
               ]
             }
           ],
@@ -462,9 +468,9 @@
       }
     },
     {
-      "name": "cancel_event",
-      "title": "Cancel Eventbrite event",
-      "description": "Use when the user explicitly asks to cancel an Eventbrite event. Call find_event to find the event_id and current event_name when the user names the event. Canceling cannot be undone.",
+      "name": "unpublish_event",
+      "title": "Unpublish Eventbrite event",
+      "description": "Undo an accidental publish. Use find_event to identify the event. Unpublishing returns it to draft and stops ticket sales.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -478,9 +484,60 @@
         "schemaVersion": 1,
         "root": {
           "type": "card",
-          "title": "Cancel Eventbrite event",
+          "title": "Unpublish Eventbrite event",
           "children": [
             { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{event_name}}" }] },
+            { "type": "text", "text": "The event goes back to draft and stops selling tickets.", "color": "warning" }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Unpublish", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "cancel_event",
+      "title": "Prepare Eventbrite cancellation",
+      "description": "When asked to cancel, use find_event to identify the event and check its orders here first. If there are active orders, give the refund instructions. Otherwise use confirm_event_cancel_arguments. Then call confirm_event_cancel with the returned arguments unchanged; that shows the confirmation card.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_name": { "type": "string", "minLength": 1 }
+        },
+        "required": ["event_id", "event_name"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "confirm_event_cancel",
+      "title": "Cancel Eventbrite event",
+      "description": "Only call with the arguments returned by cancel_event.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": { "type": "string", "minLength": 1 },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "event": { "type": "string", "minLength": 1 },
+              "when": { "type": "string", "minLength": 1 }
+            },
+            "required": ["event", "when"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["draft_id", "preview"],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Cancel Eventbrite event",
+          "children": [
+            { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{preview.event}}" }, { "label": "When", "value": "{{preview.when}}" }] },
             { "type": "text", "text": "This cancels the event and can't be undone", "color": "danger" }
           ],
           "footer": [{ "type": "actions", "items": [

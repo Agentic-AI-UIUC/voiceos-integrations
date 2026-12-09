@@ -6,8 +6,8 @@ description: Create, manage, and publish Eventbrite events from VoiceOS through 
 
 # Eventbrite
 
-Lets the VoiceOS agent create, update, publish, and cancel Eventbrite events,
-list, create, update, and hide ticket classes, and read events, attendees, and orders. Requests go
+Lets the VoiceOS agent create, update, publish, unpublish, and cancel Eventbrite events,
+list, create, update, and hide ticket classes, and read event details, registration and check-in counts, and order totals. Requests go
 through Composio, which holds the Eventbrite OAuth2 token. The integration
 never sees the token.
 
@@ -41,15 +41,16 @@ create a draft, add a ticket class, then publish.
 | "What events do I have coming up?" | `list_events` | none |
 | "Find my printmaking workshop" | `find_event` | none |
 | "Show me the details for the printmaking workshop" | `get_event` | none |
-| "Who's coming to the printmaking workshop?" | `get_attendees` | none |
+| "How many people registered for the printmaking workshop?" | `get_attendees` | none |
 | "How many orders does it have?" | `get_orders` | none |
-| "Create an event called Printmaking Workshop on December 5 from 6:30 to 8 pm Chicago time" | `prepare_create_event` → `create_event` | editable name and description, formatted time |
+| "Create an event called Printmaking Workshop on December 5 from 6:30 to 8 pm Chicago time" | `create_event` → `confirm_event_create` | editable name and description, formatted time |
 | "Add a 25 dollar general admission ticket with 30 spots" | `create_ticket_class` | editable name and description |
 | "How many general admission tickets are left?" | `list_ticket_classes` | none |
 | "Hide general admission" | `update_ticket_class` | lists only the requested changes |
-| "Move it to 7 pm" / "Rename it to Holiday Printmaking" | `prepare_update_event` → `update_event` | lists only the requested changes |
+| "Move it to 7 pm" / "Rename it to Holiday Printmaking" | `update_event` → `confirm_event_update` | lists only the requested changes |
 | "Publish the printmaking workshop" | `publish_event` | warning |
-| "Cancel the printmaking workshop" | `cancel_event` | strong warning |
+| "Undo that publish" | `unpublish_event` | stops sales and returns the event to draft |
+| "Cancel the printmaking workshop" | `cancel_event` → `confirm_event_cancel` | strong warning |
 
 Notes:
 
@@ -59,16 +60,17 @@ Notes:
   The server converts them to UTC and handles daylight saving. A time that
   happens twice on the night clocks fall back is rejected, so pick another time.
   Say the revised time to get a new confirmation card before approving.
+- **Attendees and orders** show aggregate totals. If more than 20 pages are available, check-ins and gross amounts are reported as lower bounds. Check Eventbrite on the web for a specific person or order.
 - **Prices** are in major units, so `25` means 25.00 in the event's currency.
   Choose Free for a $0 ticket or Donation for a ticket without a fixed price.
 - **Venues** are set on eventbrite.com. Mark an event online, or add its venue
-  on the website, before publishing.
+  using the edit link in the draft result, before publishing.
 - **Listed and online** settings on an existing event change by voice only.
-  The update card shows the requested settings for review.
-- **Unpublishing** isn't supported. Once an event is live, VoiceOS can only
-  cancel it.
+  The update card shows the requested settings and warns if a live time change affects ticket holders or capacity falls below tickets sold. Capacity must be at least 1.
+- **Unpublishing** returns an event without orders to draft. If it has orders,
+  refund them on eventbrite.com before asking to cancel.
 - **Multiple organizations**: if your account has several, the agent asks which
-  one to use the first time.
+  one to use and remembers the choice until you disconnect. Say “use the other org” to switch.
 
 ## Confirmation cards
 
@@ -84,15 +86,15 @@ Every action that changes something shows a card first. Reads never do.
 - Ticket creation and updates each open one card. On create, edit the name
   and description. Other rows are read-only and optional rows appear when set.
   On update, review only the requested changes. Cancel and ask again to revise
-  either card. If you ask to delete a class, the agent offers to hide it.
+  either card. If another ticket sells before an update, review the new count and confirm again. If you ask to delete a class, the agent offers to hide it.
 - Update, ticket, publish, and cancel cards show the event name. Before
   acting, the server checks that the event ID still has that name and stops
   if it doesn't. This guards against acting on the wrong event.
 - Publish warns that the event goes live and tickets go on sale. Cancel warns
   that it can't be undone, and its buttons are **Keep event** and
-  **Cancel event**.
+  **Cancel event**. VoiceOS checks for active orders before opening that card.
 
-VoiceOS shows progress during a write and sends a success or failure notification afterward.
+VoiceOS shows progress during a write and the result on the card. Only connecting and disconnecting send notifications.
 
 ## Troubleshooting
 
@@ -120,13 +122,13 @@ bun test
 
 The suite starts the real MCP server with the real Composio SDK and uses
 offline fixtures. The mock blocks any request it doesn't expect, so a call to a
-Composio action outside the 10 allowed ones fails the suite.
+Composio action outside the 11 allowed ones fails the suite.
 
 ### Manual (live account)
 
 Verified in VoiceOS with a live account: connect, list and get events, create
 and update events, and list, create, update and hide tickets, including type
-switches. Publish and cancel still need a disposable event. Orders and
+switches. Publish, unpublish and cancel still need a disposable event. Orders and
 attendees still need checks against real data.
 
 Copy changes into the installed app with the refresh procedure in
