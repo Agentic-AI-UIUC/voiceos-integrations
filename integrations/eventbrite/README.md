@@ -41,7 +41,7 @@ The server can execute only the 11 allowlisted Composio action slugs in the tabl
 
 Writes show progress and return a result on the confirmation card. Only account connection and disconnection send notifications. Event creation and updates use preparation tools to format local times for review. Ticket creation and updates each open a confirmation card directly. On create cards, edit the name and description. Other ticket rows are read-only and optional rows appear only when set. Event updates warn about capacity below sales or a live schedule change affecting ticket holders. Ticket updates show the reviewed sold count and stop if it changes. If asked to delete a ticket class, the agent offers to hide it.
 
-Create a draft, add a ticket class, and then publish. Set a venue on eventbrite.com for in-person events. The Publish card warns about going live and enabling ticket sales. The Cancel card warns that cancellation is irreversible. If the event has active orders, VoiceOS gives you the edit link to refund them before opening a cancel card. [Eventbrite API reference](https://www.eventbrite.com/platform/new/api)
+Create a draft, add a ticket class, and then publish. An in-person event can publish with its venue to be announced. The Publish card warns about going live and enabling ticket sales. The Cancel card warns that cancellation is irreversible. If the event has active orders, VoiceOS gives you the edit link to refund them before opening a cancel card. [Eventbrite API reference](https://www.eventbrite.com/platform/new/api)
 
 ## Automated tests
 

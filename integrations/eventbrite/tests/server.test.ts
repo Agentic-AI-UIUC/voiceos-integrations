@@ -49,8 +49,16 @@ async function invoke(name: string, onprogress?: (value: { progress: number }) =
   const result = await client.callTool({ name, arguments: args }, undefined, { onprogress });
   if (!Array.isArray(result.content)) throw new Error("Missing MCP content.");
   const text = result.content[0].text;
-  try { return { isError: Boolean(result.isError), body: JSON.parse(text) }; }
+  let body;
+  try { body = JSON.parse(text); }
   catch (error) { throw new Error(text, { cause: error }); }
+  for (const block of body._voiceos_glance?.blocks ?? []) {
+    if (block.type !== "keyValue") continue;
+    for (const [label, value] of block.pairs) {
+      if (label === "Status") expect(value.length).toBeLessThanOrEqual(45);
+    }
+  }
+  return { isError: Boolean(result.isError), body };
 }
 
 beforeAll(async () => {
@@ -127,7 +135,7 @@ test("connect opens browser OAuth, saves private state, and returns pending befo
   expect(result).toMatchObject({ isError: false, body: { connected: false, status: "Authorization pending" } });
   const blocks = [
     { type: "header", title: "Eventbrite", trailing: "Authorization pending" },
-    { type: "keyValue", pairs: [["Status", "Finish authorizing Eventbrite in your browser."]] },
+    { type: "keyValue", pairs: [["Status", "Finish authorization in your browser."]] },
   ];
   expect(result.body._voiceos_glance.blocks).toEqual(blocks);
   expect(saved()).toEqual({ userId: expect.stringMatching(/^voiceos-eventbrite-/), pending: { id: "ca_pending" } });
@@ -176,10 +184,8 @@ test.each([
   if (status !== "Connected") expect(body.message).toBe(expired);
   expect(body._voiceos_glance.blocks).toEqual([
     { type: "header", title: "Eventbrite", trailing: status },
-    { type: "keyValue", pairs: [["Status", body.message.length > 64 ? `${body.message.slice(0, 63).trimEnd()}…` : body.message]] },
+    { type: "keyValue", pairs: [["Status", status === "Connected" ? body.message : "Reconnect your Eventbrite account."]] },
   ]);
-  // VoiceOS drops keyValue blocks whose values exceed 64 characters.
-  expect(body._voiceos_glance.blocks[1].pairs[0][1].length).toBeLessThanOrEqual(64);
   expect(progress).toEqual([]);
   expect(notifications).toEqual([]);
   expect(events().map(event => event.method)).toEqual(["GET"]);
@@ -337,7 +343,7 @@ test("list_events resolves one organization, sends defaults, and passes through 
   const blocks = first.body._voiceos_glance.blocks;
   expect(blocks[0].trailing).toBe("+2 more");
   expect(blocks[1].rows).toHaveLength(6);
-  expect(blocks[1].rows[0]).toMatchObject({ subtitle: "Sat, Dec 5, 6:30 – 8:00 PM CST", badge: { text: "live" } });
+  expect(blocks[1].rows[0]).toMatchObject({ subtitle: "Sat, Dec 5, 6:30 – 8:00 PM CST", badge: { text: "Live" } });
   expect(blocks[1].rows[0].title.length).toBeLessThanOrEqual(60);
 
   scenario({ actionDataBySlug: { EVENTBRITE_LIST_USER_ORGANIZATIONS: wrappedPage("organizations", [organization]), EVENTBRITE_LIST_ORGANIZATION_EVENTS: wrappedPage("events", []) } });
@@ -465,8 +471,9 @@ test("get_event describes a bare in-person draft without placeholder wording", a
     ["Visibility", "Unlisted"],
     ["Description", "—"],
   ]);
-  expect(body.message).toContain(editLink);
-  expect(body._voiceos_glance.blocks[2]).toEqual(expect.objectContaining({ type: "widget", label: "Edit on Eventbrite", html: expect.stringContaining("Edit on Eventbrite ↗"), height: 60, data: { url: editLink } }));
+  expect(body.message).toBe(`Retrieved ${exampleEvent.name.text}.`);
+  expect(body._voiceos_glance.blocks[0].trailing).toBe("Draft");
+  expect(body._voiceos_glance.blocks[2]).toEqual(expect.objectContaining({ type: "widget", label: "View on Eventbrite", height: 60, data: { url: exampleEvent.url } }));
 });
 
 test("get_event returns the full expanded event and shows timing in the event's local timezone", async () => {
@@ -477,7 +484,7 @@ test("get_event returns the full expanded event and shows timing in the event's 
   expect(isError).toBe(false);
   expect(body.event).toEqual(exampleEvent);
   expect(body._voiceos_glance.blocks).toEqual([
-    { type: "header", title: "Printmaking workshop", trailing: "live" },
+    { type: "header", title: "Printmaking workshop", trailing: "Live" },
     { type: "keyValue", pairs: [
       ["When", "Sat, Dec 5, 6:30 – 8:00 PM CST"],
       ["Where", "North Loop Arts Studio · 210 Main St, Minneapolis, MN"],
@@ -628,9 +635,9 @@ test("get_orders defaults to active and returns only counts and amounts across p
   const { isError, body } = await invoke("get_orders", undefined, { event_id: exampleEvent.id });
   expect(isError).toBe(false);
   expect(body).toEqual({
-    total: 30, gross: "215.92 USD · 12.34 CAD", gross_complete: true, message: "30 orders in total. Gross: 215.92 USD · 12.34 CAD.",
+    total: 30, gross: "$215.92 · CA$12.34", gross_complete: true, message: "30 orders in total. Gross: $215.92 · CA$12.34.",
     _voiceos_glance: { blocks: [{ type: "header", title: "Eventbrite orders" }, { type: "stats", items: [
-      { label: "Total orders", value: "30" }, { label: "Total", value: "215.92 USD · 12.34 CAD" },
+      { label: "Total orders", value: "30" }, { label: "Total", value: "$215.92 · CA$12.34" },
     ] }] },
   });
   for (const detail of [exampleOrder.name, exampleOrder.email, exampleOrder.id]) {
@@ -667,7 +674,7 @@ test("an absent first-page object_count stays unavailable across pages", async (
 
 const aggregateScans = [
   ["get_attendees", "attendees", "attendeePages", exampleAttendee, "checked_in_complete", "20"],
-  ["get_orders", "orders", "orderPages", exampleOrder, "gross_complete", "539.80 USD"],
+  ["get_orders", "orders", "orderPages", exampleOrder, "gross_complete", "$539.80"],
 ] as const;
 
 test.each(aggregateScans)("%s caps its scan and marks only unfinished totals as lower bounds", async (tool, key, pagesKey, row, flag, amount) => {
@@ -745,9 +752,10 @@ test("confirm_event_create resolves the organization and creates only a draft, w
   } });
   const progress: number[] = [];
   const draft = await prepareEvent("confirm_event_create", { ...draftInput, name: "Original name" }, event => progress.push(event.progress));
+  expect(draft.preview.venue).toBeUndefined();
   expect(draft.preview.when).toMatch(/Sun, Nov 1.*12:30.*2:30 AM EST.*EDT/);
   expect(draft.preview).toMatchObject({
-    format: "In person · venue to be announced", visibility: "Listed publicly", currency: "USD", venue: "Add a venue on eventbrite.com before publishing.",
+    format: "In person · venue to be announced", visibility: "Listed publicly", currency: "USD",
   });
   expect(progress).toEqual([]);
   expect(notifications).toEqual([]);
@@ -897,7 +905,9 @@ test("create_ticket_class accepts the live free-ticket request and ends sales at
   scenario({ actionData: exampleEvent, proxyStatus: 201, proxyData: exampleTicket });
   expect(await invoke("create_ticket_class", undefined, {
     ...targetInput, type: "Free", name: "General Admission", quantity_total: 10,
-  })).toMatchObject({ isError: false });
+  })).toMatchObject({ isError: false, body: {
+    _voiceos_glance: { blocks: [expect.anything(), { type: "keyValue", pairs: [["Status", "Free · 10 tickets"]] }] },
+  } });
   expect(notifications).toEqual([]);
   expect(proxyCalls()).toHaveLength(1);
   expect(proxyCalls()[0].body?.body).toEqual({ ticket_class: {
@@ -1625,7 +1635,10 @@ test.each([
   expect(card.preview.capacity).toBe(String(capacity));
   expect(card.preview.capacityWarning).toBe(capacity === 1 ? undefined : `Capacity is below the ${sold} already sold.`);
   expect(card.preview.timeWarning).toBe(`This event is live with ${sold} sold. Ticket holders will see the new time.`);
-  expect((await invoke("confirm_event_update", undefined, card)).isError).toBe(false);
+  const result = await invoke("confirm_event_update", undefined, card);
+  expect(result.isError).toBe(false);
+  expect(result.body.changed_fields).toEqual(["capacity", "timezone"]);
+  expect(result.body._voiceos_glance.blocks[1].pairs).toEqual([["Status", "Updated time and capacity."]]);
 });
 
 test("ticket updates reject a stale sold count before posting", async () => {
@@ -1658,7 +1671,8 @@ test("unpublish explains the refund and cancel route when there are orders", asy
     EVENTBRITE_UNPUBLISH_EVENT: { error: "CANNOT_UNPUBLISH", error_description: "This event cannot be unpublished." },
   } });
   expect(await invoke("unpublish_event", undefined, targetInput)).toMatchObject({ isError: true,
-    body: { message: `Eventbrite won't unpublish this event, usually because it has orders. Refund them on eventbrite.com, then cancel it. ${editLink}` },
+    body: { _voiceos_glance: { blocks: [expect.anything(), { type: "keyValue", pairs: [["Status", "May have orders. Refund first, then cancel."]] }] },
+      message: `Eventbrite won't unpublish this event, usually because it has orders. Refund them on eventbrite.com, then cancel it. ${editLink}` },
   });
 });
 

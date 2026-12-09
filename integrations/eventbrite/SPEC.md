@@ -149,7 +149,7 @@ organization. Returns `confirm_event_create_arguments` or organization choices.
 **confirm_event_create**: `draft_id`, `preview`, `name`, and `description?`. Pass the
 prepared arguments unchanged to open the card. Name and description are
 editable. When, Format, Visibility, and Currency are read-only. Creates an
-Eventbrite draft and returns its edit link. In-person previews remind the user to add a venue before publishing.
+Eventbrite draft and returns its edit link. An in-person event can publish with the venue to be announced.
 
 **update_event**: `event_id`, `event_name`, plus optional `name`, `description`,
 `start`, `end`, `timezone`, `online_event`, `listed`, `capacity` (minimum 1). Send only
@@ -220,7 +220,7 @@ discounts, `dist/` build, Windows verification.
 ## Decisions (user, 2026-11-26)
 
 1. Venues: users set the venue on the Eventbrite website. `create_event` has
-   no venue input. `publish_event`'s not-ready message tells the user to add
+   no venue input. If Eventbrite returns `NO_VENUE`, the error message asks the user to add
    a venue on eventbrite.com (or mark the event online).
 2. Unpublish is allowed while the event has no orders. It returns the event to draft and stops ticket sales. If orders block unpublishing, refund them before canceling.
 3. Helper tools are fine: if a flow genuinely needs a small read/helper tool

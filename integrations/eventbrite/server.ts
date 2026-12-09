@@ -129,7 +129,7 @@ function actionError(error: unknown, signal: AbortSignal) {
   const message = error instanceof Error ? error.message : "Composio request failed.";
   const status = httpStatus(error);
   if (signal.aborted || status === 504 || /\b(?:timed out|timeout)\b/i.test(message)) {
-    return new Error("Eventbrite took too long to respond. Check Eventbrite before retrying a change.");
+    return new CardError("Eventbrite took too long to respond. Check Eventbrite before retrying a change.", "Timed out. Check Eventbrite before retrying.");
   }
   if (status === 401 || /\b(?:401|unauthori[sz]ed)\b/i.test(message) ||
       /\b(?:expired|revoked|inactive|disabled)\b/i.test(message) &&
@@ -231,9 +231,11 @@ async function executeTicketRequest(eventId: string, ticketClass: Record<string,
   }
 }
 
-function statusGlance(title: string, message: string): GlanceBlock[] {
-  return [{ type: "header", title: title.slice(0, 60) },
-    { type: "keyValue", pairs: [["Status", message]] }];
+const statusLimit = 45;
+
+function statusGlance(title: string, message: string, trailing?: string): GlanceBlock[] {
+  return [{ type: "header", title: title.slice(0, 60), ...(trailing && { trailing }) },
+    { type: "keyValue", pairs: [["Status", fit(cardText(message), statusLimit)]] }];
 }
 
 // VoiceOS drops a whole keyValue block if any label exceeds 32 chars or any value is empty or over 64.
@@ -288,6 +290,12 @@ async function notifyWrite(message: string) {
   }
 }
 
+class CardError extends Error {
+  constructor(message: string, readonly cardStatus: string) {
+    super(message);
+  }
+}
+
 async function withFeedback(title: string, mode: "read" | "write" | "account", extra: ProgressContext, run: () => Promise<ToolOutput>) {
   if (mode !== "read") await progress(extra, `${title}…`, 0);
   let output: ToolOutput;
@@ -295,7 +303,10 @@ async function withFeedback(title: string, mode: "read" | "write" | "account", e
   try { output = await run(); }
   catch (error) {
     const message = sanitizedError(error);
-    output = { data: { error: message, message }, blocks: statusGlance("Eventbrite error", message) };
+    const status = error instanceof CardError ? error.cardStatus
+      : message === reconnectMessage ? "Reconnect your Eventbrite account."
+      : message.split(/(?<=\.)\s+/).find(sentence => sentence.length <= statusLimit) ?? message;
+    output = { data: { error: message, message }, blocks: statusGlance("Eventbrite error", status) };
     isError = true;
   }
   if (mode !== "read") {
@@ -307,10 +318,10 @@ async function withFeedback(title: string, mode: "read" | "write" | "account", e
 }
 
 function accountGlance(data: AccountResult): GlanceBlock[] {
-  return [
-    { type: "header", title: "Eventbrite", trailing: data.status },
-    { type: "keyValue", pairs: [["Status", data.message]] },
-  ];
+  const status = data.status === "Authorization pending" ? "Finish authorization in your browser."
+    : data.message === reconnectMessage ? "Reconnect your Eventbrite account."
+    : data.status === "Disconnected" ? "Disconnected from Eventbrite." : data.message;
+  return statusGlance("Eventbrite", status, data.status);
 }
 
 function accountOutput(data: AccountResult): ToolOutput {
@@ -567,6 +578,11 @@ function cardText(text: string) {
   return text.replace(/[^\s<>"(),;:@]+@[^\s<>"(),;:@]+\.[^\s<>"(),;:@]+/g, "[email hidden]").trim();
 }
 
+function eventStatus(status: string) {
+  const text = cardText(status);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function cardTitle(text: string) {
   return cardText(text).slice(0, 60).trimEnd();
 }
@@ -649,7 +665,7 @@ async function listEvents(input: z.infer<typeof listEventsSchema>): Promise<Tool
       ? pageGlance("Eventbrite events", events.length, page.records.slice(0, 6).map(event => ({
         title: cardTitle(event.name?.text || "Untitled event"),
         subtitle: eventWhen(event.start, event.end),
-        badge: { text: cardText(event.status) },
+        badge: { text: eventStatus(event.status) },
       })))
       : statusGlance("Eventbrite events", message),
   };
@@ -719,16 +735,15 @@ async function getEvent(eventId: string): Promise<ToolOutput> {
   const title = event.name?.text || "Eventbrite event";
   const when = eventWhen(event.start, event.end);
   const venue = [event.venue?.name, event.venue?.address?.localized_address_display].filter(Boolean).join(" · ");
-  const needsVenue = event.online_event === false && !event.venue;
   const classCount = event.ticket_classes?.length;
   const tickets = [
     classCount === undefined ? undefined : classCount ? `${classCount} ticket ${classCount === 1 ? "class" : "classes"}` : "No ticket classes yet",
     event.capacity ? `Capacity ${event.capacity}` : undefined,
   ].filter(Boolean).join(" · ");
   return {
-    data: { event, message: needsVenue ? `Add a venue on eventbrite.com before publishing. ${eventEditLink(event.id)}` : `Retrieved ${title}.` },
+    data: { event, message: `Retrieved ${title}.` },
     blocks: [
-      { type: "header", title: cardTitle(title), trailing: cardText(event.status) },
+      { type: "header", title: cardTitle(title), trailing: eventStatus(event.status) },
       { type: "keyValue", pairs: [
         ["When", when ?? "Time unavailable"],
         ["Where", event.online_event ? "Online" : cardText(venue) || "To be announced"],
@@ -736,7 +751,7 @@ async function getEvent(eventId: string): Promise<ToolOutput> {
         ...(event.listed === undefined ? [] : [["Visibility", event.listed ? "Listed publicly" : "Unlisted"]]),
         ["Description", cardText(event.summary || event.description?.text || "")],
       ] },
-      ...(needsVenue ? eventLink(eventEditLink(event.id), "Edit on Eventbrite") : eventLink(event.url, "View on Eventbrite")),
+      ...eventLink(event.url, "View on Eventbrite"),
     ],
   };
 }
@@ -875,7 +890,8 @@ const orderSchema = z.object({
 });
 
 function orderAmount(currency: string, value: number) {
-  return `${(value / ticketCurrencyScale(currency).scale).toFixed(2)} ${currency}`;
+  const format = new Intl.NumberFormat("en-US", { style: "currency", currency });
+  return format.format(value / 10 ** format.resolvedOptions().maximumFractionDigits);
 }
 
 function orderGross(orders: z.infer<typeof orderSchema>[]) {
@@ -988,7 +1004,7 @@ const prepareUpdateEventSchema = z.object({
 // Preserve added or missing preview rows so the draft comparison can reject them.
 const createEventSchema = z.object({
   draft_id: z.string().min(1),
-  preview: z.object({ when: z.string(), venue: z.string(), format: z.string(), visibility: z.string(), currency: z.string() }).partial().passthrough(),
+  preview: z.object({ when: z.string(), format: z.string(), visibility: z.string(), currency: z.string() }).partial().passthrough(),
   name: z.string().min(1),
   description: editedText(),
 }).strict();
@@ -1023,7 +1039,7 @@ async function requireMatchingEvent(eventId: string, eventName: string) {
   const event = await fetchEvent(eventId);
   const expected = normalizeEventName(eventName);
   if (!expected || event.id !== eventId || normalizeEventName(event.name?.text ?? "") !== expected) {
-    throw new Error("The Eventbrite event no longer matches the confirmed name. Re-check the event with find_event before trying again.");
+    throw new CardError("The Eventbrite event no longer matches the confirmed name. Re-check the event with find_event before trying again.", "Event name changed. Check the event again.");
   }
   return event;
 }
@@ -1175,7 +1191,6 @@ async function prepareCreateEvent(input: z.infer<typeof prepareCreateEventSchema
 
   const preview = {
     when: timePreview(start.utc, end.utc, timezone),
-    ...(!online_event && { venue: "Add a venue on eventbrite.com before publishing." }),
     format: eventFormat(online_event), visibility: eventVisibility(listed), currency,
   };
   const draft = saveEventDraft({
@@ -1338,8 +1353,15 @@ async function updateEvent(input: z.infer<typeof updateEventSchema>): Promise<To
     event: { ...eventPatch, ...(changes.start ? { start: changes.start } : {}), ...(changes.end ? { end: changes.end } : {}) },
   });
   const { record: event, payload } = written(eventSchema, raw);
-  const message = `Updated Eventbrite event fields: ${changed.map(field => field.replaceAll("_", " ")).join(", ")}.`;
-  const blocks = statusGlance(cardTitle(event?.name?.text || name || event_name), message);
+  const labels = [
+    ...(timeFields.length ? ["time"] : []),
+    ...Object.keys(eventPatch).map(field => field === "online_event" ? "format" : field === "listed" ? "visibility" : field),
+  ];
+  const changeList = new Intl.ListFormat("en-US").format(labels);
+  const message = `Updated Eventbrite event fields: ${changeList}.`;
+  const summary = `Updated ${changeList}.`;
+  const status = summary.length <= statusLimit ? summary : `Updated ${labels.slice(0, 2).join(", ")} +${labels.length - 2} more.`;
+  const blocks = statusGlance(cardTitle(event?.name?.text || name || event_name), status);
   if (timeFields.length && event?.start && event.end) {
     blocks.push({ type: "keyValue", pairs: [
       ["When", eventWhen(event.start, event.end) ?? "Time unavailable"],
@@ -1440,7 +1462,8 @@ async function createTicketClass(input: z.infer<typeof createTicketClassSchema>)
   });
   const details = [type.toLowerCase(), pricing.price, `${quantity_total} ${quantity_total === 1 ? "spot" : "spots"}`].filter(Boolean).join(", ");
   const message = `Created the ${name} ticket class (${details}) for ${event.name?.text || event_name}.`;
-  return { data: { event_id, ticket_class, message }, blocks: statusGlance(cardTitle(name), cardText(message)) };
+  const status = [type, pricing.price, `${quantity_total} ${quantity_total === 1 ? "ticket" : "tickets"}`].filter(Boolean).join(" · ");
+  return { data: { event_id, ticket_class, message }, blocks: statusGlance(cardTitle(name), status) };
 }
 
 async function updateTicketClass(input: z.infer<typeof updateTicketClassSchema>): Promise<ToolOutput> {
@@ -1449,7 +1472,7 @@ async function updateTicketClass(input: z.infer<typeof updateTicketClassSchema>)
   const ticket = (await fetchTicketClasses(event_id)).find(ticket => ticket.id === ticket_class_id);
   if (!ticket) throw new Error("The Eventbrite ticket class was not found. Call list_ticket_classes again.");
   if (normalizeEventName(ticket.name) !== normalizeEventName(ticket_class_name)) {
-    throw new Error("The Eventbrite ticket class no longer matches the confirmed name. Call list_ticket_classes again.");
+    throw new CardError("The Eventbrite ticket class no longer matches the confirmed name. Call list_ticket_classes again.", "Ticket name changed. Check the class again.");
   }
 
   if (input.quantity_sold !== ticket.quantity_sold) throw new Error("Ticket sales changed. Run list_ticket_classes again and propose the change again with the current quantity_sold.");
@@ -1520,7 +1543,9 @@ async function updateTicketClass(input: z.infer<typeof updateTicketClassSchema>)
   const ticket_class = await executeTicketRequest(event_id, fields, ticket_class_id);
   const buyersNote = ticket.quantity_sold > 0 && pricingChanged ? " Existing buyers keep what they paid." : "";
   const message = `Updated ${ticket.name}: ${details.join(", ")}.${buyersNote}`;
-  return { data: { event_id, ticket_class, message }, blocks: statusGlance(cardTitle(input.name ?? ticket.name), cardText(message)) };
+  const summary = `Updated: ${details.join(", ")}.`;
+  const status = summary.length <= statusLimit ? summary : `Updated ${details.length} ticket ${details.length === 1 ? "setting" : "settings"}.`;
+  return { data: { event_id, ticket_class, message }, blocks: statusGlance(cardTitle(input.name ?? ticket.name), status) };
 }
 
 server.registerTool("create_event", {
@@ -1565,15 +1590,15 @@ server.registerTool("update_ticket_class", {
   annotations: { readOnlyHint: false, openWorldHint: true },
 }, (input, extra) => withFeedback("Update Eventbrite ticket class", "write", extra, () => updateTicketClass(input)));
 
-const publishRequirements: [RegExp, string][] = [
+const publishRequirements: [RegExp, string, string][] = [
   [/(?:payout|checkout)[^.]{0,80}(?:not[ _](?:set[ _]?up|configured|enabled)|missing|required|incomplete)|(?:set up|configure|complete)[^.]*(?:payout|checkout)/i,
-    "Eventbrite can't publish paid tickets until payouts are set up for this organization on eventbrite.com."],
+    "Eventbrite can't publish paid tickets until payouts are set up for this organization on eventbrite.com.", "Set up payouts before publishing."],
   [/\b(?:NO_TICKETS?|NO_TICKET_CLASS(?:ES)?|TICKET_CLASS_REQUIRED)\b|\b(?:no|missing|at least one) ticket\b|\bticket[ _]class(?:es)?\W+(?:this field )?(?:is )?(?:required|missing)\b/i,
-    "Add at least one ticket class before publishing."],
+    "Add at least one ticket class before publishing.", "Add a ticket class before publishing."],
   [/\b(?:NO_VENUE|VENUE_REQUIRED)\b|\b(?:no|missing) (?:event )?venue\b|\bvenue(?:_id)?\W+(?:this field )?(?:is )?(?:required|missing)\b|\b(?:must|required to) (?:have|specify|provide) a venue\b/i,
-    "Add a venue on eventbrite.com or mark the event online before publishing."],
+    "Add a venue on eventbrite.com or mark the event online before publishing.", "Add a venue or mark the event online."],
   [/\b(?:NO_DESCRIPTION|DESCRIPTION_REQUIRED)\b|\b(?:no|missing|needs?|must have) (?:an? )?(?:event )?description\b|\bdescription\W+(?:this field )?(?:is )?(?:required|missing)\b/i,
-    "Add an event description before publishing."],
+    "Add an event description before publishing.", "Add an event description before publishing."],
 ];
 
 type StatusAction = "publish" | "unpublish" | "cancel";
@@ -1606,13 +1631,17 @@ function eventRejection(action: StatusAction, error: unknown, id: string) {
   const cause = error.cause as { message?: string; error?: unknown; errors?: unknown } | null;
   const detail = [error.message, cause?.message, JSON.stringify(cause?.error), JSON.stringify(cause?.errors)].join(" ");
   if (action === "unpublish" && /\bCANNOT_UNPUBLISH\b/.test(detail)) {
-    return new Error(`Eventbrite won't unpublish this event, usually because it has orders. Refund them on eventbrite.com, then cancel it. ${eventEditLink(id)}`);
+    return new CardError(`Eventbrite won't unpublish this event, usually because it has orders. Refund them on eventbrite.com, then cancel it. ${eventEditLink(id)}`, "May have orders. Refund first, then cancel.");
   }
   if (action === "publish") {
-    const guidance = publishRequirements.filter(([pattern]) => pattern.test(detail)).map(([, message]) => message);
-    if (guidance.length) return new Error([...guidance, ...(guidance.some(line => line.includes("venue")) ? [eventEditLink(id)] : [])].join(" "));
+    const matched = publishRequirements.filter(([pattern]) => pattern.test(detail));
+    if (matched.length) {
+      const guidance = matched.map(([, message]) => message);
+      if (guidance.some(line => line.includes("venue"))) guidance.push(eventEditLink(id));
+      return new CardError(guidance.join(" "), matched[0][2]);
+    }
   } else if (/\b(?:pending|completed|existing|active) (?:orders|sales)\b|\bhas (?:orders|sold tickets)\b|\borders? (?:have|has) been placed\b|\b(?:orders|sales) (?:must be|are) refunded\b/i.test(detail)) {
-    return new Error(action === "unpublish" ? `This event has orders and cannot be unpublished. Cancel it instead. ${refundInstruction(id)}` : refundInstruction(id));
+    return new CardError(action === "unpublish" ? `This event has orders and cannot be unpublished. Cancel it instead. ${refundInstruction(id)}` : refundInstruction(id), "Has orders. Refund first, then cancel.");
   }
   return error;
 }
@@ -1637,7 +1666,7 @@ async function changeEventStatus({ event_id, event_name }: z.infer<typeof eventT
     : `Eventbrite accepted the request to ${action} ${name}. Check the event status before retrying.`;
   return {
     data: { event_id, event_name: name, [status]: confirmed, response: payload, message },
-    blocks: statusGlance(cardTitle(name), cardText(message)),
+    blocks: statusGlance(cardTitle(name), confirmed ? label : "Request accepted. Check the event status."),
   };
 }
 

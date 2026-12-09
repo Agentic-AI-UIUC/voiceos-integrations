@@ -199,7 +199,6 @@
               "when": { "type": "string" },
               "format": { "type": "string" },
               "visibility": { "type": "string" },
-              "venue": { "type": "string" },
               "currency": { "type": "string" }
             },
             "additionalProperties": true
@@ -228,8 +227,7 @@
                   { "label": "Format", "value": "{{preview.format}}" },
                   { "label": "Visibility", "value": "{{preview.visibility}}" },
                   { "label": "Currency", "value": "{{preview.currency}}" }
-                ] },
-                { "type": "text", "visibleIf": "{{preview.venue}}", "text": "{{preview.venue}}" }
+                ] }
               ]
             }
           ],

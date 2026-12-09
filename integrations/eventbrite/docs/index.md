@@ -63,8 +63,7 @@ Notes:
 - **Attendees and orders** show aggregate totals. If more than 20 pages are available, check-ins and gross amounts are reported as lower bounds. Check Eventbrite on the web for a specific person or order.
 - **Prices** are in major units, so `25` means 25.00 in the event's currency.
   Choose Free for a $0 ticket or Donation for a ticket without a fixed price.
-- **Venues** are set on eventbrite.com. Mark an event online, or add its venue
-  using the edit link in the draft result, before publishing.
+- **Venues** are set on eventbrite.com. You can publish with the venue to be announced and add it later using the edit link in the draft result.
 - **Listed and online** settings on an existing event change by voice only.
   The update card shows the requested settings and warns if a live time change affects ticket holders or capacity falls below tickets sold. Capacity must be at least 1.
 - **Unpublishing** returns an event without orders to draft. If it has orders,
