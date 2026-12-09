@@ -1,0 +1,21 @@
+{
+    "name":  "voiceos-webflow",
+    "version":  "1.0.1",
+    "private":  true,
+    "type":  "module",
+    "scripts":  {
+                    "setup":  "tsx server.ts --setup",
+                    "test":  "node --experimental-strip-types --test server.test.ts",
+                    "build":  "node build.mjs",
+                    "setup:env":  "node --env-file-if-exists=.env --import tsx server.ts --setup",
+                    "verify:installed":  "node scripts/verify-installed.mjs"
+                },
+    "dependencies":  {
+                         "@composio/core":  "0.28.0",
+                         "@modelcontextprotocol/sdk":  "^1.28.0",
+                         "ajv":  "8.17.1",
+                         "tsx":  "^4.20.2",
+                         "zod":  "^3.24.0",
+                         "esbuild":  "0.28.2"
+                     }
+}

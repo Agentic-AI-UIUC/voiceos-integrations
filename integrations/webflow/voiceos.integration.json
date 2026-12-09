@@ -1,0 +1,615 @@
+{
+    "schemaVersion":  1,
+    "id":  "com.voiceos.generated.webflow",
+    "version":  "1.0.1",
+    "name":  "Webflow",
+    "summary":  "Manage Webflow sites, CMS items, page metadata, and publishing through Composio OAuth2.",
+    "icon":  "icon.png",
+    "supportedPlatforms":  [
+                               "darwin",
+                               "win32"
+                           ],
+    "publisher":  {
+                      "id":  "pub_user",
+                      "name":  "Made in VoiceOS"
+                  },
+    "runtime":  {
+                    "kind":  "local-mcp",
+                    "command":  "/bin/zsh",
+                    "args":  [
+                                 "run.sh"
+                             ]
+                },
+    "permissions":  [
+                        {
+                            "kind":  "network",
+                            "domains":  [
+                                            "backend.composio.dev"
+                                        ]
+                        },
+                        {
+                            "kind":  "background"
+                        }
+                    ],
+    "preferences":  [
+                        {
+                            "name":  "COMPOSIO_API_KEY",
+                            "title":  "Composio project API key",
+                            "description":  "Save your project key here. It is never sent to the model.",
+                            "type":  "password",
+                            "required":  true
+                        },
+                        {
+                            "name":  "COMPOSIO_AUTH_CONFIG_ID",
+                            "title":  "Webflow OAuth auth config ID",
+                            "description":  "Enabled Webflow OAuth2 auth config in Composio. Defaults to the verified config associated with this project.",
+                            "type":  "text",
+                            "required":  false
+                        },
+                        {
+                            "name":  "WEBFLOW_CONNECTED_ACCOUNT_ID",
+                            "title":  "Webflow connected account ID",
+                            "description":  "Optional active Webflow OAuth2 account ID (ca_...). The current connected account is ca_XfrgS1gl4aHi. Leave blank to use the local Connect page.",
+                            "type":  "text",
+                            "required":  false
+                        }
+                    ],
+    "tools":  [
+                  {
+                      "name":  "list_sites",
+                      "title":  "List sites",
+                      "description":  "Use when the user asks which Webflow sites they can access. Via Composio OAuth2.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+
+                                                         },
+                                          "required":  [
+
+                                                       ],
+                                          "additionalProperties":  false
+                                      }
+                  },
+                  {
+                      "name":  "publish_site",
+                      "title":  "Publish site",
+                      "description":  "Use when the user asks to publish a specific site. Ask whether to publish to staging or named custom domains each time. Never infer a live destination.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+                                                             "site_id":  {
+                                                                             "type":  "string",
+                                                                             "minLength":  1
+                                                                         },
+                                                             "custom_domains":  {
+                                                                                    "type":  "array",
+                                                                                    "items":  {
+                                                                                                  "type":  "string",
+                                                                                                  "minLength":  1
+                                                                                              }
+                                                                                },
+                                                             "publish_to_webflow_subdomain":  {
+                                                                                                  "type":  "boolean"
+                                                                                              }
+                                                         },
+                                          "required":  [
+                                                           "site_id"
+                                                       ],
+                                          "additionalProperties":  false
+                                      },
+                      "execution":  {
+                                        "mode":  "background"
+                                    },
+                      "confirmation":  {
+                                           "schemaVersion":  1,
+                                           "root":  {
+                                                        "type":  "card",
+                                                        "title":  "Publish site",
+                                                        "children":  [
+                                                                         {
+                                                                             "type":  "stack",
+                                                                             "direction":  "vertical",
+                                                                             "gap":  "sm",
+                                                                             "children":  [
+                                                                                              {
+                                                                                                  "type":  "text",
+                                                                                                  "text":  "Review the exact site and destination. Publishing to custom domains can make changes live."
+                                                                                              },
+                                                                                              {
+                                                                                                  "type":  "textField",
+                                                                                                  "bind":  "{{site_id}}",
+                                                                                                  "label":  "Site ID",
+                                                                                                  "required":  true
+                                                                                              },
+                                                                                              {
+                                                                                                  "type":  "toggle",
+                                                                                                  "bind":  "{{publish_to_webflow_subdomain}}",
+                                                                                                  "label":  "Publish to staging webflow.io"
+                                                                                              },
+                                                                                              {
+                                                                                                  "type":  "text",
+                                                                                                  "text":  "Custom domain IDs: {{custom_domains}}. Leave staging on to publish to staging only."
+                                                                                              }
+                                                                                          ]
+                                                                         }
+                                                                     ],
+                                                        "footer":  [
+                                                                       {
+                                                                           "type":  "actions",
+                                                                           "items":  [
+                                                                                         {
+                                                                                             "label":  "Cancel",
+                                                                                             "role":  "cancel"
+                                                                                         },
+                                                                                         {
+                                                                                             "label":  "Publish site",
+                                                                                             "role":  "confirm",
+                                                                                             "color":  "accent"
+                                                                                         }
+                                                                                     ]
+                                                                       }
+                                                                   ]
+                                                    }
+                                       }
+                  },
+                  {
+                      "name":  "list_collections",
+                      "title":  "List collections",
+                      "description":  "Use when the user asks to browse CMS collections in a Webflow site. Via Composio OAuth2.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+                                                             "site_id":  {
+                                                                             "type":  "string",
+                                                                             "minLength":  1
+                                                                         }
+                                                         },
+                                          "required":  [
+                                                           "site_id"
+                                                       ],
+                                          "additionalProperties":  false
+                                      }
+                  },
+                  {
+                      "name":  "get_collection",
+                      "title":  "Get collection",
+                      "description":  "Use when the user asks for one CMS collection\u0027s fields or details. Via Composio OAuth2.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+                                                             "collection_id":  {
+                                                                                   "type":  "string",
+                                                                                   "minLength":  1
+                                                                               }
+                                                         },
+                                          "required":  [
+                                                           "collection_id"
+                                                       ],
+                                          "additionalProperties":  false
+                                      }
+                  },
+                  {
+                      "name":  "create_collection_item",
+                      "title":  "Create collection item",
+                      "description":  "Use when the user asks to create an item in a specific CMS collection. Via Composio OAuth2. Read the collection schema first and use field slugs.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+                                                             "collection_id":  {
+                                                                                   "type":  "string",
+                                                                                   "minLength":  1
+                                                                               },
+                                                             "field_data":  {
+                                                                                "type":  "object",
+                                                                                "additionalProperties":  true
+                                                                            },
+                                                             "is_draft":  {
+                                                                              "type":  "boolean"
+                                                                          }
+                                                         },
+                                          "required":  [
+                                                           "collection_id",
+                                                           "field_data"
+                                                       ],
+                                          "additionalProperties":  false
+                                      },
+                      "execution":  {
+                                        "mode":  "background"
+                                    },
+                      "confirmation":  {
+                                           "schemaVersion":  1,
+                                           "root":  {
+                                                        "type":  "card",
+                                                        "title":  "Create collection item",
+                                                        "children":  [
+                                                                         {
+                                                                             "type":  "stack",
+                                                                             "direction":  "vertical",
+                                                                             "gap":  "sm",
+                                                                             "children":  [
+                                                                                              {
+                                                                                                  "type":  "text",
+                                                                                                  "text":  "Review the exact target and changes before continuing."
+                                                                                              },
+                                                                                              {
+                                                                                                  "type":  "textField",
+                                                                                                  "bind":  "{{collection_id}}",
+                                                                                                  "label":  "collection id",
+                                                                                                  "required":  true
+                                                                                              },
+                                                                                              {
+                                                                                                  "type":  "text",
+                                                                                                  "text":  "Field changes: {{field_data}}"
+                                                                                              }
+                                                                                          ]
+                                                                         }
+                                                                     ],
+                                                        "footer":  [
+                                                                       {
+                                                                           "type":  "actions",
+                                                                           "items":  [
+                                                                                         {
+                                                                                             "label":  "Cancel",
+                                                                                             "role":  "cancel"
+                                                                                         },
+                                                                                         {
+                                                                                             "label":  "Create collection item",
+                                                                                             "role":  "confirm",
+                                                                                             "color":  "accent"
+                                                                                         }
+                                                                                     ]
+                                                                       }
+                                                                   ]
+                                                    }
+                                       }
+                  },
+                  {
+                      "name":  "update_collection_item",
+                      "title":  "Update collection item",
+                      "description":  "Use when the user asks to edit a specific CMS item. Via Composio OAuth2. Read the collection schema first and use field slugs.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+                                                             "collection_id":  {
+                                                                                   "type":  "string",
+                                                                                   "minLength":  1
+                                                                               },
+                                                             "item_id":  {
+                                                                             "type":  "string",
+                                                                             "minLength":  1
+                                                                         },
+                                                             "field_data":  {
+                                                                                "type":  "object",
+                                                                                "additionalProperties":  true
+                                                                            },
+                                                             "is_draft":  {
+                                                                              "type":  "boolean"
+                                                                          }
+                                                         },
+                                          "required":  [
+                                                           "collection_id",
+                                                           "item_id",
+                                                           "field_data"
+                                                       ],
+                                          "additionalProperties":  false
+                                      },
+                      "execution":  {
+                                        "mode":  "background"
+                                    },
+                      "confirmation":  {
+                                           "schemaVersion":  1,
+                                           "root":  {
+                                                        "type":  "card",
+                                                        "title":  "Update collection item",
+                                                        "children":  [
+                                                                         {
+                                                                             "type":  "stack",
+                                                                             "direction":  "vertical",
+                                                                             "gap":  "sm",
+                                                                             "children":  [
+                                                                                              {
+                                                                                                  "type":  "text",
+                                                                                                  "text":  "Review the exact target and changes before continuing."
+                                                                                              },
+                                                                                              {
+                                                                                                  "type":  "textField",
+                                                                                                  "bind":  "{{collection_id}}",
+                                                                                                  "label":  "collection id",
+                                                                                                  "required":  true
+                                                                                              },
+                                                                                              {
+                                                                                                  "type":  "textField",
+                                                                                                  "bind":  "{{item_id}}",
+                                                                                                  "label":  "item id",
+                                                                                                  "required":  true
+                                                                                              },
+                                                                                              {
+                                                                                                  "type":  "text",
+                                                                                                  "text":  "Field changes: {{field_data}}"
+                                                                                              }
+                                                                                          ]
+                                                                         }
+                                                                     ],
+                                                        "footer":  [
+                                                                       {
+                                                                           "type":  "actions",
+                                                                           "items":  [
+                                                                                         {
+                                                                                             "label":  "Cancel",
+                                                                                             "role":  "cancel"
+                                                                                         },
+                                                                                         {
+                                                                                             "label":  "Update collection item",
+                                                                                             "role":  "confirm",
+                                                                                             "color":  "accent"
+                                                                                         }
+                                                                                     ]
+                                                                       }
+                                                                   ]
+                                                    }
+                                       }
+                  },
+                  {
+                      "name":  "delete_collection_item",
+                      "title":  "Delete collection item",
+                      "description":  "Use when the user explicitly asks to delete a specific CMS item. Via Composio OAuth2.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+                                                             "collection_id":  {
+                                                                                   "type":  "string",
+                                                                                   "minLength":  1
+                                                                               },
+                                                             "item_id":  {
+                                                                             "type":  "string",
+                                                                             "minLength":  1
+                                                                         }
+                                                         },
+                                          "required":  [
+                                                           "collection_id",
+                                                           "item_id"
+                                                       ],
+                                          "additionalProperties":  false
+                                      },
+                      "execution":  {
+                                        "mode":  "background"
+                                    },
+                      "confirmation":  {
+                                           "schemaVersion":  1,
+                                           "root":  {
+                                                        "type":  "card",
+                                                        "title":  "Delete collection item",
+                                                        "children":  [
+                                                                         {
+                                                                             "type":  "stack",
+                                                                             "direction":  "vertical",
+                                                                             "gap":  "sm",
+                                                                             "children":  [
+                                                                                              {
+                                                                                                  "type":  "text",
+                                                                                                  "text":  "This deletes the selected CMS item. Review its ID before continuing."
+                                                                                              },
+                                                                                              {
+                                                                                                  "type":  "textField",
+                                                                                                  "bind":  "{{collection_id}}",
+                                                                                                  "label":  "collection id",
+                                                                                                  "required":  true
+                                                                                              },
+                                                                                              {
+                                                                                                  "type":  "textField",
+                                                                                                  "bind":  "{{item_id}}",
+                                                                                                  "label":  "item id",
+                                                                                                  "required":  true
+                                                                                              }
+                                                                                          ]
+                                                                         }
+                                                                     ],
+                                                        "footer":  [
+                                                                       {
+                                                                           "type":  "actions",
+                                                                           "items":  [
+                                                                                         {
+                                                                                             "label":  "Cancel",
+                                                                                             "role":  "cancel"
+                                                                                         },
+                                                                                         {
+                                                                                             "label":  "Delete collection item",
+                                                                                             "role":  "confirm",
+                                                                                             "color":  "accent"
+                                                                                         }
+                                                                                     ]
+                                                                       }
+                                                                   ]
+                                                    }
+                                       }
+                  },
+                  {
+                      "name":  "list_pages",
+                      "title":  "List pages",
+                      "description":  "Use when the user asks which pages a Webflow site has. Via Composio OAuth2.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+                                                             "site_id":  {
+                                                                             "type":  "string",
+                                                                             "minLength":  1
+                                                                         },
+                                                             "limit":  {
+                                                                           "type":  "integer",
+                                                                           "minimum":  1,
+                                                                           "maximum":  100
+                                                                       },
+                                                             "offset":  {
+                                                                            "type":  "integer",
+                                                                            "minimum":  0
+                                                                        }
+                                                         },
+                                          "required":  [
+                                                           "site_id"
+                                                       ],
+                                          "additionalProperties":  false
+                                      }
+                  },
+                  {
+                      "name":  "get_page_content",
+                      "title":  "Get page content",
+                      "description":  "Use when the user asks to read a Webflow page\u0027s content. Via Composio OAuth2.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+                                                             "page_id":  {
+                                                                             "type":  "string",
+                                                                             "minLength":  1
+                                                                         },
+                                                             "locale_id":  {
+                                                                               "type":  "string",
+                                                                               "minLength":  1
+                                                                           },
+                                                             "limit":  {
+                                                                           "type":  "integer",
+                                                                           "minimum":  1,
+                                                                           "maximum":  100
+                                                                       },
+                                                             "offset":  {
+                                                                            "type":  "integer",
+                                                                            "minimum":  0
+                                                                        }
+                                                         },
+                                          "required":  [
+                                                           "page_id"
+                                                       ],
+                                          "additionalProperties":  false
+                                      }
+                  },
+                  {
+                      "name":  "update_page_content",
+                      "title":  "Update page content",
+                      "description":  "Use when the user asks to update a Webflow page title, slug, SEO title or description, or Open Graph metadata. For an SEO description request, set seo.description. This is the approved page update action.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+                                                             "page_id":  {
+                                                                             "type":  "string",
+                                                                             "minLength":  1
+                                                                         },
+                                                             "locale_id":  {
+                                                                               "type":  "string",
+                                                                               "minLength":  1
+                                                                           },
+                                                             "title":  {
+                                                                           "type":  "string",
+                                                                           "minLength":  1
+                                                                       },
+                                                             "slug":  {
+                                                                          "type":  "string",
+                                                                          "minLength":  1
+                                                                      },
+                                                             "seo":  {
+                                                                         "type":  "object",
+                                                                         "properties":  {
+                                                                                            "title":  {
+                                                                                                          "type":  "string"
+                                                                                                      },
+                                                                                            "description":  {
+                                                                                                                "type":  "string"
+                                                                                                            }
+                                                                                        },
+                                                                         "additionalProperties":  false
+                                                                     },
+                                                             "open_graph":  {
+                                                                                "type":  "object",
+                                                                                "properties":  {
+                                                                                                   "title":  {
+                                                                                                                 "type":  "string"
+                                                                                                             },
+                                                                                                   "description":  {
+                                                                                                                       "type":  "string"
+                                                                                                                   },
+                                                                                                   "title_copied":  {
+                                                                                                                        "type":  "boolean"
+                                                                                                                    },
+                                                                                                   "description_copied":  {
+                                                                                                                              "type":  "boolean"
+                                                                                                                          }
+                                                                                               },
+                                                                                "additionalProperties":  false
+                                                                            }
+                                                         },
+                                          "required":  [
+                                                           "page_id"
+                                                       ],
+                                          "additionalProperties":  false
+                                      },
+                      "execution":  {
+                                        "mode":  "background"
+                                    },
+                      "confirmation":  {
+                                           "schemaVersion":  1,
+                                           "root":  {
+                                                        "type":  "card",
+                                                        "title":  "Update page content",
+                                                        "children":  [
+                                                                         {
+                                                                             "type":  "stack",
+                                                                             "direction":  "vertical",
+                                                                             "gap":  "sm",
+                                                                             "children":  [
+                                                                                              {
+                                                                                                  "type":  "text",
+                                                                                                  "text":  "Review the page ID and metadata changes before continuing."
+                                                                                              },
+                                                                                              {
+                                                                                                  "type":  "textField",
+                                                                                                  "bind":  "{{page_id}}",
+                                                                                                  "label":  "Page ID",
+                                                                                                  "required":  true
+                                                                                              },
+                                                                                              {
+                                                                                                  "type":  "textField",
+                                                                                                  "bind":  "{{title}}",
+                                                                                                  "label":  "Page title"
+                                                                                              },
+                                                                                              {
+                                                                                                  "type":  "textField",
+                                                                                                  "bind":  "{{slug}}",
+                                                                                                  "label":  "Slug"
+                                                                                              },
+                                                                                              {
+                                                                                                  "type":  "text",
+                                                                                                  "text":  "SEO: {{seo}}. Open Graph: {{open_graph}}. Locale: {{locale_id}}."
+                                                                                              }
+                                                                                          ]
+                                                                         }
+                                                                     ],
+                                                        "footer":  [
+                                                                       {
+                                                                           "type":  "actions",
+                                                                           "items":  [
+                                                                                         {
+                                                                                             "label":  "Cancel",
+                                                                                             "role":  "cancel"
+                                                                                         },
+                                                                                         {
+                                                                                             "label":  "Update page content",
+                                                                                             "role":  "confirm",
+                                                                                             "color":  "accent"
+                                                                                         }
+                                                                                     ]
+                                                                       }
+                                                                   ]
+                                                    }
+                                       }
+                  }
+              ],
+    "setupGuide":  {
+                       "title":  "Connect Webflow",
+                       "collapsedByDefault":  false,
+                       "blocks":  [
+                                      {
+                                          "type":  "text",
+                                          "text":  "Save your Composio project API key and active Webflow connected account ID in VoiceOS Setup, then reload the integration. For a new OAuth2 connection or disconnect, run npm run setup in this folder."
+                                      }
+                                  ]
+                   },
+    "description":  "Connect Webflow through Composio to list sites, browse collections and pages, create or update CMS items, edit page metadata, and publish sites."
+}

@@ -1,0 +1,36 @@
+# Webflow QA evidence
+
+Tested on December 8, 2026 with the disposable **VoiceOS Webflow QA Test** site through the connected Composio Webflow OAuth2 account. The site remains available for future QA. The sample CMS item was deleted after testing.
+
+| Approved tool | Live result |
+| --- | --- |
+| List sites | Returned the QA site |
+| Publish site | Published the QA site to its `.webflow.io` staging subdomain. A later site read showed a new `lastPublished` timestamp |
+| List collections | Returned `VoiceOS QA Items` |
+| Get collection | Returned Name and Slug field definitions |
+| Create collection item | Created a draft `VoiceOS QA Sample` item |
+| Update collection item | Changed the draft name to `VoiceOS QA Sample Updated` |
+| Delete collection item | Deleted that draft item and returned `deleted: true` |
+| List pages | Returned Home and the collection template page |
+| Get page content | Returned the Home page DOM response with an empty nodes array, as expected for the blank test site |
+| Update page content | Updated the Home page SEO title and description |
+
+VoiceOS Studio discovered ten tools. A live publish request displayed its confirmation card with the correct site ID and staging destination. Cancel displayed �Okay, I've cancelled that.� A later VoiceOS publish displayed a success card and its completion was checked through a fresh Composio site read.
+
+- [Integration card](webflow-integration-card.png)
+- [Publish confirmation](publish-confirmation.png)
+- [Cancel message](publish-cancelled.png)
+- [Successful list result](list-sites-success.png)
+- [Successful publish result](publish-success.png)
+
+The five write tools have native confirmation definitions and the five read tools do not. The MCP tool list and manifest each expose exactly the ten approved tools. `npm test` passed five checks, including a regression test for the saved connected account preference.
+
+Remaining limits of this QA run: OAuth connection was already active, so token expiry and reconnect were not forced. The free blank site's DOM has no content nodes to inspect. VoiceOS displayed status cards, while a separate toast surface was not observed. `update_page_content` supports page metadata and SEO through the approved Composio tool, not canvas DOM edits.
+
+## VoiceOS Preview continuation
+
+In the VoiceOS Preview on December 8, 2026, `list_collections`, `get_collection`, `list_pages`, `get_page_content`, `create_collection_item`, `update_collection_item`, and `delete_collection_item` produced successful cards. The draft item created for Preview was updated and then deleted. The delete review card displayed the exact collection and item IDs. Cancel displayed �Okay, I've cancelled that.� A second delete request was confirmed and returned `deleted: true` in Builder logs.
+
+`update_page_content` initially had a VoiceOS agent routing issue. Two Preview prompts to change the Home page SEO description led the agent to say it had no page SEO tool, and Builder logs showed no action call. I clarified the tool descriptions in the MCP server and manifest, refreshed the stale cached VoiceOS manifest, and opened a fresh Studio Preview session. The same SEO request then displayed a review card with the page ID and `seo.description`. Confirming it completed with a success card. All ten approved tools have now run successfully through VoiceOS Preview or the prior direct Composio live tests.
+
+Studio generated a fresh runtime copy with `@composio/core: latest` and Zod 3, which caused npm dependency resolution errors. The active Studio copy was repaired with the pinned source package and then discovered ten tools. A later fresh Studio copy may need the same package repair until VoiceOS stops regenerating the incompatible dependency declaration.
