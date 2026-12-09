@@ -199,20 +199,23 @@ function validateTicketEventId(eventId: string) {
   if (!eventId || /\D/.test(eventId)) throw new Error("An Eventbrite ticket event ID must contain only digits.");
 }
 
-async function executeTicketRequest(eventId: string, ticketClass: Record<string, unknown>) {
+const ticketClassIdSchema = z.string().regex(/^\d+$/, "An Eventbrite ticket class ID must contain only digits.");
+
+async function executeTicketRequest(eventId: string, ticketClass: Record<string, unknown>, classId?: string) {
   validateTicketEventId(eventId);
+  const endpoint = `/v3/events/${eventId}/ticket_classes/${classId === undefined ? "" : `${ticketClassIdSchema.parse(classId)}/`}`;
   const { userId, id, signal } = await activeConnection();
   try {
-    // Proxy limited to this ticket-class endpoint, approved by Dario 2026-11-30 because Composio's create tool strips donation.
+    // Composio's ticket write actions strip fields such as donation and visibility.
     const { status, data } = await api().tools.proxyExecute({
-      userId, connectedAccountId: id, method: "POST", endpoint: `/v3/events/${eventId}/ticket_classes/`,
+      userId, connectedAccountId: id, method: "POST", endpoint,
       body: { ticket_class: ticketClass },
     }, { signal });
     if (status === 401) throw new Error(reconnectMessage);
     if (status >= 400) {
       const body = readPayload(data) as { error_description?: unknown; error?: unknown } | null;
       const detail = [body?.error_description, body?.error].find(value => typeof value === "string" && value.trim());
-      throw new Error(typeof detail === "string" ? detail : "Eventbrite could not create the ticket class.");
+      throw new Error(typeof detail === "string" ? detail : `Eventbrite could not ${classId === undefined ? "create" : "update"} the ticket class.`);
     }
     return written(z.object({ id: requiredText }).passthrough(), data).payload;
   } catch (error) {
@@ -773,7 +776,8 @@ async function getAttendees({ event_id, status, continuation }: z.infer<typeof a
 const ticketClassSchema = z.object({
   id: requiredText, name: requiredText,
   free: z.boolean(), donation: z.boolean(), hidden: z.boolean(),
-  cost: z.object({ display: z.string() }).nullish(),
+  description: z.string().nullish(),
+  cost: z.object({ display: z.string().optional(), value: z.number().int().nonnegative().optional() }).nullish(),
   quantity_sold: z.number().int().nonnegative(), quantity_total: z.number().int().nonnegative(),
   on_sale_status: z.string().nullish(),
   sales_start: z.string().datetime({ offset: true, local: true }).nullish(),
@@ -781,15 +785,11 @@ const ticketClassSchema = z.object({
   minimum_quantity: z.number().int().nullish(), maximum_quantity: z.number().int().nullish(),
 });
 
-async function listTicketClasses({ event_id, event_name }: z.infer<typeof eventTargetSchema>): Promise<ToolOutput> {
-  const event = await requireMatchingEvent(event_id, event_name);
-  const title = cardTitle(event.name?.text || event_name);
-  const timezone = event.start?.timezone ?? event.end?.timezone ?? "UTC";
-  const formatSaleTime = (value?: string | null) => {
-    if (!value) return null;
-    const utc = /(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : `${value}Z`;
-    return timePreview(utc, utc, timezone);
-  };
+function ticketUtc(value: string) {
+  return /(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : `${value}Z`;
+}
+
+async function fetchTicketClasses(event_id: string) {
   const records: z.infer<typeof ticketClassSchema>[] = [];
   const seen = new Set<string>();
   let continuation: string | null = null;
@@ -802,9 +802,24 @@ async function listTicketClasses({ event_id, event_name }: z.infer<typeof eventT
     if (continuation && seen.has(continuation)) throw new Error("Eventbrite repeated a ticket class page.");
     if (continuation) seen.add(continuation);
   } while (continuation);
+  return records;
+}
 
-  const ticket_classes = records.map(ticket => {
-    const type = ticket.donation ? "donation" : ticket.free ? "free" : "paid";
+function ticketType(ticket: z.infer<typeof ticketClassSchema>) {
+  return ticket.donation ? "Donation" : ticket.free ? "Free" : "Paid";
+}
+
+async function listTicketClasses({ event_id, event_name }: z.infer<typeof eventTargetSchema>): Promise<ToolOutput> {
+  const event = await requireMatchingEvent(event_id, event_name);
+  const title = cardTitle(event.name?.text || event_name);
+  const timezone = event.start?.timezone ?? event.end?.timezone ?? "UTC";
+  const formatSaleTime = (value?: string | null) => {
+    if (!value) return null;
+    const utc = ticketUtc(value);
+    return timePreview(utc, utc, timezone);
+  };
+  const ticket_classes = (await fetchTicketClasses(event_id)).map(ticket => {
+    const type = ticketType(ticket).toLowerCase();
     const sold = ticket.quantity_sold;
     const total = ticket.quantity_total;
     return {
@@ -901,7 +916,7 @@ server.registerTool("get_attendees", {
 
 server.registerTool("list_ticket_classes", {
   title: "List Eventbrite ticket classes",
-  description: "Read ticket classes for questions like what tickets are available or how many VIP tickets are left. Call find_event to find the event_id and event_name.",
+  description: "Read ticket classes for questions like what tickets are available or how many VIP tickets are left. Call find_event to find the event_id and event_name. Returns ticket class IDs and names for update_ticket_class.",
   inputSchema: eventTargetSchema,
   annotations: { readOnlyHint: true, openWorldHint: true },
 }, (input, extra) => withFeedback("List Eventbrite ticket classes", false, extra, () => listTicketClasses(input)));
@@ -960,16 +975,23 @@ const updateEventSchema = z.object({
     format: z.string(), visibility: z.string(), capacity: z.string(),
   }).partial().passthrough(),
 }).strict();
-const createTicketClassSchema = eventTargetSchema.extend({
+const ticketClassFields = z.object({
   name: z.string().min(1),
   quantity_total: z.number().int().positive(),
-  type: z.enum(["free", "paid", "donation"]),
+  type: z.enum(["Free", "Paid", "Donation"]),
   price: z.number().finite().nonnegative().optional(),
-  description: editedText(),
   sales_start: z.string().min(1).optional(),
   sales_end: z.string().min(1).optional(),
   minimum_quantity: z.number().int().positive().optional(),
   maximum_quantity: z.number().int().positive().optional(),
+});
+const createTicketClassSchema = eventTargetSchema.extend({ ...ticketClassFields.shape, description: editedText() }).strict();
+const updateTicketClassSchema = eventTargetSchema.extend({
+  ...ticketClassFields.partial().shape,
+  ticket_class_id: ticketClassIdSchema,
+  ticket_class_name: z.string().min(1),
+  description: z.string().min(1).optional(),
+  visibility: z.enum(["Visible", "Hidden"]).optional(),
 }).strict();
 
 async function requireMatchingEvent(eventId: string, eventName: string) {
@@ -1004,11 +1026,11 @@ function utcString(epoch: number) {
   return new Date(epoch).toISOString().replace(".000Z", "Z");
 }
 
-function eventTime(local: string, timezone: string | undefined) {
+function eventTime(local: string, timezone: string | undefined, invalidDateMessage = "Enter event times as valid local dates in YYYY-MM-DDTHH:mm format.") {
   const timestamp = Date.parse(`${local}:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local) ||
       !Number.isFinite(timestamp) || utcString(timestamp).slice(0, 16) !== local) {
-    throw new Error("Enter event times as valid local dates in YYYY-MM-DDTHH:mm format.");
+    throw new Error(invalidDateMessage);
   }
 
   const format = timezoneOffsetFormat(timezone);
@@ -1283,12 +1305,16 @@ async function prepareOutput(run: () => Promise<Record<string, unknown>>) {
   }
 }
 
-function ticketCost(price: number, currency: unknown) {
+function ticketCurrencyScale(currency: unknown) {
   if (typeof currency !== "string" || !currencyCode.safeParse(currency).success) {
     throw new Error("Eventbrite did not provide the event currency. Re-check the event before setting a paid price.");
   }
   const digits = new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
-  const scale = 10 ** digits;
+  return { scale: 10 ** digits, digits };
+}
+
+function ticketCost(price: number, currency: unknown) {
+  const { scale, digits } = ticketCurrencyScale(currency);
   const amount = Math.round(price * scale);
   if (!Number.isSafeInteger(amount) || amount / scale !== price) {
     throw new Error(`Enter a price representable in ${currency} with at most ${digits} decimal places.`);
@@ -1297,11 +1323,11 @@ function ticketCost(price: number, currency: unknown) {
 }
 
 function ticketPricing(type: z.infer<typeof createTicketClassSchema>["type"], price: number | undefined, currency: unknown) {
-  if (type === "donation") {
+  if (type === "Donation") {
     if (price !== undefined) throw new Error("Donation tickets have no fixed price.");
     return { fields: { donation: true, free: false } };
   }
-  if (type === "free") {
+  if (type === "Free") {
     if (price) throw new Error("Free tickets can't have a price.");
     return { fields: { free: true } };
   }
@@ -1320,37 +1346,135 @@ async function requireTicketEvent(eventId: string, eventName: string) {
   return event;
 }
 
+function validateTicketLimits(quantity: number, minimum?: number | null, maximum?: number | null) {
+  if ((minimum ?? 1) > quantity || (maximum ?? 1) > quantity) {
+    throw new Error("Per-order limits can't exceed the total ticket quantity.");
+  }
+  if (maximum != null && maximum < (minimum ?? 1)) {
+    throw new Error("Maximum per order must be at least the minimum per order.");
+  }
+}
+
+function ticketSalesTime(value: string | undefined, timezone: string | undefined) {
+  if (value === undefined) return undefined;
+  if (!timezone) {
+    throw new Error("Eventbrite did not provide the event timezone. Set sales dates on eventbrite.com.");
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return eventTime(value, timezone).utc;
+  const invalidDateMessage = "Enter sales dates as Dec 11, 2026 8:00 PM or YYYY-MM-DDTHH:mm in the event's local time.";
+  const readable = /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2}), (\d{4}) (1[0-2]|[1-9]):([0-5]\d) (AM|PM)$/.exec(value);
+  if (!readable) throw new Error(invalidDateMessage);
+  const [, month, day, year, hour, minute, period] = readable;
+  const monthNumber = "JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(month) / 3 + 1;
+  const hours = Number(hour) % 12 + (period === "PM" ? 12 : 0);
+  const local = `${year}-${String(monthNumber).padStart(2, "0")}-${day.padStart(2, "0")}T${String(hours).padStart(2, "0")}:${minute}`;
+  return eventTime(local, timezone, invalidDateMessage).utc;
+}
+
+function validateTicketSales(start: string | undefined, end: string | undefined, eventEnd: string | undefined) {
+  const endTime = Date.parse(end ?? "");
+  const eventEndTime = Date.parse(eventEnd ?? "");
+  if (!Number.isFinite(endTime) || !Number.isFinite(eventEndTime)) {
+    throw new Error("Eventbrite did not provide the event schedule. Re-check the event before setting ticket sales dates.");
+  }
+  if (start && Date.parse(start) >= endTime) throw new Error("Sales end must be after sales start.");
+  if (endTime > eventEndTime) throw new Error("Sales end can't be after the event ends.");
+}
+
 async function createTicketClass(input: z.infer<typeof createTicketClassSchema>): Promise<ToolOutput> {
   const { event_id, event_name, name, description, type, price, quantity_total, minimum_quantity, maximum_quantity } = input;
   const event = await requireTicketEvent(event_id, event_name);
   const pricing = ticketPricing(type, price, event.currency);
-  if ((minimum_quantity ?? 1) > quantity_total || (maximum_quantity ?? 1) > quantity_total) {
-    throw new Error("Per-order limits can't exceed the total ticket quantity.");
+  validateTicketLimits(quantity_total, minimum_quantity, maximum_quantity);
+  const timezone = event.start?.timezone ?? event.end?.timezone;
+  const sales_start = ticketSalesTime(input.sales_start, timezone);
+  const sales_end = ticketSalesTime(input.sales_end, timezone) ?? event.start?.utc;
+  validateTicketSales(sales_start, sales_end, event.end?.utc);
+
+  const ticket_class = await executeTicketRequest(event_id, {
+    ...pricing.fields, name, description, quantity_total, sales_start, sales_end, minimum_quantity, maximum_quantity,
+  });
+  const details = [type.toLowerCase(), pricing.price, `${quantity_total} ${quantity_total === 1 ? "spot" : "spots"}`].filter(Boolean).join(", ");
+  const message = `Created the ${name} ticket class (${details}) for ${event.name?.text || event_name}.`;
+  return { data: { event_id, ticket_class, message }, blocks: statusGlance(cardTitle(name), cardText(message)) };
+}
+
+async function updateTicketClass(input: z.infer<typeof updateTicketClassSchema>): Promise<ToolOutput> {
+  const { event_id, event_name, ticket_class_id, ticket_class_name, visibility } = input;
+  const event = await requireTicketEvent(event_id, event_name);
+  const ticket = (await fetchTicketClasses(event_id)).find(ticket => ticket.id === ticket_class_id);
+  if (!ticket) throw new Error("The Eventbrite ticket class was not found. Call list_ticket_classes again.");
+  if (normalizeEventName(ticket.name) !== normalizeEventName(ticket_class_name)) {
+    throw new Error("The Eventbrite ticket class no longer matches the confirmed name. Call list_ticket_classes again.");
   }
-  if (maximum_quantity !== undefined && maximum_quantity < (minimum_quantity ?? 1)) {
-    throw new Error("Maximum per order must be at least the minimum per order.");
+
+  const fields: Record<string, unknown> = {};
+  const details: string[] = [];
+  for (const [field, label] of [
+    ["name", "name"], ["description", "description"], ["quantity_total", "quantity"],
+    ["minimum_quantity", "min per order"], ["maximum_quantity", "max per order"],
+  ] as const) {
+    const value = input[field];
+    const current = field === "description" ? ticket.description ?? "" : ticket[field];
+    if (value === undefined || value === current) continue;
+    fields[field] = value;
+    details.push(field === "description" ? "description changed" : `${label} ${value}`);
+  }
+
+  const currentType = ticketType(ticket);
+  const type = input.type ?? currentType;
+  const quantity = input.quantity_total ?? ticket.quantity_total;
+  let pricingChanged = false;
+  if (input.type !== undefined || input.price !== undefined) {
+    const currentValue = ticket.cost?.value;
+    const price = input.price ?? (type === "Paid" && currentType === "Paid" && currentValue !== undefined
+      ? currentValue / ticketCurrencyScale(event.currency).scale : undefined);
+    const pricing = ticketPricing(type, price, event.currency);
+    const typeChanged = type !== currentType;
+    const priceChanged = type === "Paid" && (typeChanged || pricing.fields.cost !== `${event.currency},${currentValue}`);
+    pricingChanged = typeChanged || priceChanged;
+    if (pricingChanged) {
+      Object.assign(fields, pricing.fields);
+      // Eventbrite retains paid costs and requires a quantity when leaving the donation type.
+      if (currentType === "Paid" && typeChanged) fields.cost = ticketCost(0, event.currency);
+      if (currentType === "Donation" && typeChanged) {
+        fields.donation = false;
+        fields.quantity_total = quantity;
+      }
+      if (typeChanged) details.push(`type ${type.toLowerCase()}`);
+      if (priceChanged) details.push(`price ${pricing.price}`);
+    }
   }
 
   const timezone = event.start?.timezone ?? event.end?.timezone;
-  if (!timezone && (input.sales_start !== undefined || input.sales_end !== undefined)) {
-    throw new Error("Eventbrite did not provide the event timezone. Set sales dates on eventbrite.com.");
+  const start = ticketSalesTime(input.sales_start, timezone);
+  const end = ticketSalesTime(input.sales_end, timezone);
+  const currentStart = ticket.sales_start ? ticketUtc(ticket.sales_start) : undefined;
+  const currentEnd = ticket.sales_end ? ticketUtc(ticket.sales_end) : undefined;
+  if (start !== undefined && Date.parse(start) !== Date.parse(currentStart ?? "")) {
+    fields.sales_start = start;
+    details.push(`sales start ${input.sales_start}`);
   }
-  const start = input.sales_start === undefined ? undefined : eventTime(input.sales_start, timezone);
-  const end = input.sales_end === undefined ? undefined : eventTime(input.sales_end, timezone);
-  const sales_end = end?.utc ?? event.start?.utc;
-  const eventEnd = Date.parse(event.end?.utc ?? "");
-  if (!sales_end || !Number.isFinite(Date.parse(sales_end)) || !Number.isFinite(eventEnd)) {
-    throw new Error("Eventbrite did not provide the event schedule. Re-check the event before setting ticket sales dates.");
+  if (end !== undefined && Date.parse(end) !== Date.parse(currentEnd ?? "")) {
+    fields.sales_end = end;
+    details.push(`sales end ${input.sales_end}`);
   }
-  if (start && Date.parse(start.utc) >= Date.parse(sales_end)) throw new Error("Sales end must be after sales start.");
-  if (Date.parse(sales_end) > eventEnd) throw new Error("Sales end can't be after the event ends.");
+  if (visibility !== undefined && (visibility === "Hidden") !== ticket.hidden) {
+    fields.hidden = visibility === "Hidden";
+    details.push(visibility.toLowerCase());
+  }
+  if (!details.length) throw new Error("Nothing to change.");
 
-  const ticket_class = await executeTicketRequest(event_id, {
-    ...pricing.fields, name, description, quantity_total, sales_start: start?.utc, sales_end, minimum_quantity, maximum_quantity,
-  });
-  const details = [type, pricing.price, `${quantity_total} ${quantity_total === 1 ? "spot" : "spots"}`].filter(Boolean).join(", ");
-  const message = `Created the ${name} ticket class (${details}) for ${event.name?.text || event_name}.`;
-  return { data: { event_id, ticket_class, message }, blocks: statusGlance(cardTitle(name), cardText(message)) };
+  if (quantity < ticket.quantity_sold) throw new Error(`${ticket.quantity_sold} tickets are already sold; quantity can't go below that.`);
+  validateTicketLimits(quantity, input.minimum_quantity ?? ticket.minimum_quantity, input.maximum_quantity ?? ticket.maximum_quantity);
+  if (start !== undefined || end !== undefined) {
+    validateTicketSales(start ?? currentStart, end ?? currentEnd ?? event.start?.utc, event.end?.utc);
+  }
+
+  const ticket_class = await executeTicketRequest(event_id, fields, ticket_class_id);
+  const buyersNote = ticket.quantity_sold > 0 && pricingChanged ? " Existing buyers keep what they paid." : "";
+  const message = `Updated ${ticket.name}: ${details.join(", ")}.${buyersNote}`;
+  return { data: { event_id, ticket_class, message }, blocks: statusGlance(cardTitle(input.name ?? ticket.name), cardText(message)) };
 }
 
 server.registerTool("prepare_create_event", {
@@ -1383,10 +1507,17 @@ server.registerTool("update_event", {
 
 server.registerTool("create_ticket_class", {
   title: "Create Eventbrite ticket class",
-  description: "Use when the user asks to add an Eventbrite ticket class. Get event_id and event_name from find_event. Set type to free, paid, or donation. For paid tickets only, give price as a number in the event currency's major units. Use the event's local YYYY-MM-DDTHH:mm for sales dates. Sales end defaults to the event start. Type, price, quantity, sales dates, and per-order limits are read-only on the card. To change them, cancel and call create_ticket_class again.",
+  description: "Use when the user asks to add an Eventbrite ticket class. Get event_id and event_name from find_event. Set type to Free, Paid, or Donation. For paid tickets only, give price as a number in the event currency's major units. Give sales dates in the event's local time, like Dec 11, 2026 8:00 PM. Sales end defaults to the event start. Type, price, quantity, sales dates, and per-order limits are read-only on the card. To change them, cancel and call create_ticket_class again.",
   inputSchema: createTicketClassSchema,
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 }, (input, extra) => withFeedback("Create Eventbrite ticket class", true, extra, () => createTicketClass(input)));
+
+server.registerTool("update_ticket_class", {
+  title: "Update Eventbrite ticket class",
+  description: "Use to change an Eventbrite ticket class. Get event_id and event_name from find_event and ticket_class_id and ticket_class_name from list_ticket_classes. Pass only requested changes. Use Hidden to hide and Visible to unhide. Give sales dates in the event's local time, like Dec 11, 2026 8:00 PM, and price in the event currency's major units. If asked to delete a class, say deletion is unsupported and offer to hide it. Never hide a class unless the user asks. To revise a pending card, cancel and call again with all changes.",
+  inputSchema: updateTicketClassSchema,
+  annotations: { readOnlyHint: false, openWorldHint: true },
+}, (input, extra) => withFeedback("Update Eventbrite ticket class", true, extra, () => updateTicketClass(input)));
 
 const publishRequirements: [RegExp, string][] = [
   [/\b(?:NO_TICKETS?|NO_TICKET_CLASS(?:ES)?|TICKET_CLASS_REQUIRED)\b|\b(?:no|missing|at least one) ticket\b|\bticket[ _]class(?:es)?\W+(?:this field )?(?:is )?(?:required|missing)\b/i,

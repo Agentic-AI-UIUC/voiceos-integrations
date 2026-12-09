@@ -140,7 +140,7 @@
     {
       "name": "list_ticket_classes",
       "title": "List Eventbrite ticket classes",
-      "description": "Read ticket classes for questions like what tickets are available or how many VIP tickets are left. Call find_event to find the event_id and event_name.",
+      "description": "Read ticket classes for questions like what tickets are available or how many VIP tickets are left. Call find_event to find the event_id and event_name. Returns ticket class IDs and names for update_ticket_class.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -320,7 +320,7 @@
     {
       "name": "create_ticket_class",
       "title": "Create Eventbrite ticket class",
-      "description": "Use when the user asks to add an Eventbrite ticket class. Get event_id and event_name from find_event. Set type to free, paid, or donation. For paid tickets only, give price as a number in the event currency's major units. Use the event's local YYYY-MM-DDTHH:mm for sales dates. Sales end defaults to the event start. Type, price, quantity, sales dates, and per-order limits are read-only on the card. To change them, cancel and call create_ticket_class again.",
+      "description": "Use when the user asks to add an Eventbrite ticket class. Get event_id and event_name from find_event. Set type to Free, Paid, or Donation. For paid tickets only, give price as a number in the event currency's major units. Give sales dates in the event's local time, like Dec 11, 2026 8:00 PM. Sales end defaults to the event start. Type, price, quantity, sales dates, and per-order limits are read-only on the card. To change them, cancel and call create_ticket_class again.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -328,7 +328,7 @@
           "event_name": { "type": "string", "minLength": 1 },
           "name": { "type": "string", "minLength": 1 },
           "price": { "type": "number", "minimum": 0 },
-          "type": { "type": "string", "enum": ["free", "paid", "donation"] },
+          "type": { "type": "string", "enum": ["Free", "Paid", "Donation"] },
           "quantity_total": { "type": "integer", "exclusiveMinimum": 0 },
           "description": { "type": "string" },
           "sales_start": { "type": "string", "minLength": 1 },
@@ -368,6 +368,66 @@
           "footer": [{ "type": "actions", "items": [
             { "label": "Cancel", "role": "cancel" },
             { "label": "Create ticket class", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "update_ticket_class",
+      "title": "Update Eventbrite ticket class",
+      "description": "Use to change an Eventbrite ticket class. Get event_id and event_name from find_event and ticket_class_id and ticket_class_name from list_ticket_classes. Pass only requested changes. Use Hidden to hide and Visible to unhide. Give sales dates in the event's local time, like Dec 11, 2026 8:00 PM, and price in the event currency's major units. If asked to delete a class, say deletion is unsupported and offer to hide it. Never hide a class unless the user asks. To revise a pending card, cancel and call again with all changes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_name": { "type": "string", "minLength": 1 },
+          "ticket_class_id": { "type": "string", "pattern": "^\\d+$" },
+          "ticket_class_name": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "price": { "type": "number", "minimum": 0 },
+          "type": { "type": "string", "enum": ["Free", "Paid", "Donation"] },
+          "quantity_total": { "type": "integer", "exclusiveMinimum": 0 },
+          "description": { "type": "string", "minLength": 1 },
+          "sales_start": { "type": "string", "minLength": 1 },
+          "sales_end": { "type": "string", "minLength": 1 },
+          "minimum_quantity": { "type": "integer", "exclusiveMinimum": 0 },
+          "maximum_quantity": { "type": "integer", "exclusiveMinimum": 0 },
+          "visibility": { "type": "string", "enum": ["Visible", "Hidden"] }
+        },
+        "required": ["event_id", "event_name", "ticket_class_id", "ticket_class_name"],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Update Eventbrite ticket class",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                { "type": "keyValue", "rows": [
+                  { "label": "Event", "value": "{{event_name}}" },
+                  { "label": "Ticket", "value": "{{ticket_class_name}}" }
+                ] },
+                { "type": "keyValue", "visibleIf": "{{name}}", "rows": [{ "label": "New name", "value": "{{name}}" }] },
+                { "type": "keyValue", "visibleIf": "{{description}}", "rows": [{ "label": "Description", "value": "{{description}}" }] },
+                { "type": "keyValue", "visibleIf": "{{type}}", "rows": [{ "label": "Type", "value": "{{type}}" }] },
+                { "type": "keyValue", "visibleIf": "{{price}}", "rows": [{ "label": "Price", "value": "{{price}}" }] },
+                { "type": "keyValue", "visibleIf": "{{quantity_total}}", "rows": [{ "label": "Quantity", "value": "{{quantity_total}}" }] },
+                { "type": "keyValue", "visibleIf": "{{sales_start}}", "rows": [{ "label": "Sales start", "value": "{{sales_start}}" }] },
+                { "type": "keyValue", "visibleIf": "{{sales_end}}", "rows": [{ "label": "Sales end", "value": "{{sales_end}}" }] },
+                { "type": "keyValue", "visibleIf": "{{minimum_quantity}}", "rows": [{ "label": "Min per order", "value": "{{minimum_quantity}}" }] },
+                { "type": "keyValue", "visibleIf": "{{maximum_quantity}}", "rows": [{ "label": "Max per order", "value": "{{maximum_quantity}}" }] },
+                { "type": "keyValue", "visibleIf": "{{visibility}}", "rows": [{ "label": "Visibility", "value": "{{visibility}}" }] }
+              ]
+            }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Update ticket class", "role": "confirm", "color": "accent" }
           ] }]
         }
       }
