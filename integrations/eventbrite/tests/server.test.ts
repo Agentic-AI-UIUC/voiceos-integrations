@@ -104,7 +104,9 @@ test("manifest and server tools have matching inputs and confirmations", async (
   expect(manifest.tools.map(tool => tool.name).sort()).toEqual(names);
   for (const tool of manifest.tools) {
     const registered = tools.find(actual => actual.name === tool.name)!;
-    expect(registered.description).toBe(tool.description);
+    // The manifest text is what users see in the Actions panel (CI caps it at 100); the agent reads server.ts.
+    expect(tool.description.length).toBeLessThanOrEqual(100);
+    expect(registered.description!.length).toBeGreaterThan(tool.description.length);
     expect(registered.inputSchema).toMatchObject(tool.inputSchema);
     if (registered.inputSchema.properties?.event_id) expect(registered.description).not.toContain("list_events");
     if (tool.name.endsWith("_account") || tool.name === "connection_status") expect(tool.uiCallable).toBeUndefined();

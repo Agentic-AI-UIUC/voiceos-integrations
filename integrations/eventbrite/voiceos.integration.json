@@ -33,7 +33,7 @@
     {
       "name": "connect_account",
       "title": "Connect Eventbrite",
-      "description": "Connect Eventbrite through Composio OAuth. Use when asked to connect, authorize, or reconnect Eventbrite. Verify a saved connection or open browser authorization and return pending. Only report connected when connected=true.",
+      "description": "Connect your Eventbrite account",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
       "execution": { "mode": "background", "estimatedDurationMs": 12000 },
       "confirmation": {
@@ -54,13 +54,13 @@
     {
       "name": "connection_status",
       "title": "Eventbrite account",
-      "description": "Show whether Eventbrite is connected. Use when asked about the saved account, connection status, or browser approval.",
+      "description": "Check whether Eventbrite is connected",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
     },
     {
       "name": "disconnect_account",
       "title": "Disconnect Eventbrite",
-      "description": "Remove this installation's saved and pending Eventbrite connections from Composio. Use when explicitly asked to disconnect or unlink Eventbrite.",
+      "description": "Disconnect your Eventbrite account",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
       "confirmation": {
         "schemaVersion": 1,
@@ -80,7 +80,7 @@
     {
       "name": "list_events",
       "title": "List Eventbrite events",
-      "description": "Use when the user asks to browse Eventbrite events. Use change_organization only when the user asks for another organization. Otherwise reuse the saved choice. If the result lists organizations, ask which one to use and pass its organization_id. For the next page, reuse the filters and organization_id with next_continuation as continuation.",
+      "description": "Browse your Eventbrite events",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -96,7 +96,7 @@
     {
       "name": "find_event",
       "title": "Find Eventbrite event",
-      "description": "Use this silent lookup to get event_id and event_name by name before calling any per-event tool. If several events match, ask which one. Use change_organization only when the user asks for another organization. Otherwise reuse the saved choice. If the result lists organizations, ask which one to use and search again with its organization_id.",
+      "description": "Find an event by name",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -111,7 +111,7 @@
     {
       "name": "get_event",
       "title": "Get Eventbrite event",
-      "description": "Use when the user asks for Eventbrite event details, venue, capacity, or ticket classes. Call find_event to find the event_id when the user names the event.",
+      "description": "Show an event's details",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -124,7 +124,7 @@
     {
       "name": "get_attendees",
       "title": "Get Eventbrite attendees",
-      "description": "Use to count how many people registered or checked in. Always call this tool to get current numbers, even if you answered a similar question earlier, because registrations and check-ins change. This tool does not return names or emails. For a specific person, ask the user to check Eventbrite on the web. Call find_event to find the event_id when the user names the event.",
+      "description": "Count an event's attendees and check-ins",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -138,7 +138,7 @@
     {
       "name": "list_ticket_classes",
       "title": "List Eventbrite ticket classes",
-      "description": "Read ticket classes for questions like what tickets are available or how many VIP tickets are left. Call find_event to find the event_id and event_name. Returns ticket class IDs and names for update_ticket_class.",
+      "description": "List an event's ticket types",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -152,7 +152,7 @@
     {
       "name": "get_orders",
       "title": "Get Eventbrite orders",
-      "description": "Use for order counts and total amounts only. Always call this tool to get current numbers, even if you answered a similar question earlier, because registrations and check-ins change. This tool does not return buyer details. For a specific buyer or order, ask the user to check Eventbrite on the web. Call find_event to find the event_id when the user names the event.",
+      "description": "Count an event's orders and total sales",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -166,7 +166,7 @@
     {
       "name": "create_event",
       "title": "Prepare Eventbrite draft",
-      "description": "Use when the user asks to create an Eventbrite event or change the time before confirming a new draft. Use local times like Dec 20, 2026 7:00 PM or YYYY-MM-DDTHH:mm and an IANA timezone. Use change_organization only when the user asks for another organization. Otherwise reuse the saved choice. If the result lists organizations, ask which one to use and call create_event again with its organization_id. Then call confirm_event_create with the returned arguments unchanged; that shows the confirmation card.",
+      "description": "Prepare a new draft event",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -188,7 +188,7 @@
     {
       "name": "confirm_event_create",
       "title": "Create Eventbrite draft",
-      "description": "Only call with the arguments returned by create_event.",
+      "description": "Create the draft event after you confirm",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -241,7 +241,7 @@
     {
       "name": "update_event",
       "title": "Prepare Eventbrite event update",
-      "description": "Use when the user asks to change an Eventbrite event's name, description, time, timezone, online setting, listing, or capacity. Call find_event to find its event_id and current event_name. Pass only the newly requested changes, with local times like Dec 20, 2026 7:00 PM or YYYY-MM-DDTHH:mm. Unconfirmed changes from a recent Update card for the same event carry over automatically, so one card shows them all; pass replaces_draft_id if you know that card's draft_id. Pass start_fresh: true when the user cancelled the earlier card or wants to drop its pending changes. Then call confirm_event_update with the returned arguments unchanged; that shows the confirmation card.",
+      "description": "Prepare changes to an event",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -264,7 +264,7 @@
     {
       "name": "confirm_event_update",
       "title": "Update Eventbrite event",
-      "description": "Only call with the arguments returned by update_event.",
+      "description": "Save the event changes after you confirm",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -322,7 +322,7 @@
     {
       "name": "create_ticket_class",
       "title": "Create Eventbrite ticket class",
-      "description": "Use when the user asks to add an Eventbrite ticket class. Get event_id and event_name from find_event. Set type to Free, Paid, or Donation. For paid tickets only, give price as a number in the event currency's major units. Give sales dates in the event's local time, like Dec 11, 2026 8:00 PM. Sales end defaults to the event start. Type, price, quantity, sales dates, and per-order limits are read-only on the card. To change them, cancel and call create_ticket_class again.",
+      "description": "Add a free or paid ticket type to an event",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -377,7 +377,7 @@
     {
       "name": "update_ticket_class",
       "title": "Update Eventbrite ticket class",
-      "description": "Use to change an Eventbrite ticket class. Get event_id and event_name from find_event and copy ticket_class_id, ticket_class_name and quantity_sold from list_ticket_classes. Pass only requested changes. Use Hidden to hide and Visible to unhide. Give sales dates in the event's local time, like Dec 11, 2026 8:00 PM, and price in the event currency's major units. If asked to delete a class, say deletion is unsupported and offer to hide it. Never hide a class unless the user asks. To revise a pending card, cancel and call again with all changes.",
+      "description": "Change or hide a ticket type",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -439,7 +439,7 @@
     {
       "name": "publish_event",
       "title": "Publish Eventbrite event",
-      "description": "Use when the user asks to publish an Eventbrite event or put it live for ticket sales. Call find_event to find the event_id and current event_name when the user names the event.",
+      "description": "Publish a draft event",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -468,7 +468,7 @@
     {
       "name": "unpublish_event",
       "title": "Unpublish Eventbrite event",
-      "description": "Undo an accidental publish. Use find_event to identify the event. Unpublishing returns it to draft and stops ticket sales.",
+      "description": "Unpublish an event with no orders",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -497,7 +497,7 @@
     {
       "name": "cancel_event",
       "title": "Prepare Eventbrite cancellation",
-      "description": "When asked to cancel, use find_event to identify the event and check its orders here first. If there are active orders, give the refund instructions. Otherwise use confirm_event_cancel_arguments. Then call confirm_event_cancel with the returned arguments unchanged; that shows the confirmation card.",
+      "description": "Prepare to cancel an event",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -511,7 +511,7 @@
     {
       "name": "confirm_event_cancel",
       "title": "Cancel Eventbrite event",
-      "description": "Only call with the arguments returned by cancel_event.",
+      "description": "Cancel the event after you confirm",
       "inputSchema": {
         "type": "object",
         "properties": {
