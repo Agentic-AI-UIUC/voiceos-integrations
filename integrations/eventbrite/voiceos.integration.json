@@ -83,7 +83,7 @@
     {
       "name": "list_events",
       "title": "List Eventbrite events",
-      "description": "Use when the user asks to browse Eventbrite events or find an event_id by name. If the result lists organizations, ask which one to use and pass its organization_id. For the next page, reuse the filters and organization_id with next_continuation as continuation.",
+      "description": "Use when the user asks to browse Eventbrite events. If the result lists organizations, ask which one to use and pass its organization_id. For the next page, reuse the filters and organization_id with next_continuation as continuation.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -96,9 +96,23 @@
       }
     },
     {
+      "name": "find_event",
+      "title": "Find Eventbrite event",
+      "description": "Use this silent lookup to get event_id and event_name by name before calling any per-event tool. If several events match, ask which one. If the result lists organizations, ask which one to use and search again with its organization_id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "organization_id": { "type": "string", "minLength": 1 }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "get_event",
       "title": "Get Eventbrite event",
-      "description": "Use when the user asks for Eventbrite event details, venue, capacity, or ticket classes. Call list_events to find the event_id when the user names the event.",
+      "description": "Use when the user asks for Eventbrite event details, venue, capacity, or ticket classes. Call find_event to find the event_id when the user names the event.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -111,7 +125,7 @@
     {
       "name": "get_attendees",
       "title": "Get Eventbrite attendees",
-      "description": "Use when the user asks for the attendee list or check-ins for an Eventbrite event. Call list_events to find the event_id when the user names the event. For the next page, reuse the filters with next_continuation as continuation.",
+      "description": "Use when the user asks for the attendee list or check-ins for an Eventbrite event. Call find_event to find the event_id when the user names the event. For the next page, reuse the filters with next_continuation as continuation.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -124,9 +138,23 @@
       }
     },
     {
+      "name": "list_ticket_classes",
+      "title": "List Eventbrite ticket classes",
+      "description": "Read ticket classes for questions like what tickets are available or how many VIP tickets are left. Call find_event to find the event_id and event_name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_name": { "type": "string", "minLength": 1 }
+        },
+        "required": ["event_id", "event_name"],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "get_orders",
       "title": "Get Eventbrite orders",
-      "description": "Use when the user asks for ticket orders or order totals for an Eventbrite event. Call list_events to find the event_id when the user names the event. For the next page, reuse the filters with next_continuation as continuation.",
+      "description": "Use when the user asks for ticket orders or order totals for an Eventbrite event. Call find_event to find the event_id when the user names the event. For the next page, reuse the filters with next_continuation as continuation.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -215,7 +243,7 @@
     {
       "name": "prepare_update_event",
       "title": "Prepare Eventbrite event update",
-      "description": "Use when the user asks to change an Eventbrite event's name, description, time, timezone, online setting, listing, or capacity. Call list_events to find its event_id and current event_name. Pass only the newly requested changes, with local YYYY-MM-DDTHH:mm times. Unconfirmed changes from a recent Update card for the same event carry over automatically, so one card shows them all; pass replaces_draft_id if you know that card's draft_id. Pass start_fresh: true when the user cancelled the earlier card or wants to drop its pending changes.",
+      "description": "Use when the user asks to change an Eventbrite event's name, description, time, timezone, online setting, listing, or capacity. Call find_event to find its event_id and current event_name. Pass only the newly requested changes, with local YYYY-MM-DDTHH:mm times. Unconfirmed changes from a recent Update card for the same event carry over automatically, so one card shows them all; pass replaces_draft_id if you know that card's draft_id. Pass start_fresh: true when the user cancelled the earlier card or wants to drop its pending changes.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -292,7 +320,7 @@
     {
       "name": "create_ticket_class",
       "title": "Create Eventbrite ticket class",
-      "description": "Use when the user asks to add an Eventbrite ticket type. Call list_events to find the event_id and current event_name when the user names the event. Enter price in the event currency's major units. Omit price or enter zero for a free ticket.",
+      "description": "Use when the user asks to add an Eventbrite ticket class. Get event_id and event_name from find_event. Set type to free, paid, or donation. For paid tickets only, give price as a number in the event currency's major units. Use the event's local YYYY-MM-DDTHH:mm for sales dates. Sales end defaults to the event start. Type, price, quantity, sales dates, and per-order limits are read-only on the card. To change them, cancel and call create_ticket_class again.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -300,11 +328,15 @@
           "event_name": { "type": "string", "minLength": 1 },
           "name": { "type": "string", "minLength": 1 },
           "price": { "type": "number", "minimum": 0 },
+          "type": { "type": "string", "enum": ["free", "paid", "donation"] },
           "quantity_total": { "type": "integer", "exclusiveMinimum": 0 },
           "description": { "type": "string" },
+          "sales_start": { "type": "string", "minLength": 1 },
+          "sales_end": { "type": "string", "minLength": 1 },
+          "minimum_quantity": { "type": "integer", "exclusiveMinimum": 0 },
           "maximum_quantity": { "type": "integer", "exclusiveMinimum": 0 }
         },
-        "required": ["event_id", "event_name", "name", "quantity_total"],
+        "required": ["event_id", "event_name", "name", "quantity_total", "type"],
         "additionalProperties": false
       },
       "confirmation": {
@@ -318,12 +350,18 @@
               "direction": "vertical",
               "gap": "md",
               "children": [
-                { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{event_name}}" }] },
-                { "type": "textField", "bind": "{{name}}", "label": "Ticket class name", "required": true },
-                { "type": "textField", "bind": "{{price}}", "label": "Price (zero or blank for free)" },
-                { "type": "textField", "bind": "{{quantity_total}}", "label": "Total quantity", "required": true },
+                { "type": "textField", "bind": "{{name}}", "label": "Name", "required": true },
                 { "type": "textField", "bind": "{{description}}", "label": "Description", "multiline": true },
-                { "type": "textField", "bind": "{{maximum_quantity}}", "label": "Maximum per order" }
+                { "type": "keyValue", "rows": [
+                  { "label": "Event", "value": "{{event_name}}" },
+                  { "label": "Type", "value": "{{type}}" },
+                  { "label": "Quantity", "value": "{{quantity_total}}" }
+                ] },
+                { "type": "keyValue", "visibleIf": "{{price}}", "rows": [{ "label": "Price", "value": "{{price}}" }] },
+                { "type": "keyValue", "visibleIf": "{{sales_start}}", "rows": [{ "label": "Sales start", "value": "{{sales_start}}" }] },
+                { "type": "keyValue", "visibleIf": "{{sales_end}}", "rows": [{ "label": "Sales end", "value": "{{sales_end}}" }] },
+                { "type": "keyValue", "visibleIf": "{{minimum_quantity}}", "rows": [{ "label": "Min per order", "value": "{{minimum_quantity}}" }] },
+                { "type": "keyValue", "visibleIf": "{{maximum_quantity}}", "rows": [{ "label": "Max per order", "value": "{{maximum_quantity}}" }] }
               ]
             }
           ],
@@ -337,7 +375,7 @@
     {
       "name": "publish_event",
       "title": "Publish Eventbrite event",
-      "description": "Use when the user asks to publish an Eventbrite event or put it live for ticket sales. Call list_events to find the event_id and current event_name when the user names the event.",
+      "description": "Use when the user asks to publish an Eventbrite event or put it live for ticket sales. Call find_event to find the event_id and current event_name when the user names the event.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -366,7 +404,7 @@
     {
       "name": "cancel_event",
       "title": "Cancel Eventbrite event",
-      "description": "Use when the user explicitly asks to cancel an Eventbrite event. Call list_events to find the event_id and current event_name when the user names the event. Canceling cannot be undone.",
+      "description": "Use when the user explicitly asks to cancel an Eventbrite event. Call find_event to find the event_id and current event_name when the user names the event. Canceling cannot be undone.",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -17,6 +17,11 @@ export type Scenario = {
   actionData?: Record<string, unknown>;
   actionDataBySlug?: Record<string, Record<string, unknown>>;
   organizationPages?: Record<string, Record<string, unknown>>;
+  eventPages?: Record<string, Record<string, unknown>>;
+  ticketClassPages?: Record<string, Record<string, unknown>>;
+  proxyStatus?: number;
+  proxyData?: Record<string, unknown>;
+  proxyHttpStatus?: number;
 };
 
 export type Event = {
@@ -48,7 +53,8 @@ export function execFile(command: string, args: string[], _options: unknown, don
 const actions = new Set([
   "EVENTBRITE_LIST_ORGANIZATION_EVENTS", "EVENTBRITE_GET_EVENT",
   "EVENTBRITE_LIST_EVENT_ATTENDEES", "EVENTBRITE_LIST_EVENT_ORDERS",
-  "EVENTBRITE_CREATE_EVENT", "EVENTBRITE_UPDATE_EVENT", "EVENTBRITE_CREATE_TICKET_CLASS",
+  "EVENTBRITE_LIST_TICKET_CLASSES",
+  "EVENTBRITE_CREATE_EVENT", "EVENTBRITE_UPDATE_EVENT",
   "EVENTBRITE_PUBLISH_EVENT", "EVENTBRITE_CANCEL_EVENT", "EVENTBRITE_LIST_USER_ORGANIZATIONS",
 ]);
 
@@ -85,6 +91,9 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     if (path === "/api/v3.1/tool_router/session/session_test/link" && method === "POST") {
       return respond({ connected_account_id: "ca_pending", redirect_url: config.redirectUrl ?? "https://example.invalid/eventbrite-consent" });
     }
+    if (path === "/api/v3.1/tools/execute/proxy" && method === "POST") {
+      return config.proxyHttpStatus ? fail(config.proxyHttpStatus) : respond({ status: config.proxyStatus ?? 200, data: config.proxyData ?? {} });
+    }
     const slug = path.split("/").at(-1)!;
     if (actions.has(slug) && path === `/api/v3.1/tools/${slug}` && method === "GET") {
       return respond({
@@ -98,12 +107,18 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       const organizationPage = slug === "EVENTBRITE_LIST_USER_ORGANIZATIONS"
         ? config.organizationPages?.[body?.arguments?.continuation]
         : undefined;
+      const eventPage = slug === "EVENTBRITE_LIST_ORGANIZATION_EVENTS"
+        ? config.eventPages?.[body?.arguments?.continuation]
+        : undefined;
+      const ticketClassPage = slug === "EVENTBRITE_LIST_TICKET_CLASSES"
+        ? config.ticketClassPages?.[body?.arguments?.continuation]
+        : undefined;
       const httpStatus = config.actionHttpStatusBySlug?.[slug] ?? config.actionHttpStatus;
       return httpStatus ? fail(httpStatus, config.actionHttpError)
         : respond({
           successful: !config.actionError,
           error: config.actionError ?? null,
-          data: organizationPage ?? config.actionDataBySlug?.[slug] ?? config.actionData ?? { id: "123" },
+          data: organizationPage ?? eventPage ?? ticketClassPage ?? config.actionDataBySlug?.[slug] ?? config.actionData ?? { id: "123" },
         });
     }
   }

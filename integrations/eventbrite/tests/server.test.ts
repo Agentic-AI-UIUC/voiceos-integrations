@@ -10,7 +10,7 @@ import type { Event, Scenario } from "./mock-composio";
 
 const root = join(import.meta.dir, "..");
 const directory = mkdtempSync(join(tmpdir(), "voiceos-eventbrite-"));
-const serverPath = join(directory, "server.ts");
+const serverPath = join(directory, "server.js");
 const mockPath = join(import.meta.dir, "mock-composio.ts");
 const stateDirectory = join(directory, ".voiceos");
 const statePath = join(stateDirectory, "eventbrite-composio-user.json");
@@ -26,7 +26,7 @@ const env = {
 const identity = { userId: "voiceos-eventbrite-test" };
 const active = { ...identity, accountId: "ca_saved" };
 const expired = "Eventbrite connection expired. Say 'connect me to Eventbrite' to reconnect.";
-const readNames = ["list_events", "get_event", "get_attendees", "get_orders", "prepare_create_event", "prepare_update_event"];
+const readNames = ["list_events", "find_event", "get_event", "get_attendees", "list_ticket_classes", "get_orders", "prepare_create_event", "prepare_update_event"];
 const writeNames = ["create_event", "update_event", "create_ticket_class", "publish_event", "cancel_event"];
 const names = ["connect_account", "connection_status", "disconnect_account", ...readNames, ...writeNames].sort();
 let client: Client;
@@ -53,14 +53,17 @@ async function invoke(name: string, onprogress?: (value: { progress: number }) =
   catch (error) { throw new Error(text, { cause: error }); }
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   const source = readFileSync(join(root, "server.ts"), "utf8");
   const browserImport = 'import { execFile } from "node:child_process";';
   expect(source.split(browserImport)).toHaveLength(2);
   expect(source.split("homedir()")).toHaveLength(2);
-  writeFileSync(serverPath, source.replace(browserImport, `import { execFile } from ${JSON.stringify(mockPath)};`)
+  const entrypoint = join(directory, "server.ts");
+  writeFileSync(entrypoint, source.replace(browserImport, `import { execFile } from ${JSON.stringify(mockPath)};`)
     .replace("homedir()", JSON.stringify(directory)));
   symlinkSync(join(root, "node_modules"), join(directory, "node_modules"), "dir");
+  // Bundle once so isolated subprocesses don't each resolve the SDK's dependency tree.
+  await Bun.build({ entrypoints: [entrypoint], outdir: directory, target: "bun", external: [mockPath] });
 });
 
 beforeEach(async () => {
@@ -95,6 +98,7 @@ test("manifest and server tools have matching inputs and confirmations", async (
     const registered = tools.find(actual => actual.name === tool.name)!;
     expect(registered.description).toBe(tool.description);
     expect(registered.inputSchema).toMatchObject(tool.inputSchema);
+    if (registered.inputSchema.properties?.event_id) expect(registered.description).not.toContain("list_events");
     if (!readNames.includes(tool.name) && !writeNames.includes(tool.name)) expect(tool.uiCallable).toBe(true);
     const readOnly = tool.name === "connection_status" || readNames.includes(tool.name);
     expect(registered.annotations?.readOnlyHint).toBe(readOnly);
@@ -380,6 +384,73 @@ test("list_events reports an empty organization list without requesting events",
   expect(actionCalls()).toEqual([["EVENTBRITE_LIST_USER_ORGANIZATIONS", {}]]);
 });
 
+test("find_event ranks exact name matches across pages, caps results, and returns no glance", async () => {
+  save();
+  const partials = Array.from({ length: 12 }, (_, index) => ({
+    ...exampleEvent, id: `partial-${index}`, name: { text: `VoiceOS workshop ${index}` },
+  }));
+  const exact = { ...exampleEvent, id: "exact", name: { text: "VOICEOS" } };
+  scenario({
+    actionDataBySlug: {
+      EVENTBRITE_LIST_USER_ORGANIZATIONS: wrappedPage("organizations", [organization]),
+      EVENTBRITE_LIST_ORGANIZATION_EVENTS: wrappedPage("events", partials, "second"),
+    },
+    eventPages: { second: wrappedPage("events", [exact]) },
+  });
+  const progress: number[] = [];
+  const response = await invoke("find_event", value => progress.push(value.progress), { name: "  voiceOS  " });
+  expect(response).toEqual({ isError: false, body: {
+    events: [exact, ...partials.slice(0, 9)].map(event => ({
+      event_id: event.id, event_name: event.name.text, start: event.start.local, status: event.status,
+    })),
+    message: "Found 10 matching events; ask the user which one.",
+  } });
+  expect(progress).toEqual([]);
+  expect(notifications).toEqual([]);
+  const query = { organization_id: organization.id, status: "all", time_filter: "all", order_by: "start_desc", page_size: 20 };
+  expect(actionCalls()).toEqual([
+    ["EVENTBRITE_LIST_USER_ORGANIZATIONS", {}],
+    ["EVENTBRITE_LIST_ORGANIZATION_EVENTS", query],
+    ["EVENTBRITE_LIST_ORGANIZATION_EVENTS", { ...query, continuation: "second" }],
+  ]);
+});
+
+test("find_event stops after ten pages and reports no match", async () => {
+  save();
+  scenario({
+    actionData: wrappedPage("events", [exampleEvent], "2"),
+    eventPages: Object.fromEntries(Array.from({ length: 9 }, (_, index) => [
+      String(index + 2), wrappedPage("events", [exampleEvent], String(index + 3)),
+    ])),
+  });
+  expect(await invoke("find_event", undefined, { name: "Missing event", organization_id: organization.id })).toEqual({
+    isError: false, body: { events: [], message: "No Eventbrite event matches 'Missing event'. Use list_events to browse." },
+  });
+  const calls = actionCalls();
+  expect(calls).toHaveLength(10);
+  expect(calls.at(-1)).toMatchObject(["EVENTBRITE_LIST_ORGANIZATION_EVENTS", { continuation: "10" }]);
+});
+
+test("find_event returns organization choices as data and searches the selected organization", async () => {
+  save();
+  const organizations = [{ id: organization.id, name: organization.name }, { id: "17384592862", name: "River Arts" }];
+  scenario({ actionDataBySlug: {
+    EVENTBRITE_LIST_USER_ORGANIZATIONS: wrappedPage("organizations", organizations),
+    EVENTBRITE_LIST_ORGANIZATION_EVENTS: wrappedPage("events", [exampleEvent]),
+  } });
+  const input = { name: "Printmaking" };
+  expect(await invoke("find_event", undefined, input)).toEqual({ isError: false, body: {
+    organizations, next_continuation: null, message: "Which Eventbrite organization should I use?",
+  } });
+  expect(actionCalls()).toEqual([["EVENTBRITE_LIST_USER_ORGANIZATIONS", {}]]);
+  expect(await invoke("find_event", undefined, { ...input, organization_id: organizations[1].id })).toEqual({
+    isError: false, body: {
+      events: [{ event_id: exampleEvent.id, event_name: exampleEvent.name.text, start: exampleEvent.start.local, status: exampleEvent.status }],
+      message: "Found 1 matching event.",
+    },
+  });
+});
+
 test("get_event describes a bare in-person draft without placeholder wording", async () => {
   save();
   scenario({ actionData: { ...exampleEvent, description: null, status: "draft", venue: null, ticket_classes: [], capacity: 0, listed: false } });
@@ -445,6 +516,106 @@ test("get_attendees filters and pages, keeping emails out of the six-row card", 
     ["EVENTBRITE_LIST_EVENT_ATTENDEES", { event_id: exampleEvent.id, status: "not_attending", continuation: "attendee-next" }],
     ["EVENTBRITE_LIST_EVENT_ATTENDEES", { event_id: exampleEvent.id }],
   ]);
+});
+
+const ticketTarget = { event_id: exampleEvent.id, event_name: exampleEvent.name.text };
+const ticketEventData = { EVENTBRITE_GET_EVENT: { raw_response: exampleEvent } };
+const ticketLookup = ["EVENTBRITE_GET_EVENT", { event_id: exampleEvent.id, expand: "venue,ticket_classes" }];
+
+test("list_ticket_classes follows the cursor, maps prices and local dates, and fits five rows", async () => {
+  save();
+  const free = {
+    id: "1", name: "General admission", free: true, donation: false, hidden: false,
+    quantity_sold: 0, quantity_total: 10, on_sale_status: "AVAILABLE",
+    minimum_quantity: 1, maximum_quantity: null, sales_start: null, sales_end: null,
+  };
+  const paid = {
+    ...free, id: "2", name: "VIP", free: false, quantity_sold: 3, maximum_quantity: 2,
+    cost: { display: "$5.00" }, sales_start: "2026-12-05T00:00:00Z", sales_end: "2026-12-06T00:30:00",
+  };
+  const donation = {
+    ...free, id: "3", name: "Supporter", donation: true, hidden: true, cost: { display: "$1.00" },
+    quantity_sold: 1, quantity_total: 5,
+  };
+  const longName = "Very long private ticket class name that needs trimming";
+  const longPrice = "$" + "1".repeat(65);
+  const secondPage = [
+    donation, { ...donation, id: "4", name: longName },
+    { ...paid, id: "5", cost: { display: longPrice } }, { ...free, id: "6" },
+  ];
+  scenario({
+    now: Date.UTC(2026, 5, 1),
+    actionDataBySlug: {
+      ...ticketEventData,
+      EVENTBRITE_LIST_TICKET_CLASSES: { ...wrappedPage("ticket_classes", [free, paid], "more").raw_response, waitlist_held: 0 },
+    },
+    ticketClassPages: { more: { data: wrappedPage("ticket_classes", secondPage).raw_response } },
+  });
+  const { isError, body } = await invoke("list_ticket_classes", undefined, ticketTarget);
+  expect(isError).toBe(false);
+  expect(body.ticket_classes.map((ticket: { id: string }) => ticket.id)).toEqual(["1", "2", "3", "4", "5", "6"]);
+  expect(body.ticket_classes[0]).toMatchObject({ type: "free", price: null, sales_start: null, sales_end: null });
+  expect(body.ticket_classes[1]).toEqual({
+    id: "2", name: "VIP", type: "paid", price: "$5.00", sold: 3, total: 10, remaining: 7,
+    on_sale_status: "AVAILABLE", sales_start: "Fri, Dec 4 at 6:00 PM CST", sales_end: "Sat, Dec 5 at 6:30 PM CST",
+    minimum_quantity: 1, maximum_quantity: 2, hidden: false,
+  });
+  expect(body.ticket_classes[2]).toMatchObject({ type: "donation", price: null, remaining: 4, hidden: true });
+  expect(body.ticket_classes[3].name).toBe(longName);
+  expect(body.ticket_classes[4].price).toBe(longPrice);
+  const [header, rows] = body._voiceos_glance.blocks;
+  expect(header).toEqual({ type: "header", title: exampleEvent.name.text });
+  expect(rows.type).toBe("keyValue");
+  expect(rows.pairs).toHaveLength(5);
+  expect(rows.pairs.slice(0, 3)).toEqual([
+    ["General admission", "Free · 0/10 sold"], ["VIP", "$5.00 · 3/10 sold"], ["Supporter (hidden)", "Donation · 1/5 sold"],
+  ]);
+  expect(rows.pairs[3][0]).toEndWith(" (hidden)");
+  expect(rows.pairs[3][0].length).toBeLessThanOrEqual(32);
+  expect(rows.pairs[4][1].length).toBe(64);
+  expect(actionCalls()).toEqual([
+    ticketLookup,
+    ["EVENTBRITE_LIST_TICKET_CLASSES", { event_id: exampleEvent.id }],
+    ["EVENTBRITE_LIST_TICKET_CLASSES", { event_id: exampleEvent.id, continuation: "more" }],
+  ]);
+});
+
+test("list_ticket_classes reports an empty list", async () => {
+  save();
+  scenario({ actionDataBySlug: { ...ticketEventData, EVENTBRITE_LIST_TICKET_CLASSES: wrappedPage("ticket_classes", []) } });
+  expect(await invoke("list_ticket_classes", undefined, ticketTarget)).toMatchObject({
+    isError: false, body: { ticket_classes: [], message: "No ticket classes yet." },
+  });
+});
+
+test("list_ticket_classes stops if Eventbrite repeats a cursor", async () => {
+  save();
+  scenario({ actionDataBySlug: { ...ticketEventData, EVENTBRITE_LIST_TICKET_CLASSES: wrappedPage("ticket_classes", [], "repeat") } });
+  expect(await invoke("list_ticket_classes", undefined, ticketTarget)).toMatchObject({
+    isError: true, body: { message: "Eventbrite repeated a ticket class page." },
+  });
+  expect(actionCalls()).toHaveLength(3);
+});
+
+test("list_ticket_classes checks the event name before reading tickets", async () => {
+  save();
+  scenario({ actionDataBySlug: ticketEventData });
+  expect(await invoke("list_ticket_classes", undefined, { ...ticketTarget, event_name: "Different event" })).toMatchObject({
+    isError: true, body: { message: expect.stringContaining("no longer matches the confirmed name") },
+  });
+  expect(actionCalls()).toEqual([ticketLookup]);
+});
+
+test("list_ticket_classes requires reconnect after a 401 from the ticket class action", async () => {
+  save();
+  scenario({ actionDataBySlug: ticketEventData, actionHttpStatusBySlug: { EVENTBRITE_LIST_TICKET_CLASSES: 401 } });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect(await invoke("list_ticket_classes", undefined, ticketTarget)).toMatchObject({
+      isError: true, body: { message: expired },
+    });
+  }
+  expect(saved()).toEqual({ ...active, rejectedAccountId: active.accountId });
+  expect(actionCalls()).toEqual([ticketLookup, ["EVENTBRITE_LIST_TICKET_CLASSES", { event_id: exampleEvent.id }]]);
 });
 
 test("get_orders defaults to active, passes the cursor, and shows gross totals and buyer names without email", async () => {
@@ -653,55 +824,183 @@ test("a timezone-only update preserves the existing UTC instants", async () => {
   }]);
 });
 
-test.each([
-  ["prepare_update_event", { name: "New name" }],
-  ["create_ticket_class", { name: "VIP", quantity_total: 5 }],
-] as const)("%s refuses a renamed target and directs the caller to list_events", async (tool, args) => {
+test("prepare_update_event refuses a renamed target and directs the caller to find_event", async () => {
   save();
   scenario({ actionData: exampleEvent });
-  const response = await invoke(tool, undefined, { ...targetInput, ...args, event_name: "Renamed event" });
+  const response = await invoke("prepare_update_event", undefined, { ...targetInput, name: "New name", event_name: "Renamed event" });
   expect(response.isError).toBe(true);
-  expect(response.body.message).toContain("list_events");
+  expect(response.body.message).toContain("find_event");
   expect(actionCalls()).toEqual([["EVENTBRITE_GET_EVENT", { event_id: exampleEvent.id, expand: "venue,ticket_classes" }]]);
-  if (tool === "prepare_update_event") expect(notifications).toEqual([]);
-  else expect(notifications[0]).toContain("no longer matches");
+  expect(notifications).toEqual([]);
+});
+
+const ticketInput = { ...targetInput, name: "VIP", quantity_total: 10, type: "free" };
+const proxyPath = "/api/v3.1/tools/execute/proxy";
+const ticketEndpoint = `/v3/events/${exampleEvent.id}/ticket_classes/`;
+
+function proxyCalls() {
+  return events().filter(event => event.path === proxyPath);
+}
+
+test("create_ticket_class accepts the live free-ticket request and ends sales at the event start", async () => {
+  save();
+  scenario({ actionData: exampleEvent, proxyStatus: 201, proxyData: exampleTicket });
+  expect(await invoke("create_ticket_class", undefined, {
+    ...targetInput, type: "free", name: "General Admission", quantity_total: 10,
+  })).toMatchObject({ isError: false });
+  expect(proxyCalls()).toHaveLength(1);
+  expect(proxyCalls()[0].body?.body).toEqual({ ticket_class: {
+    name: "General Admission", free: true, quantity_total: 10, sales_end: exampleEvent.start.utc,
+  } });
 });
 
 test.each([
-  ["USD", 12.34, { cost: "USD,1234" }],
-  ["JPY", 2500, { cost: "JPY,2500" }],
-  ["USD", undefined, { free: true }],
-  ["USD", 0, { free: true }],
-] as const)("create_ticket_class sends %s %s as the provider's ticket price", async (currency, price, pricing) => {
+  ["USD", { type: "free", price: 0 }, { free: true }, "free"],
+  ["USD", { type: "paid", price: 5 }, { free: false, cost: "USD,500" }, "paid, $5.00"],
+  ["JPY", { type: "paid", price: 2500 }, { free: false, cost: "JPY,2500" }, "paid, ¥2,500"],
+  ["USD", { type: "donation" }, { donation: true, free: false }, "donation"],
+] as const)("create_ticket_class sends the %s pricing for %j through the proxy", async (currency, pricing, fields, details) => {
   save();
-  scenario({ actionDataBySlug: {
-    EVENTBRITE_GET_EVENT: { ...exampleEvent, currency },
-    EVENTBRITE_CREATE_TICKET_CLASS: { data: { raw_response: exampleTicket } },
-  } });
-  const input = { ...targetInput, name: "General admission", quantity_total: 30, description: "Ink & paper included", maximum_quantity: 3 };
-  expect(await invoke("create_ticket_class", undefined, { ...input, ...(price === undefined ? {} : { price }) }))
-    .toMatchObject({ isError: false, body: { ticket_class: exampleTicket, notificationQueued: true } });
-  expect(actionCalls()).toEqual([
-    ["EVENTBRITE_GET_EVENT", { event_id: exampleEvent.id, expand: "venue,ticket_classes" }],
-    ["EVENTBRITE_CREATE_TICKET_CLASS", { event_id: exampleEvent.id, ticket_class: {
-      name: input.name, quantity_total: input.quantity_total, description: input.description,
-      maximum_quantity: input.maximum_quantity, ...pricing,
-    } }],
-  ]);
-  expect(notifications).toHaveLength(1);
-  expect(notifications[0]).toContain("Created the General admission ticket class");
+  scenario({ actionData: { ...exampleEvent, currency }, proxyStatus: 201, proxyData: { raw_response: exampleTicket } });
+  const confirmation = { ...ticketInput, ...pricing, name: "Edited VIP", description: "" };
+  expect(await invoke("create_ticket_class", undefined, confirmation)).toMatchObject({
+    isError: false, body: {
+      ticket_class: exampleTicket, notificationQueued: true,
+      message: `Created the Edited VIP ticket class (${details}, 10 spots) for ${targetInput.event_name}.`,
+      _voiceos_glance: { blocks: [expect.objectContaining({ type: "header", title: "Edited VIP" }), expect.objectContaining({ type: "keyValue" })] },
+    },
+  });
+  expect(proxyCalls()).toEqual([{
+    kind: "request", method: "POST", path: proxyPath,
+    body: {
+      connected_account_id: active.accountId, user_id: identity.userId, parameters: [],
+      method: "POST", endpoint: ticketEndpoint, body: { ticket_class: {
+        name: "Edited VIP", quantity_total: 10, sales_end: exampleEvent.start.utc, ...fields,
+      } },
+    },
+  }]);
 });
 
-test("card-edited strings: numbers are parsed and blank fields count as unchanged", async () => {
+test("ticket confirmation converts local dates and sends limits and edited card text", async () => {
   save();
-  scenario({ actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent, EVENTBRITE_CREATE_TICKET_CLASS: { id: "tc-1" },
-    EVENTBRITE_UPDATE_EVENT: exampleEvent } });
+  scenario({ actionData: exampleEvent, proxyData: exampleTicket });
   expect(await invoke("create_ticket_class", undefined, {
-    ...targetInput, name: "VIP", quantity_total: "5", price: "", description: "", maximum_quantity: "",
+    ...ticketInput, name: "Balcony", description: "Ink & paper",
+    sales_start: "2026-12-04T18:00", sales_end: "2026-12-05T19:00",
+    minimum_quantity: 2, maximum_quantity: 4,
   })).toMatchObject({ isError: false });
-  expect(actionCalls().filter(([slug]) => slug !== "EVENTBRITE_GET_EVENT")).toEqual([
-    ["EVENTBRITE_CREATE_TICKET_CLASS", { event_id: exampleEvent.id, ticket_class: { name: "VIP", quantity_total: 5, free: true } }],
-  ]);
+  expect(proxyCalls()[0].body?.body).toEqual({ ticket_class: {
+    name: "Balcony", description: "Ink & paper", quantity_total: 10, free: true,
+    sales_start: "2026-12-05T00:00:00Z", sales_end: "2026-12-06T01:00:00Z", minimum_quantity: 2, maximum_quantity: 4,
+  } });
+});
+
+test.each([
+  [{ event_name: "Renamed event" }, "Re-check the event with find_event before trying again."],
+  [{ type: "donation", price: 0 }, "Donation tickets have no fixed price."],
+  [{ type: "paid" }, "Give a price for a paid ticket, or make it free."],
+  [{ type: "paid", price: 0 }, "Give a price for a paid ticket, or make it free."],
+  [{ type: "free", price: 5 }, "Free tickets can't have a price."],
+  [{ sales_start: "2026-12-05T18:30" }, "Sales end must be after sales start."],
+  [{ sales_end: "2026-12-05T20:01" }, "Sales end can't be after the event ends."],
+  [{ sales_start: "2026-12-05T24:00" }, "Enter event times as valid local dates"],
+  [{ minimum_quantity: 4, maximum_quantity: 3 }, "Maximum per order must be at least the minimum per order."],
+  [{ minimum_quantity: 11 }, "Per-order limits can't exceed the total ticket quantity."],
+  [{ maximum_quantity: 11 }, "Per-order limits can't exceed the total ticket quantity."],
+] as const)("create_ticket_class rejects %j before writing", async (input, message) => {
+  save();
+  scenario({ actionData: exampleEvent });
+  expect(await invoke("create_ticket_class", undefined, { ...ticketInput, ...input })).toMatchObject({
+    isError: true, body: { message: expect.stringContaining(message) },
+  });
+  expect(proxyCalls()).toEqual([]);
+});
+
+test("create_ticket_class rejects an event without a usable schedule", async () => {
+  save();
+  scenario({ actionData: { ...exampleEvent, end: null } });
+  expect(await invoke("create_ticket_class", undefined, ticketInput)).toMatchObject({
+    isError: true, body: { message: "Eventbrite did not provide the event schedule. Re-check the event before setting ticket sales dates." },
+  });
+  expect(proxyCalls()).toEqual([]);
+});
+
+test("create_ticket_class directs users to Eventbrite when sales dates need a missing timezone", async () => {
+  save();
+  scenario({ actionData: {
+    ...exampleEvent, start: { ...exampleEvent.start, timezone: undefined }, end: { ...exampleEvent.end, timezone: undefined },
+  } });
+  expect(await invoke("create_ticket_class", undefined, { ...ticketInput, sales_end: "2026-12-05T19:00" })).toMatchObject({
+    isError: true, body: { message: "Eventbrite did not provide the event timezone. Set sales dates on eventbrite.com." },
+  });
+  expect(proxyCalls()).toEqual([]);
+});
+
+test("create_ticket_class rejects nonpositive integer fields", async () => {
+  save();
+  for (const field of ["quantity_total", "minimum_quantity", "maximum_quantity"]) {
+    const args = { ...ticketInput, [field]: 0 };
+    expect((await client.callTool({ name: "create_ticket_class", arguments: args })).isError).toBe(true);
+  }
+  expect(events()).toEqual([]);
+});
+
+test("create_ticket_class rejects non-digit event IDs before making a request", async () => {
+  save();
+  for (const event_id of ["123/456", "123\n"]) {
+    expect(await invoke("create_ticket_class", undefined, { ...ticketInput, event_id })).toMatchObject({
+      isError: true, body: { message: "An Eventbrite ticket event ID must contain only digits." },
+    });
+  }
+  expect(events()).toEqual([]);
+});
+
+test("create_ticket_class rejects reserved seating before a write", async () => {
+  save();
+  scenario({ actionData: { ...exampleEvent, is_reserved_seating: true } });
+  expect(await invoke("create_ticket_class", undefined, ticketInput)).toMatchObject({
+    isError: true, body: { message: "Tiered (reserved seating) events aren't supported. Manage their tickets on eventbrite.com." },
+  });
+  expect(proxyCalls()).toEqual([]);
+});
+
+test.each([{ proxyStatus: 401 }, { proxyHttpStatus: 401 }])("ticket proxy %j requires reconnect", async config => {
+  save();
+  scenario({ actionData: exampleEvent, ...config });
+  expect(await invoke("create_ticket_class", undefined, ticketInput)).toMatchObject({ isError: true, body: { message: expired } });
+  expect(saved()).toEqual({ ...active, rejectedAccountId: active.accountId });
+  expect(await invoke("create_ticket_class", undefined, ticketInput)).toMatchObject({ isError: true, body: { message: expired } });
+  expect(proxyCalls()).toHaveLength(1);
+});
+
+test("ticket proxy surfaces Eventbrite validation details with credentials redacted", async () => {
+  save();
+  scenario({ actionData: exampleEvent, proxyStatus: 400, proxyData: {
+    error: "INVALID_PRICE", error_description: `Check the price. api_key=${key} access_token=secret-token`,
+  } });
+  const response = await invoke("create_ticket_class", undefined, ticketInput);
+  expect(response).toMatchObject({ isError: true, body: { message: expect.stringContaining("Check the price.") } });
+  expect(JSON.stringify([response, notifications])).not.toContain(key);
+  expect(JSON.stringify([response, notifications])).not.toContain("secret-token");
+  expect(proxyCalls()).toHaveLength(1);
+});
+
+test("ticket proxy returns a fallback error once for a 500 without details", async () => {
+  save();
+  scenario({ actionData: exampleEvent, proxyStatus: 500, proxyData: {} });
+  expect(await invoke("create_ticket_class", undefined, ticketInput)).toMatchObject({
+    isError: true, body: { message: "Eventbrite could not create the ticket class." },
+  });
+  expect(proxyCalls()).toHaveLength(1);
+});
+
+test("ticket proxy sends a timed-out write only once", async () => {
+  save();
+  scenario({ actionData: exampleEvent, proxyHttpStatus: 504 });
+  expect(await invoke("create_ticket_class", undefined, ticketInput)).toMatchObject({
+    isError: true, body: { message: "Eventbrite took too long to respond. Check Eventbrite before retrying a change." },
+  });
+  expect(proxyCalls()).toHaveLength(1);
 });
 
 test("an accepted write with an unexpected response shape still reports success", async () => {
@@ -718,20 +1017,20 @@ test("an accepted write with an unexpected response shape still reports success"
 test("create_ticket_class rejects a price with more precision than the event currency", async () => {
   save();
   scenario({ actionData: { ...exampleEvent, currency: "JPY" } });
-  expect(await invoke("create_ticket_class", undefined, { ...targetInput, name: "VIP", quantity_total: 5, price: 100.5 }))
+  expect(await invoke("create_ticket_class", undefined, { ...ticketInput, type: "paid", price: 100.5 }))
     .toMatchObject({ isError: true, body: { message: "Enter a price representable in JPY with at most 0 decimal places." } });
   expect(actionCalls()).toEqual([["EVENTBRITE_GET_EVENT", { event_id: exampleEvent.id, expand: "venue,ticket_classes" }]]);
+  expect(proxyCalls()).toEqual([]);
 });
 
 test.each([
   ["create_event", "EVENTBRITE_CREATE_EVENT", { ...draftInput, organization_id: organization.id }],
   ["update_event", "EVENTBRITE_UPDATE_EVENT", { ...targetInput, listed: false }],
-  ["create_ticket_class", "EVENTBRITE_CREATE_TICKET_CLASS", { ...targetInput, name: "VIP", quantity_total: 5 }],
 ] as const)("%s sends a timed-out write once and reports the uncertainty", async (tool, slug, args) => {
   save();
   scenario({ actionDataBySlug: { EVENTBRITE_GET_EVENT: exampleEvent }, actionHttpStatusBySlug: { [slug]: 504 } });
   const progress: number[] = [];
-  const confirmation = tool === "create_ticket_class" ? args : await prepareEvent(tool, args);
+  const confirmation = await prepareEvent(tool, args);
   expect(await invoke(tool, event => progress.push(event.progress), confirmation)).toMatchObject({
     isError: true, body: { error: "Eventbrite took too long to respond. Check Eventbrite before retrying a change.", notificationQueued: true },
   });
@@ -788,7 +1087,7 @@ test.each(lifecycleWrites)("%s sends no write when the confirmed name is stale",
   save();
   scenario({ actionData: exampleEvent });
   expect(await invoke(tool, undefined, { ...targetInput, event_name: "Old event name" }))
-    .toMatchObject({ isError: true, body: { message: expect.stringContaining("list_events") } });
+    .toMatchObject({ isError: true, body: { message: expect.stringContaining("find_event") } });
   expect(actionCalls()).toEqual([eventLookup]);
   expect(notifications).toHaveLength(1);
   expect(notifications[0]).toContain("no longer matches");
@@ -1006,7 +1305,7 @@ test("simultaneous confirmation consumes the event draft once", async () => {
 });
 
 test.each([
-  [{ name: { text: "Renamed event" } }, { start: "2026-12-05T19:00" }, "list_events"],
+  [{ name: { text: "Renamed event" } }, { start: "2026-12-05T19:00" }, "find_event"],
   [{ end: { ...exampleEvent.end, utc: "2026-12-06T03:00:00Z" } }, { start: "2026-12-05T19:00" }, invalidEventDraft],
   [{ start: { ...exampleEvent.start, utc: "2026-12-06T01:00:00Z" } }, { timezone: "America/New_York" }, invalidEventDraft],
 ])("update confirmation checks the live event and refuses a stale review %j", async (change, edit, message) => {
