@@ -1014,6 +1014,7 @@ const updateEventSchema = z.object({
   preview: z.object({
     event: z.string(), name: z.string(), description: z.string(), when: z.string(),
     format: z.string(), visibility: z.string(), capacity: z.string(), capacityWarning: z.string(), timeWarning: z.string(),
+    previousWhen: z.string(),
   }).partial().passthrough(),
 }).strict();
 const ticketClassFields = z.object({
@@ -1328,6 +1329,8 @@ async function prepareUpdateEvent({ replaces_draft_id, start_fresh, ...input }: 
     if (!newStart) preservedTimes.start = { utc: startUtc, timezone: current.start?.timezone };
     if (!newEnd) preservedTimes.end = { utc: endUtc, timezone: current.end?.timezone };
     preview.when = timePreview(startUtc, endUtc, newStart?.timezone ?? newEnd?.timezone ?? timezone!);
+    const previousWhen = eventWhen(current.start, current.end);
+    if (previousWhen) preview.previousWhen = previousWhen;
   }
   if (online_event !== undefined) {
     changes.online_event = online_event;
@@ -1388,11 +1391,10 @@ async function updateEvent(input: z.infer<typeof updateEventSchema>): Promise<To
   const summary = `Updated ${changeList}.`;
   const status = summary.length <= statusLimit ? summary : `Updated ${labels.slice(0, 2).join(", ")} +${labels.length - 2} more.`;
   const blocks = statusGlance(cardTitle(event?.name?.text || name || event_name), status);
-  if (timeFields.length && event?.start && event.end) {
-    blocks.push({ type: "keyValue", pairs: [
-      ["When", eventWhen(event.start, event.end) ?? "Time unavailable"],
-    ] });
-  }
+  const pairs: [string, string][] = [];
+  if (timeFields.length && event?.start && event.end) pairs.push(["When", eventWhen(event.start, event.end) ?? "Time unavailable"]);
+  if (capacity !== undefined) pairs.push(["Capacity", String(capacity)]);
+  if (pairs.length) blocks.push({ type: "keyValue", pairs });
   return { data: { event: event ?? payload, changed_fields: changed, message }, blocks };
 }
 

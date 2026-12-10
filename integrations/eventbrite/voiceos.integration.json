@@ -280,7 +280,8 @@
               "visibility": { "type": "string" },
               "capacityWarning": { "type": "string" },
               "timeWarning": { "type": "string" },
-              "capacity": { "type": "string" }
+              "capacity": { "type": "string" },
+              "previousWhen": { "type": "string" }
             },
             "additionalProperties": true
           }
@@ -303,7 +304,8 @@
                 { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{preview.event}}" }] },
                 { "type": "keyValue", "visibleIf": "{{preview.name}}", "rows": [{ "label": "New name", "value": "{{preview.name}}" }] },
                 { "type": "keyValue", "visibleIf": "{{preview.description}}", "rows": [{ "label": "New description", "value": "{{preview.description}}" }] },
-                { "type": "keyValue", "visibleIf": "{{preview.when}}", "rows": [{ "label": "When", "value": "{{preview.when}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.previousWhen}}", "rows": [{ "label": "Current time", "value": "{{preview.previousWhen}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.when}}", "rows": [{ "label": "New time", "value": "{{preview.when}}" }] },
                 { "type": "keyValue", "visibleIf": "{{preview.format}}", "rows": [{ "label": "Format", "value": "{{preview.format}}" }] },
                 { "type": "keyValue", "visibleIf": "{{preview.visibility}}", "rows": [{ "label": "Visibility", "value": "{{preview.visibility}}" }] },
                 { "type": "text", "color": "warning", "visibleIf": "{{preview.capacityWarning}}", "text": "{{preview.capacityWarning}}" },

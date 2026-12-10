@@ -1691,12 +1691,15 @@ test.each([
   } });
   const card = await prepareEvent("confirm_event_update", { ...targetInput, capacity, timezone: "America/New_York" });
   expect(card.preview.capacity).toBe(String(capacity));
+  expect(card.preview.previousWhen).toEqual(expect.stringContaining("CST"));
+  expect(card.preview.when).toEqual(expect.stringContaining("EST"));
   expect(card.preview.capacityWarning).toBe(capacity === 1 ? undefined : `Capacity is below the ${sold} already sold.`);
   expect(card.preview.timeWarning).toBe(`This event is live with ${sold} sold. Ticket holders will see the new time.`);
   const result = await invoke("confirm_event_update", undefined, card);
   expect(result.isError).toBe(false);
   expect(result.body.changed_fields).toEqual(["capacity", "timezone"]);
   expect(result.body._voiceos_glance.blocks[1].pairs).toEqual([["Status", "Updated time and capacity."]]);
+  expect(result.body._voiceos_glance.blocks[2].pairs).toEqual([["When", expect.any(String)], ["Capacity", String(capacity)]]);
 });
 
 test("ticket sales states use provider status first and otherwise use inventory and sales dates", async () => {
