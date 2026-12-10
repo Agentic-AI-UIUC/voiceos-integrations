@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.dropbox",
-  "version": "2.0.28",
+  "version": "2.0.29",
   "name": "Dropbox",
   "summary": "Find, read, upload, organize, version and share Dropbox files through Composio OAuth2.",
   "supportedPlatforms": [
@@ -144,7 +144,7 @@
           "file": {
             "type": "string",
             "minLength": 1,
-            "description": "Full existing local file path under your home Desktop, Documents, Downloads, Pictures, Movies, Videos, or Music folder, without surrounding quotes or brackets. Supports binary Word/PDF/image files up to 50 MiB; never invent a file reference."
+            "description": "Existing local file under your home Desktop, Documents, Downloads, Pictures, Movies, Videos, or Music folder. Use a full path or start with ~/ for your home folder. Do not add surrounding quotes or brackets. Supports binary Word/PDF/image files up to 50 MiB; never invent a file reference."
           },
           "overwrite": {
             "type": "boolean",

@@ -3,6 +3,11 @@ import {isAbsolute,posix,win32} from 'node:path';
 import {homedir} from 'node:os';
 import type {Tool} from './catalog.ts';
 export const MAX_LOCAL_UPLOAD_BYTES=50*1024*1024;
+export function expandLocalUploadPath(source:string,home=homedir(),platform=process.platform){
+ if(!/^~[\\/]/.test(source))return source;
+ const p=platform==='win32'?win32:posix;
+ return p.join(home,...source.slice(2).split(/[\\/]/));
+}
 export function allowedUploadPath(real:string,home=homedir(),platform=process.platform){
  const p=platform==='win32'?win32:posix;
  const relative=p.relative(p.resolve(home),p.resolve(real));
@@ -41,9 +46,11 @@ async function interruptible<T>(operation:Promise<T>,signal:AbortSignal):Promise
 }
 export async function stageLocalFile(tool:Tool,source:unknown,c:any,signal:AbortSignal,notify:(message:string)=>Promise<void>){
  signal.throwIfAborted();
- if(typeof source!=='string'||!source||!isAbsolute(source)||/^[\["']|[\]"']$/.test(source))throw new Error('Choose the full local file path without surrounding brackets or quotes. No Dropbox upload attempted.');
+ if(typeof source!=='string'||!source||/^[\["']|[\]"']$/.test(source))throw new Error('Choose a local file path without surrounding brackets or quotes. No Dropbox upload attempted.');
+ const expanded=expandLocalUploadPath(source);
+ if(!isAbsolute(expanded))throw new Error('Choose a full local file path or start it with ~/ for your home folder. No Dropbox upload attempted.');
  let path:string,info;
- try{path=await realpath(source);}catch{throw new Error('The selected local file is unavailable. Check its full path and save it before uploading.');}
+ try{path=await realpath(expanded);}catch{throw new Error('The selected local file is unavailable. Check its path and save it before uploading.');}
  if(!allowedUploadPath(path))throw new Error('Local uploads are allowed only from Desktop, Documents, Downloads, Pictures, Movies, Videos, or Music in your home folder. Move the file there and try again.');
  try{info=await stat(path);}catch{throw new Error('The selected local file is unavailable. Check its full path and save it before uploading.');}
  if(!info.isFile())throw new Error('Select a local file, not a folder.');

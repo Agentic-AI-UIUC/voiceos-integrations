@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {tools,parseArgs} from './catalog.ts';
 import {execute,unwrap,readCollection,mapArgs,errorMessage} from './provider.ts';
-import {successCard} from './cards.ts';
+import {successCard,readableDate} from './cards.ts';
 import {confirmationCard} from './confirmation.ts';
 test('all eight native confirmations bind every editable argument and have one Cancel and Confirm',()=>{
  const writes=tools.filter(t=>t.write);assert.equal(writes.length,8);
@@ -26,7 +26,8 @@ test('revision and metadata cards show readable dates while model data keeps exa
  const row={name:'review.docx',rev:'0165secret',server_modified:'2026-11-10T21:16:14Z',path_display:'/review.docx',size:13313};
  const revision=successCard(tools.find(t=>t.name==='list_revisions')!,{entries:[row]},{path:'/review.docx'}).blocks[0].html;
  const metadata=successCard(tools.find(t=>t.name==='get_metadata')!,row,{path:'/review.docx'}).blocks[0].html;
- for(const html of [revision,metadata]){assert.doesNotMatch(html,/0165secret|2026-11-10T21:16:14Z/);assert.match(html,/Nov 10/);}
+ for(const html of [revision,metadata]){assert.doesNotMatch(html,/0165secret|2026-11-10T21:16:14Z/);assert.match(html,/Nov 10/);assert.match(html,/data-db-local-time=/);}
+ assert.equal(readableDate(row.server_modified),new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(new Date(row.server_modified)));
  assert.equal(row.rev,'0165secret');
 });
 test('shared links are usable but unsafe URLs and binary signed URLs are not rendered as links',()=>{
