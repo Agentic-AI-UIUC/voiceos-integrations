@@ -411,8 +411,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 // source/catalog.ts
 import { z } from "zod";
 var VERSION = "20261101_00";
-var BUILD = "dropbox-composio-v30-upload-toggle";
-var INTEGRATION_VERSION = "2.0.28";
+var BUILD = "dropbox-composio-v31-local-upload-time";
+var INTEGRATION_VERSION = "2.0.29";
 var path = z.string().refine((p) => p === "" || p.startsWith("/") && !p.endsWith("/") && !p.includes("//") && !/[\u0000-\u001f]/.test(p) && !p.split("/").some((s) => s === "." || s === ".."), "Use an absolute Dropbox path without control characters, dot segments, or a trailing slash");
 var item = path.refine((p) => p.length > 1, "A file or folder path is required; root is protected");
 var text = z.string().min(1);
@@ -422,7 +422,7 @@ var tools = [
   { name: "search_files", title: "Search files and folders", slug: "DROPBOX_FILES_SEARCH", schema: { query: text, path: path.optional(), max_results: limit }, collection: "matches", use: "find Dropbox files or folders by keyword", write: false },
   { name: "get_metadata", title: "Get file or folder metadata", slug: "DROPBOX_GET_METADATA", schema: { path: item }, use: "inspect Dropbox file or folder metadata", write: false },
   { name: "read_file", title: "Read a file", slug: "DROPBOX_READ_FILE", schema: { path: item }, use: "read a Dropbox file; Word .docx and UTF-8 plain text files return readable text, while other binary formats return a file reference", write: false },
-  { name: "upload_file", title: "Upload File", slug: "DROPBOX_UPLOAD_FILE", schema: { path: item, file: text.describe("Full existing local file path under your home Desktop, Documents, Downloads, Pictures, Movies, Videos, or Music folder, without surrounding quotes or brackets. Supports binary Word/PDF/image files up to 50 MiB; never invent a file reference."), overwrite: z.boolean().default(false).describe("Use false unless the user explicitly asks to overwrite an existing file. False adds without replacing; true replaces the destination file.") }, use: "upload an existing local file from an allowed home folder to Dropbox; overwrite requires explicit approval", write: true },
+  { name: "upload_file", title: "Upload File", slug: "DROPBOX_UPLOAD_FILE", schema: { path: item, file: text.describe("Existing local file under your home Desktop, Documents, Downloads, Pictures, Movies, Videos, or Music folder. Use a full path or start with ~/ for your home folder. Do not add surrounding quotes or brackets. Supports binary Word/PDF/image files up to 50 MiB; never invent a file reference."), overwrite: z.boolean().default(false).describe("Use false unless the user explicitly asks to overwrite an existing file. False adds without replacing; true replaces the destination file.") }, use: "upload an existing local file from an allowed home folder to Dropbox; a ~/ path expands to the home folder; overwrite requires explicit approval", write: true },
   { name: "create_folder", title: "Create folder", slug: "DROPBOX_CREATE_FOLDER", schema: { path: item }, use: "create a Dropbox folder", write: true },
   { name: "copy_item", title: "Copy file or folder", slug: "DROPBOX_COPY_FILE_OR_FOLDER", schema: { from_path: item, to_path: item }, use: "copy a Dropbox file or folder to an exact destination", write: true },
   { name: "move_item", title: "Move file or folder", slug: "DROPBOX_MOVE_FILE_OR_FOLDER", schema: { from_path: item, to_path: item }, use: "move or rename a Dropbox file or folder", write: true },
@@ -452,6 +452,11 @@ import { stat, realpath } from "node:fs/promises";
 import { isAbsolute, posix, win32 } from "node:path";
 import { homedir } from "node:os";
 var MAX_LOCAL_UPLOAD_BYTES = 50 * 1024 * 1024;
+function expandLocalUploadPath(source, home = homedir(), platform = process.platform) {
+  if (!/^~[\\/]/.test(source)) return source;
+  const p = platform === "win32" ? win32 : posix;
+  return p.join(home, ...source.slice(2).split(/[\\/]/));
+}
 function allowedUploadPath(real, home = homedir(), platform = process.platform) {
   const p = platform === "win32" ? win32 : posix;
   const relative = p.relative(p.resolve(home), p.resolve(real));
@@ -497,12 +502,14 @@ async function interruptible(operation, signal) {
 }
 async function stageLocalFile(tool, source, c, signal, notify) {
   signal.throwIfAborted();
-  if (typeof source !== "string" || !source || !isAbsolute(source) || /^[\["']|[\]"']$/.test(source)) throw new Error("Choose the full local file path without surrounding brackets or quotes. No Dropbox upload attempted.");
+  if (typeof source !== "string" || !source || /^[\["']|[\]"']$/.test(source)) throw new Error("Choose a local file path without surrounding brackets or quotes. No Dropbox upload attempted.");
+  const expanded = expandLocalUploadPath(source);
+  if (!isAbsolute(expanded)) throw new Error("Choose a full local file path or start it with ~/ for your home folder. No Dropbox upload attempted.");
   let path2, info;
   try {
-    path2 = await realpath(source);
+    path2 = await realpath(expanded);
   } catch {
-    throw new Error("The selected local file is unavailable. Check its full path and save it before uploading.");
+    throw new Error("The selected local file is unavailable. Check its path and save it before uploading.");
   }
   if (!allowedUploadPath(path2)) throw new Error("Local uploads are allowed only from Desktop, Documents, Downloads, Pictures, Movies, Videos, or Music in your home folder. Move the file there and try again.");
   try {
@@ -867,15 +874,15 @@ async function startSetup() {
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
   }
-  const html = true ? `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect Dropbox · VoiceOS</title>
-<style>body{font:16px/1.5 system-ui;background:#f3f6fc;color:#172b4d;margin:8vh auto;padding:24px;max-width:560px}main{background:white;padding:32px;border-radius:20px;box-shadow:0 12px 48px #0061ff14}h1{margin-top:0;color:#0061ff}label{display:block;margin:16px 0}input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #b9c5dc;border-radius:8px;font:inherit}button,a{font:inherit}button{background:#0061ff;color:white;border:0;border-radius:8px;padding:10px 14px;cursor:pointer;margin:5px 3px}button:disabled{opacity:.5;cursor:wait}.secondary{background:#edf2fb;color:#172b4d}.danger{background:#b42318}#toast{padding:12px;border-radius:8px;margin-top:20px;overflow-wrap:anywhere}#toast.error{background:#fff0ee;color:#9c2019}#toast.ok{background:#e9f8ef;color:#126438}progress{width:100%}small{color:#52657e}</style>
-<main><h1>Connect Dropbox</h1><p>Link your account through Composio OAuth2. Your Dropbox password and tokens stay with Dropbox and Composio.</p>
-<label>Composio API key<input id="key" type="password" autocomplete="off"></label><small>Used in memory for setup. Save this key separately in VoiceOS integration preferences.</small>
-<label>Composio user ID (optional)<input id="user" autocomplete="off" placeholder="Leave blank to create one for this connection"></label>
-<label>Existing auth config ID (optional)<input id="authConfig" placeholder="Leave blank to create a Dropbox OAuth2 config"></label>
-<button id="connect">Connect Dropbox</button><button id="check" class="secondary">Check connection</button><button id="audit" class="secondary">Audit tool schemas</button><button id="disconnect" class="danger">Disconnect</button>
-<p><a id="authorize" hidden target="_blank" rel="noopener noreferrer">Continue to Dropbox authorization</a></p><progress hidden></progress><div id="toast" role="status" aria-live="polite"></div><p id="accountRow" hidden>Connected account ID: <output id="account"></output></p><small>No credentials are stored in this page. Disconnect removes the saved Composio connection; revoke app access in Dropbox settings if needed.</small></main>
-<script>const token='CSRF_TOKEN';for(const action of ['connect','check','audit','disconnect'])document.getElementById(action).onclick=async()=>{if(action==='disconnect'&&!confirm('Disconnect this Dropbox account from Composio? VoiceOS will lose access.'))return;const buttons=[...document.querySelectorAll('button')],progress=document.querySelector('progress'),toast=document.getElementById('toast');buttons.forEach(b=>b.disabled=true);progress.hidden=false;toast.className='';toast.textContent=action==='check'?'Checking Dropbox authorization…':'Contacting Composio…';try{const response=await fetch('/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Setup-Token':token},body:JSON.stringify(Object.fromEntries(['key','user','authConfig'].map(id=>[id,document.getElementById(id).value])))});const result=await response.json();if(!response.ok)throw Error(result.error||'Setup request failed');toast.textContent=result.message;toast.className='ok';if(result.account){document.getElementById('account').textContent=result.account;document.getElementById('accountRow').hidden=false;}if(action==='disconnect')document.getElementById('accountRow').hidden=true;if(result.url){const a=document.getElementById('authorize');a.href=result.url;a.hidden=false;a.click();}if(action==='check'||action==='disconnect')document.getElementById('authorize').hidden=true;}catch(e){toast.textContent=e.message;toast.className='error';}finally{buttons.forEach(b=>b.disabled=false);progress.hidden=true;}};</script></html>
+  const html = true ? `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect Dropbox · VoiceOS</title>\r
+<style>body{font:16px/1.5 system-ui;background:#f3f6fc;color:#172b4d;margin:8vh auto;padding:24px;max-width:560px}main{background:white;padding:32px;border-radius:20px;box-shadow:0 12px 48px #0061ff14}h1{margin-top:0;color:#0061ff}label{display:block;margin:16px 0}input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #b9c5dc;border-radius:8px;font:inherit}button,a{font:inherit}button{background:#0061ff;color:white;border:0;border-radius:8px;padding:10px 14px;cursor:pointer;margin:5px 3px}button:disabled{opacity:.5;cursor:wait}.secondary{background:#edf2fb;color:#172b4d}.danger{background:#b42318}#toast{padding:12px;border-radius:8px;margin-top:20px;overflow-wrap:anywhere}#toast.error{background:#fff0ee;color:#9c2019}#toast.ok{background:#e9f8ef;color:#126438}progress{width:100%}small{color:#52657e}</style>\r
+<main><h1>Connect Dropbox</h1><p>Link your account through Composio OAuth2. Your Dropbox password and tokens stay with Dropbox and Composio.</p>\r
+<label>Composio API key<input id="key" type="password" autocomplete="off"></label><small>Used in memory for setup. Save this key separately in VoiceOS integration preferences.</small>\r
+<label>Composio user ID (optional)<input id="user" autocomplete="off" placeholder="Leave blank to create one for this connection"></label>\r
+<label>Existing auth config ID (optional)<input id="authConfig" placeholder="Leave blank to create a Dropbox OAuth2 config"></label>\r
+<button id="connect">Connect Dropbox</button><button id="check" class="secondary">Check connection</button><button id="audit" class="secondary">Audit tool schemas</button><button id="disconnect" class="danger">Disconnect</button>\r
+<p><a id="authorize" hidden target="_blank" rel="noopener noreferrer">Continue to Dropbox authorization</a></p><progress hidden></progress><div id="toast" role="status" aria-live="polite"></div><p id="accountRow" hidden>Connected account ID: <output id="account"></output></p><small>No credentials are stored in this page. Disconnect removes the saved Composio connection; revoke app access in Dropbox settings if needed.</small></main>\r
+<script>const token='CSRF_TOKEN';for(const action of ['connect','check','audit','disconnect'])document.getElementById(action).onclick=async()=>{if(action==='disconnect'&&!confirm('Disconnect this Dropbox account from Composio? VoiceOS will lose access.'))return;const buttons=[...document.querySelectorAll('button')],progress=document.querySelector('progress'),toast=document.getElementById('toast');buttons.forEach(b=>b.disabled=true);progress.hidden=false;toast.className='';toast.textContent=action==='check'?'Checking Dropbox authorization…':'Contacting Composio…';try{const response=await fetch('/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Setup-Token':token},body:JSON.stringify(Object.fromEntries(['key','user','authConfig'].map(id=>[id,document.getElementById(id).value])))});const result=await response.json();if(!response.ok)throw Error(result.error||'Setup request failed');toast.textContent=result.message;toast.className='ok';if(result.account){document.getElementById('account').textContent=result.account;document.getElementById('accountRow').hidden=false;}if(action==='disconnect')document.getElementById('accountRow').hidden=true;if(result.url){const a=document.getElementById('authorize');a.href=result.url;a.hidden=false;a.click();}if(action==='check'||action==='disconnect')document.getElementById('authorize').hidden=true;}catch(e){toast.textContent=e.message;toast.className='error';}finally{buttons.forEach(b=>b.disabled=false);progress.hidden=true;}};</script></html>\r
 ` : await readFile(new URL("./setup.html", import.meta.url), "utf8");
   const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -995,8 +1002,14 @@ function size(n) {
 function readableDate(value) {
   if (typeof value !== "string") return "";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(date);
+  return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(date);
 }
+function localDate(value) {
+  if (typeof value !== "string") return "";
+  const epoch = Date.parse(value);
+  return Number.isNaN(epoch) ? "" : `<time data-db-local-time="${epoch}">${esc(readableDate(value))}</time>`;
+}
+var DATE_JS = `document.querySelectorAll('time[data-db-local-time]').forEach(function(node){var epoch=Number(node.getAttribute('data-db-local-time'));if(!Number.isFinite(epoch))return;try{node.textContent=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(new Date(epoch));}catch(e){}});`;
 function successCard(tool, data, args) {
   const entries = "collection" in tool ? data[tool.collection] : void 0;
   let content = "", shown = 0, budget = 0, textLength = 0;
@@ -1006,9 +1019,9 @@ function successCard(tool, data, args) {
     for (const row of entries) {
       const item2 = row.metadata?.metadata || row.metadata || row;
       const name = item2.name || item2.path_display || (item2.rev ? "File revision" : void 0) || item2.id;
-      const details = [item2[".tag"] === "folder" ? "Folder" : size(item2.size), readableDate(item2.server_modified)].filter(Boolean).join(" · ");
+      const details = [item2[".tag"] === "folder" ? "Folder" : size(item2.size), localDate(item2.server_modified)].filter(Boolean).join(" · ");
       const link = tool.name === "list_shared_links" ? linkControls(item2.url, shown) : "";
-      const fragment = `<div class="db-item"><span>${esc(String(name || "Unlabelled returned item").slice(0, 180))}</span>${item2.path_display ? `<span class="db-meta">${esc(item2.path_display.slice(0, 220))}</span>` : ""}${details ? `<span class="db-meta">${esc(details)}</span>` : ""}${link}</div>`;
+      const fragment = `<div class="db-item"><span>${esc(String(name || "Unlabelled returned item").slice(0, 180))}</span>${item2.path_display ? `<span class="db-meta">${esc(item2.path_display.slice(0, 220))}</span>` : ""}${details ? `<span class="db-meta">${details}</span>` : ""}${link}</div>`;
       if (budget + fragment.length > 14e4) break;
       content += fragment;
       budget += fragment.length;
@@ -1018,8 +1031,8 @@ function successCard(tool, data, args) {
     const item2 = data?.metadata || data;
     const detail = item2?.path_display || data?.file_name || item2?.name || args.to_path || args.path;
     if (detail) content += `<div class="db-item">${esc(String(detail).slice(0, 300))}</div>`;
-    const pairs = [["Size", size(item2?.size)], ["Modified", readableDate(item2?.server_modified)]].filter(([, v]) => v);
-    for (const [label, value] of pairs) content += `<p class="db-detail">${label}: ${esc(String(value))}</p>`;
+    const pairs = [["Size", size(item2?.size)], ["Modified", localDate(item2?.server_modified)]].filter(([, v]) => v);
+    for (const [label, value] of pairs) content += `<p class="db-detail">${label}: ${value}</p>`;
     if (tool.name === "create_shared_link") content += linkControls(data?.url, 0);
     const text2 = typeof data?.extracted_text === "string" ? data.extracted_text : typeof data?.content === "string" ? data.content : typeof data === "string" ? data : void 0;
     if (data?.extraction?.status === "completed") content += `<p class="db-detail">${text2 ? data.extraction.format === "docx" ? "Text extracted from Word document" : "Text read from file" : data.extraction.format === "docx" ? "No extractable text found in the Word document." : "The text file is empty."}</p>`;
@@ -1031,7 +1044,7 @@ function successCard(tool, data, args) {
     if (tool.name === "read_file" && data?.content?.s3url && data?.extraction?.status !== "completed") content += '<p class="db-detail">File retrieved. Binary content requires a compatible file reader.</p>';
   }
   const count = entries ? `<p class="db-detail">${shown} of ${entries.length} returned items${shown < entries.length ? " shown; full data is returned to the agent" : ""}${data.has_more === true || data.more === true ? " · More pages available" : ""}</p>` : "";
-  const card = renderCustom({ accent: "#0061ff", label: `${tool.title}: completed`, height: entries?.length ? Math.min(380, 116 + shown * (tool.name === "list_shared_links" ? 160 : 55)) : textLength ? Math.min(380, 190 + Math.ceil(textLength / 70) * 18) : tool.name === "create_shared_link" ? 280 : 180, css: CSS2, body: `<section class="db-card" data-status="completed"><header>${brandMark()}<strong>${esc(tool.title)}</strong><span class="db-state">${icon(true)}Completed</span></header>${count}${scrollControls(content)}</section><script>${SCROLL_JS}${LINK_JS}</script>` });
+  const card = renderCustom({ accent: "#0061ff", label: `${tool.title}: completed`, height: entries?.length ? Math.min(380, 116 + shown * (tool.name === "list_shared_links" ? 160 : 55)) : textLength ? Math.min(380, 190 + Math.ceil(textLength / 70) * 18) : tool.name === "create_shared_link" ? 280 : 180, css: CSS2, body: `<section class="db-card" data-status="completed"><header>${brandMark()}<strong>${esc(tool.title)}</strong><span class="db-state">${icon(true)}Completed</span></header>${count}${scrollControls(content)}</section><script>${SCROLL_JS}${LINK_JS}${DATE_JS}</script>` });
   return { blocks: [{ type: "widget", html: card.html, height: card.height }] };
 }
 function failureCard(tool, message, status = "failed") {

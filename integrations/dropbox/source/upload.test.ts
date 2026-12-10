@@ -5,7 +5,7 @@ import {tmpdir,homedir} from 'node:os';
 import {join} from 'node:path';
 import {tools} from './catalog.ts';
 import {execute,mapArgs} from './provider.ts';
-import {uploadField,MAX_LOCAL_UPLOAD_BYTES,allowedUploadPath} from './upload.ts';
+import {uploadField,MAX_LOCAL_UPLOAD_BYTES,allowedUploadPath,expandLocalUploadPath} from './upload.ts';
 export const fileDescriptorSchema={type:'object',file_uploadable:true,properties:{name:{type:'string'},mimetype:{type:'string'},s3key:{type:'string'}},required:['name','mimetype','s3key'],additionalProperties:false};
 export const uploadSchema={type:'object',properties:{path:{type:'string'},content:fileDescriptorSchema,mode:{type:'string',enum:['add','overwrite']},autorename:{type:'boolean'},strict_conflict:{type:'boolean'}},required:['path','content'],additionalProperties:false};
 const tool=tools.find(t=>t.name==='upload_file')!,account={id:'ca_test',user_id:'qa',toolkit:{slug:'dropbox'},auth_config:{auth_scheme:'OAUTH2'},status:'ACTIVE'};
@@ -17,6 +17,21 @@ test('upload roots work on Mac and Windows and exclude private and escaping path
  assert.equal(allowedUploadPath('C:\\Users\\qa\\Documents\\report.docx','C:\\Users\\qa','win32'),true);
  assert.equal(allowedUploadPath('C:\\Users\\qa\\AppData\\Local\\secret','C:\\Users\\qa','win32'),false);
  assert.equal(allowedUploadPath('D:\\Downloads\\secret','C:\\Users\\qa','win32'),false);
+});
+test('leading home shortcut expands on Windows and Mac without weakening upload roots',()=>{
+ assert.equal(expandLocalUploadPath('~/Desktop/qa-note.txt','C:\\Users\\qa','win32'),'C:\\Users\\qa\\Desktop\\qa-note.txt');
+ assert.equal(expandLocalUploadPath('~\\Desktop\\qa-note.txt','C:\\Users\\qa','win32'),'C:\\Users\\qa\\Desktop\\qa-note.txt');
+ assert.equal(expandLocalUploadPath('~/Desktop/qa-note.txt','/Users/qa','darwin'),'/Users/qa/Desktop/qa-note.txt');
+ assert.equal(expandLocalUploadPath('~other/Desktop/a.txt','C:\\Users\\qa','win32'),'~other/Desktop/a.txt');
+ assert.equal(allowedUploadPath(expandLocalUploadPath('~/AppData/secret','C:\\Users\\qa','win32'),'C:\\Users\\qa','win32'),false);
+ assert.equal(allowedUploadPath(expandLocalUploadPath('~/Downloads/../.ssh/id_rsa','/Users/qa','darwin'),'/Users/qa','darwin'),false);
+});
+test('an existing file under ~/Downloads stages its resolved full path exactly once',async()=>{
+ const dir=await testDirectory('dropbox-tilde-'),path=join(dir,'qa-note.txt');await writeFile(path,'QA tilde upload');
+ const shortcut='~/Downloads/'+dir.split(/[\\/]/).at(-1)+'/qa-note.txt';
+ const {client,calls,stages}=uploadClient();
+ try{await execute(tool,{path:'/QA/qa-note.txt',file:shortcut,overwrite:false},client,{account:'ca_test',user:'qa'});assert.equal(stages.length,1);assert.equal(stages[0].file,path);assert.equal(calls.length,1);}
+ finally{await rm(dir,{recursive:true,force:true});}
 });
 test('a symlink in Downloads cannot stage a file outside the allowed roots',async t=>{
  const dir=await testDirectory('dropbox-symlink-'),target=join(tmpdir(),'dropbox-outside-'+Date.now()),link=join(dir,'outside.docx');await writeFile(target,'private');
