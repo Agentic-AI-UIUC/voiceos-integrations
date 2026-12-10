@@ -24,6 +24,10 @@ Round 3 is over, so this was a trial for future projects. The Markdown content i
 
 Keep the docs as Markdown in the repo, in the structure this sample uses, and update them in the same PR as the code. When you hit a bug while building an integration, add its entry in that integration's PR. No separate docs PR, no announcement: every new branch starts from `main`, so the next person and their agents get it automatically.
 
+**I think keeping our docs organized and up to date would help us move faster on future client projects.** Prerak recently ran into an error while developing Webflow with VoiceOS Studio. If I remember right, we’d talked about using Studio at the start of the project, too. I built and tested my integrations without Studio. I don’t know what caused that particular error, but if I’d written down the steps I used, we’d have had a working setup to share right there in the thread.
+
+The same goes for changing requirements. When CI started enforcing a 100-character limit on tool descriptions, adding that limit to the integration docs in the same PR would have helped people catch it while writing their tools, before a CI run failed.
+
 ## This only works if PRs merge quickly!!!
 
 Docs in the repo are only as current as `main`. Right now they would sit in unmerged PRs:
