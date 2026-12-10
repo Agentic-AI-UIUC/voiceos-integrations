@@ -29,7 +29,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { MANIFEST_PATH } from "../scripts/build-manifest.ts";
-import { B_HOME, C_DOCS, C_LOGIN, connect, id, L_DONE, makeTrello, ME, SAM } from "./fake.ts";
+import { C_DOCS, connect, id, makeTrello } from "./fake.ts";
 
 const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8"));
 const tools: any[] = manifest.tools;
@@ -192,34 +192,26 @@ test("every input says what it is, even when pre-filled (a label, not only a pla
 
 test("pre-filled, update_card's three fields each carry a label", () => {
   const fields = nodes(cardOf("update_card")).filter((n) => n.type === "textField");
-  expect(fields.map((n) => n.label)).toEqual(["New name", "New description (replaces the current one)", "Due"]);
+  expect(fields.map((n) => n.label)).toEqual(["New name", "New description (replaces the current one)", "Due (your local time)"]);
+});
+
+test("due-date fields say which time zone a typed time is in", () => {
+  for (const name of ["create_card", "update_card"]) {
+    const due = nodes(cardOf(name)).find((n) => n.type === "textField" && bindKey(n.bind) === "due");
+    expect(due.label).toBe("Due (your local time)");
+  }
 });
 
 // Fixed: the confirm button ignores `color` (only non-primary buttons are tinted), so
-// Archive / Disconnect look exactly like "Create card". The only way to flag danger is text.
+// Disconnect looks exactly like "Create card". The only way to flag danger is text.
 test("destructive cards say so in colored text, since the confirm button's danger color isn't drawn", () => {
-  for (const name of ["archive_card", "disconnect_account"]) {
+  for (const name of ["disconnect_account"]) {
     const warned = nodes(cardOf(name)).some((n) => (n.type === "text" || n.type === "badge") && (n.color === "danger" || n.color === "warning"));
     expect({ name, warned }).toEqual({ name, warned: true });
   }
 });
 
-// Fixed: check_item's only "tick or untick?" signal is the end of a one-line caption that
-// starts with the card name, so a long card name truncates it away.
-test("check_item's complete/incomplete can't be cut off by a long card name", () => {
-  // The state is either its own select, or text that no other name comes before.
-  const holder = nodes(cardOf("check_item")).find((n) => n.type === "text" && n.text.includes("{{state}}"));
-  const before = holder ? holder.text.slice(0, holder.text.indexOf("{{state}}")) : "";
-  const clipped = !!holder && holder.maxLines !== undefined && /\{\{\w+\}\}/.test(before);
-  expect(clipped).toBe(false);
-});
-
-// Fixed: the user can't fix a wrong tick/untick; a select bound to {{state}} would let them.
-test("check_item lets the user correct the state (it's an enum, so a select fits)", () => {
-  expect(nodes(cardOf("check_item")).some((n) => n.type === "select" && bindKey(n.bind) === "state")).toBe(true);
-});
-
-// Fixed: every other card's button names its action; check_item's says "Confirm".
+// Fixed: one card's button said "Confirm" while every other card's named its action.
 test("every confirm button names the action", () => {
   for (const t of confirmed) {
     const confirm = nodes(t.confirmation.root).flatMap((n) => n.items ?? []).find((i: any) => i.role === "confirm");
@@ -227,26 +219,9 @@ test("every confirm button names the action", () => {
   }
 });
 
-test("check_item wording reads right both ways", () => {
-  const args = { card_id: C_DOCS, card_name: "Write docs", item_name: "Review" };
-  const select = nodes(cardOf("check_item")).find((n) => n.type === "select");
-  expect(select.label).toBe("Mark as");
-  expect(select.options).toEqual([{ label: "Done", value: "complete" }, { label: "Not done", value: "incomplete" }]);
-  expect(rendered("check_item", { ...args, state: "incomplete" }).join(" | ")).toContain("Review");
-});
-
-// Fixed: move_card shows only "To Done". Lists named Done/To Do repeat across boards, and the
-// server checks only the list's name, so a Done on the wrong board passes and the card leaves its board.
-test("move_card shows which board the card goes to", async () => {
-  const t = makeTrello();
-  const HOME_DONE = id("a", 9);
-  t.lists.push({ id: HOME_DONE, idBoard: B_HOME, name: "Done", pos: 2, closed: false });
-  const args = { card_id: C_LOGIN, card_name: "Fix login bug", to_board_name: "Home", to_list_id: HOME_DONE, to_list_name: "Done" };
-  const shown = rendered("move_card", args).join(" | ");
-  const { call } = await connect(t.execute);
-  const r = await call("move_card", args);
-  expect(r.to).toBe("Home · Done"); // it really moved boards
-  expect(shown).toContain("Home"); // ...but the card only said "To Done"
+test("create_list shows which board the list goes on; create_board shows the name and description", () => {
+  expect(rendered("create_list", { board_name: "Home", name: "Someday" }).join(" | ")).toBe("New list | On board | Home | Someday");
+  expect(rendered("create_board", { name: "Wedding" }).join(" | ")).toBe("New board | Wedding | (Optional)");
 });
 
 // ---------------------------------------------------------------- edits do what the placeholder promises
@@ -256,7 +231,9 @@ test("create_card: Confirm stays disabled while the name is blank", () => {
   expect(canConfirm("create_card", args)).toBe(true);
   expect(canConfirm("create_card", args, { name: "   " })).toBe(false);
   expect(canConfirm("add_comment", { card_id: "x", card_name: "y", text: "hi" }, { text: "" })).toBe(false);
-  expect(canConfirm("add_checklist_item", { card_id: "x", card_name: "y", item: "Test" }, { item: "" })).toBe(false);
+  expect(canConfirm("create_list", { board_name: "Launch", name: "Review" }, { name: " " })).toBe(false);
+  expect(canConfirm("create_board", { name: "Wedding" }, { name: "" })).toBe(false);
+  expect(canConfirm("create_board", { name: "Wedding" }, { description: "" })).toBe(true);
 });
 
 test("create_card: clearing the optional description and due fields creates a card without them", async () => {
@@ -318,56 +295,20 @@ test("update_card: a spoken-style date typed into the due field is refused befor
   expect(t.writes()).toEqual([]); // the rename didn't half-happen either
 });
 
-test("add_checklist_item: a blank checklist field means the card's only checklist", async () => {
+test("create_list and create_board: the name the user types on the card is the one created", async () => {
   const t = makeTrello();
   const { call } = await connect(t.execute);
-  const r = await call("add_checklist_item", approved({ card_id: C_DOCS, card_name: "Write docs", item: "Publish", checklist_name: "Steps" }, { checklist_name: "" }));
-  expect(r.checklist.name).toBe("Steps");
-});
-
-// Fixed: the free-text checklist field invites a new name, but a name that isn't on the card
-// fails after the user approved it (only a card with no checklist gets one, always "Checklist").
-test("add_checklist_item: typing a new checklist name into the field works", async () => {
-  const t = makeTrello();
-  const { call } = await connect(t.execute);
-  const r = await call("add_checklist_item", approved({ card_id: C_DOCS, card_name: "Write docs", item: "Load test" }, { checklist_name: "QA" }));
-  expect(r.isError).toBe(false);
+  const list = await call("create_list", approved({ board_name: "Launch", name: "Revew" }, { name: "Review" }));
+  expect(list.list.name).toBe("Review");
+  const board = await call("create_board", approved({ name: "Weding", description: "Plans" }, { name: "Wedding", description: "" }));
+  expect(board.board.name).toBe("Wedding");
+  expect(t.calls.find((c) => c.slug === "TRELLO_ADD_BOARDS")?.args).toEqual({ name: "Wedding" });
 });
 
 // ---------------------------------------------------------------- the card never says something the server doesn't do
 
-// Fixed: with member_id "me" the server skips the member_name check, so the card can show
-// "Sam Rivera" while the user is the one assigned.
-test("assign_card: the member the card names is the member who gets assigned", async () => {
-  const t = makeTrello();
-  t.cards.find((c) => c.id === C_LOGIN).idMembers = [];
-  const { call } = await connect(t.execute);
-  const args = { card_id: C_LOGIN, card_name: "Fix login bug", member_id: "me", member_name: SAM.fullName };
-  expect(rendered("assign_card", args)).toContain("Sam Rivera");
-  const r = await call("assign_card", args);
-  const members = t.cards.find((c) => c.id === C_LOGIN).idMembers;
- 
-  expect({ refused: r.isError, added: members }).not.toEqual({ refused: false, added: [ME.id] });
-});
-
-test("assign_card: \"me\" with the user's own name still works", async () => {
-  const t = makeTrello();
-  const { call } = await connect(t.execute);
-  const r = await call("assign_card", { card_id: C_DOCS, card_name: "Write docs", member_id: "me", member_name: ME.fullName });
-  expect(r.isError).toBe(false);
-});
-
-test("move_card: the destination can't be edited, and needn't be: a typed list name without its id would be refused", async () => {
-  expect(nodes(cardOf("move_card")).some((n) => "bind" in n)).toBe(false);
-  const t = makeTrello();
-  const { call } = await connect(t.execute);
-  const r = await call("move_card", approved({ card_id: C_LOGIN, card_name: "Fix login bug", to_board_name: "Launch", to_list_id: L_DONE, to_list_name: "Done" }, { to_list_name: "Doing" }));
-  expect(r.isError).toBe(true);
-  expect(t.writes()).toEqual([]);
-});
-
 test("no argument the server re-checks against Trello is editable on the card", () => {
-  const rechecked = ["card_name", "list_name", "board_name", "to_list_name", "member_name", "item_name"];
+  const rechecked = ["card_name", "list_name", "board_name"];
   for (const t of confirmed) {
     for (const n of nodes(t.confirmation.root).filter((x) => "bind" in x)) expect(rechecked).not.toContain(bindKey(n.bind));
   }

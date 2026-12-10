@@ -111,10 +111,6 @@ export function makeTrello() {
         if (!b) throw new ComposioError("invalid id", "tool", 400);
         return { ...b, lists: listsOf(b.id), cards: cards.filter((c) => c.idBoard === b.id && !c.closed), members: boardMembers[b.id], labels: [] };
       }
-      case "TRELLO_GET_LISTS_CARDS_BY_ID_LIST":
-        return { cards: cards.filter((c) => c.idList === args.idList && !c.closed) };
-      case "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER":
-        return { cards: cards.filter((c) => c.idMembers.includes(ME.id) && !c.closed) };
       case "TRELLO_GET_CARDS_BY_ID_CARD": {
         const c = card(args.idCard);
         const list = lists.find((l) => l.id === c.idList);
@@ -165,31 +161,18 @@ export function makeTrello() {
         comments.push(a);
         return a;
       }
-      case "TRELLO_ADD_CARDS_CHECKLISTS_BY_ID_CARD": {
-        const cl = { id: id("d", 100 + checklists.length), idCard: args.idCard, name: args.name, checkItems: [] };
-        checklists.push(cl);
-        return structuredClone(cl);
+      case "TRELLO_ADD_BOARDS_LISTS_BY_ID_BOARD": {
+        const l = { id: id("a", 100 + lists.length), idBoard: args.idBoard, name: args.name, pos: 99, closed: false };
+        lists.push(l);
+        return { ...l };
       }
-      case "TRELLO_ADD_CHECKLISTS_CHECK_ITEMS_BY_ID_CHECKLIST": {
-        const cl = checklists.find((x) => x.id === args.idChecklist)!;
-        const item = { id: id("f", 100 + cl.checkItems.length), name: args.name, state: "incomplete", idChecklist: cl.id };
-        cl.checkItems.push(item);
-        return { ...item };
-      }
-      case "TRELLO_UPDATE_CHECKLIST_ITEM_BY_IDS": {
-        const item = checklists.find((x) => x.id === args.idChecklistCurrent)!.checkItems.find((i: any) => i.id === args.idCheckItem);
-        item.state = args.state;
-        return { ...item };
-      }
-      case "TRELLO_ADD_MEMBER_TO_CARD": {
-        const c = card(args.idCard);
-        c.idMembers.push(args.value);
-        return { ...c };
-      }
-      case "TRELLO_REMOVE_MEMBER_FROM_CARD": {
-        const c = card(args.idCard);
-        c.idMembers = c.idMembers.filter((m: string) => m !== args.idMember);
-        return {};
+      case "TRELLO_ADD_BOARDS": {
+        const b = { id: id("b", 100 + boards.length), name: args.name, desc: args.desc ?? "", url: `https://trello.com/b/NeWb${boards.length}xyz/new`, shortLink: `NeWb${boards.length}xyz`, starred: false, closed: false };
+        boards.push(b);
+        // Trello gives a new board three lists.
+        ["To Do", "Doing", "Done"].forEach((name, i) => lists.push({ id: id("a", 200 + lists.length), idBoard: b.id, name, pos: i + 1, closed: false }));
+        boardMembers[b.id] = [ME];
+        return { ...b };
       }
     }
   };

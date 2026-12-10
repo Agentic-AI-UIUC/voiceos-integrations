@@ -1,8 +1,8 @@
 {
   "name": "trello",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
-  "description": "Browse Trello boards and cards, and create, move, update, assign, comment on and archive cards by voice, through Composio.",
+  "description": "Read and create Trello cards, comment on them, and add lists and boards by voice, through Composio.",
   "type": "module",
   "scripts": {
     "build:manifest": "bun scripts/build-manifest.ts"

@@ -169,7 +169,7 @@ test("Trello rejecting the stored token (invalid token) is a reconnect, not a ge
     "POST /connected_accounts/a/refresh": () => ({ redirect_url: link }),
   });
   const { call } = await connect(t.execute, api.request);
-  const r = await call("list_boards");
+  const r = await call("list_cards", { board: "Launch" });
   expect(r.reconnect).toBe(true);
   expect(r.error).toContain("expired");
 });

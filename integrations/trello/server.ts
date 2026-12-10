@@ -56,7 +56,7 @@ import {
   type Tone,
 } from "./widgetKit.ts";
 
-export const VERSION = "1.0.1";
+export const VERSION = "1.1.0";
 const ACCENT = "#0C66E4"; // Trello blue
 
 // ============================================================================
@@ -162,18 +162,14 @@ export const TRELLO_ACTIONS = [
   "TRELLO_GET_MEMBERS_ME",
   "TRELLO_GET_MEMBERS_BOARDS_BY_ID_MEMBER",
   "TRELLO_GET_BOARDS_BY_ID_BOARD",
-  "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER",
   "TRELLO_GET_CARDS_BY_ID_CARD",
   "TRELLO_GET_CARDS_ACTIONS_BY_ID_CARD",
   "TRELLO_GET_SEARCH",
   "TRELLO_ADD_CARDS",
   "TRELLO_UPDATE_CARDS_BY_ID_CARD",
   "TRELLO_ADD_CARDS_ACTIONS_COMMENTS_BY_ID_CARD",
-  "TRELLO_ADD_CARDS_CHECKLISTS_BY_ID_CARD",
-  "TRELLO_ADD_CHECKLISTS_CHECK_ITEMS_BY_ID_CHECKLIST",
-  "TRELLO_UPDATE_CHECKLIST_ITEM_BY_IDS",
-  "TRELLO_ADD_MEMBER_TO_CARD",
-  "TRELLO_REMOVE_MEMBER_FROM_CARD",
+  "TRELLO_ADD_BOARDS_LISTS_BY_ID_BOARD",
+  "TRELLO_ADD_BOARDS",
 ] as const;
 export type TrelloAction = (typeof TRELLO_ACTIONS)[number];
 
@@ -275,6 +271,8 @@ export function createComposio(config: ComposioConfig): { execute: ExecuteTool; 
       method,
       headers: { "x-api-key": config.apiKey, "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
+      // Only backend.composio.dev gets the key: a redirect elsewhere is refused, not followed.
+      redirect: "error",
       signal: AbortSignal.timeout(requestTimeout(config.timeoutMs ?? TIMEOUT_MS)),
     });
     const text = await res.text();
@@ -424,17 +422,6 @@ function closestName<T extends { name: string }>(items: T[], said: string): T | 
   return scored[0].i;
 }
 
-/** Whether a spoken name ("Sam", "sam rivera", "samr") is this member. */
-export function isNamed(m: { fullName?: string; username?: string }, said: string): boolean {
-  const s = norm(said);
-  if (!s) return false;
-  const full = norm(m.fullName);
-  const first = full.split(" ")[0];
-  // A short form of the first name counts ("Tim" for Timothy), from three letters up; the id still decides who it is.
-  const shortened = s.length >= 3 && !s.includes(" ") && first.startsWith(s);
-  return s === full || s === norm(m.username) || (full !== "" && (first === s || full.startsWith(`${s} `) || shortened));
-}
-
 // ============================================================================
 // 4. Trello operations
 // Composio wraps answers inconsistently: some come back as a bare array,
@@ -569,20 +556,6 @@ export function createTrello(execute: ExecuteTool) {
       };
     },
 
-    async myCards(): Promise<Card[]> {
-      return arrayIn(
-        await execute("TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER", {
-          idMember: "me",
-          filter: "open",
-          fields: CARD_FIELDS,
-          members: "true",
-          member_fields: "id,fullName,username",
-        }),
-        "cards",
-      );
-    },
-
-    /** Every member of a board, admins included (Composio's default filter would leave admins out). */
     /**
      * Everyone on a board, admins included. Read through the board itself:
      * Composio's TRELLO_GET_BOARDS_MEMBERS_BY_ID_BOARD fails on every call
@@ -638,7 +611,7 @@ export function createTrello(execute: ExecuteTool) {
 
     /**
      * Cards matching every word (Trello search): open ones, so archived cards
-     * can't crowd the results out, or only archived ones (to restore one).
+     * can't crowd the results out, or only archived ones (when no open card matches).
      */
     async search(query: string, idBoard?: string, limit = 10, archived = false): Promise<Card[]> {
       if (archived) {
@@ -744,35 +717,18 @@ export function createTrello(execute: ExecuteTool) {
       return objectIn(await write("comment", "TRELLO_ADD_CARDS_ACTIONS_COMMENTS_BY_ID_CARD", { idCard, text }));
     },
 
-    async addChecklist(idCard: string, name: string): Promise<Checklist> {
-      const c = objectIn(await write("new checklist", "TRELLO_ADD_CARDS_CHECKLISTS_BY_ID_CARD", { idCard, name }));
-      if (typeof c.id !== "string") throw new OutcomeUnknownError("new checklist");
-      return { ...c, checkItems: Array.isArray(c.checkItems) ? c.checkItems : [] } as Checklist;
+    async createList(idBoard: string, name: string): Promise<List> {
+      const l = objectIn(await write("list creation", "TRELLO_ADD_BOARDS_LISTS_BY_ID_BOARD", { idBoard, name, pos: "bottom" }));
+      if (typeof l.id !== "string") throw new OutcomeUnknownError("list creation");
+      return l as List;
     },
 
-    async addCheckItem(idChecklist: string, name: string): Promise<CheckItem> {
-      return objectIn(
-        await write("checklist item", "TRELLO_ADD_CHECKLISTS_CHECK_ITEMS_BY_ID_CHECKLIST", { idChecklist, name, pos: "bottom" }),
-      ) as CheckItem;
-    },
-
-    async setCheckItem(idCard: string, idChecklist: string, idCheckItem: string, state: "complete" | "incomplete") {
-      return objectIn(
-        await write("checklist change", "TRELLO_UPDATE_CHECKLIST_ITEM_BY_IDS", {
-          idCard,
-          idChecklistCurrent: idChecklist,
-          idCheckItem,
-          state,
-        }),
-      );
-    },
-
-    async addMember(idCard: string, idMember: string) {
-      return write("assignment", "TRELLO_ADD_MEMBER_TO_CARD", { idCard, value: idMember });
-    },
-
-    async removeMember(idCard: string, idMember: string) {
-      return write("unassignment", "TRELLO_REMOVE_MEMBER_FROM_CARD", { idCard, idMember });
+    async createBoard(name: string, desc?: string): Promise<Board> {
+      const args: Record<string, unknown> = { name };
+      if (desc) args.desc = desc;
+      const b = objectIn(await write("board creation", "TRELLO_ADD_BOARDS", args));
+      if (typeof b.id !== "string") throw new OutcomeUnknownError("board creation");
+      return b as Board;
     },
 
     /**
@@ -898,7 +854,7 @@ export function formatDay(at: Date, tz: string): string {
   return clean(new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(at));
 }
 
-/** "Mon, Nov 17, 12:00 PM" in the user's time zone (with the year when it isn't this year). */
+/** "Mon, Nov 17, 12:00 PM CST" in the user's time zone, named (with the year when it isn't this year). */
 export function formatWhen(iso: string, tz: string, now: Date, withTime = true): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "";
@@ -912,11 +868,12 @@ export function formatWhen(iso: string, tz: string, now: Date, withTime = true):
     ...(sameYear ? {} : { year: "numeric" }),
   }).format(at);
   if (!withTime) return clean(date);
-  const time = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(at);
+  // The zone's short name ("CST", "CDT"; "GMT+5:30" where it has none), so the user knows which clock the time is on.
+  const time = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(at);
   return clean(`${date}, ${time}`);
 }
 
-/** A due date for a row: the date alone when it's the noon default, else date and time. */
+/** A due date for a row: the date alone when it's the noon default, else date, time and time zone. */
 function shortDue(iso: string, tz: string, now: Date): string {
   const t = localTime(iso, tz);
   return formatWhen(iso, tz, now, !(t && t.h === 12 && t.mi === 0));
@@ -1196,22 +1153,13 @@ const UNTRUSTED =
 
 /** The header label of each tool's cards, success and error alike. */
 const TITLE = {
-  list_boards: "Boards",
-  get_board: "Board",
   list_cards: "Cards",
-  my_cards: "My cards",
-  search_cards: "Search",
   get_card: "Card",
   create_card: "New card",
   update_card: "Update card",
-  move_card: "Move card",
-  archive_card: "Archive card",
-  restore_card: "Restore card",
   add_comment: "Comment",
-  add_checklist_item: "Checklist",
-  check_item: "Checklist",
-  assign_card: "Assign card",
-  unassign_card: "Unassign card",
+  create_list: "New list",
+  create_board: "New board",
   account: "Trello account",
 } as const;
 
@@ -1227,7 +1175,7 @@ export interface ServerDeps {
 }
 
 const cardRef = {
-  card_id: z.string().describe("The card's id, from list_cards, my_cards, search_cards or get_card"),
+  card_id: z.string().describe("The card's id, from list_cards or get_card"),
   card_name: z.string().describe("The card's exact current name, from the same result. Shown on the confirmation card and re-checked before anything changes"),
 };
 
@@ -1334,84 +1282,11 @@ export function createServer(deps: ServerDeps): McpServer {
   // ---------------------------------------------------------------- reads
 
   server.registerTool(
-    "list_boards",
-    {
-      title: "List boards",
-      description:
-        "List the user's open Trello boards (starred first) with their lists and list ids. Use when the user asks which boards they have, or when you need a board or list and don't know its name.",
-      inputSchema: {} as any,
-    },
-    guarded("list_boards", TITLE.list_boards, async () => {
-      const boards = (await trello.boards()).sort(
-        (a, b) => Number(!!b.starred) - Number(!!a.starred) || a.name.localeCompare(b.name, "en", { numeric: true, sensitivity: "base" }),
-      );
-      const rows: RowItem[] = boards.map((b) => ({
-        title: b.name || "(no name)",
-        subtitle: (b.lists ?? []).slice(0, 4).map((l) => l.name).join(" · ") || "No lists",
-        badge: b.starred ? { text: "Starred", tone: "accent" } : undefined,
-        href: b.url,
-      }));
-      return {
-        count: boards.length,
-        boards: boards.map((b) => ({ id: b.id, name: b.name, starred: !!b.starred, url: b.url, lists: (b.lists ?? []).map((l) => ({ id: l.id, name: l.name })) })),
-        _voiceos_glance: render([
-          vHeader({ title: TITLE.list_boards, trailing: plural(boards.length, "board") }),
-          rows.length ? vList(rows) : vEmpty({ title: "No open boards", hint: "Create a board in Trello first." }),
-        ]),
-      };
-    }),
-  );
-
-  server.registerTool(
-    "get_board",
-    {
-      title: "Get board",
-      description:
-        "Show one Trello board: its lists with how many cards each has and the first cards in each, plus the board's members (with ids, for assign_card) and labels. Use when the user asks what's on a board, how many cards a list has, or who is on a board.",
-      inputSchema: {
-        board: z.string().describe("The board's name (or part of it) or id"),
-      } as any,
-    },
-    guarded("get_board", TITLE.get_board, async (args: { board: string }) => {
-      const v = view();
-      const found = pick(await trello.boards(), args.board, "board");
-      const b = await trello.boardDetails(found.id);
-      const lists = [...b.lists].sort((x, y) => (x.pos ?? 0) - (y.pos ?? 0));
-      const cardsIn = (id: string) => b.cards.filter((c) => c.idList === id).sort((x, y) => (x.pos ?? 0) - (y.pos ?? 0));
-      return {
-        board: { id: b.id, name: b.name || found.name, url: b.url ?? found.url },
-        lists: lists.map((l) => {
-          const cards = cardsIn(l.id);
-          return { id: l.id, name: l.name, card_count: cards.length, cards: cards.slice(0, 15).map((c) => ({ id: c.id, name: c.name, due_status: dueStatus(c, v.tz, v.now).status })) };
-        }),
-        members: b.members.map((m) => ({ id: m.id, name: m.fullName, username: m.username })),
-        // A new board has six unnamed color labels; they're noise until someone names them.
-        labels: b.labels.filter((l) => l.name?.trim()).map((l) => ({ id: l.id, name: l.name, color: l.color })),
-        ...today(v),
-        note: UNTRUSTED,
-        _voiceos_glance: render([
-          vHeader({ title: TITLE.get_board, subtitle: b.name || found.name, trailing: `${plural(lists.length, "list")} · ${plural(b.cards.length, "card")}` }),
-          lists.length
-            ? vList(lists.map((l) => {
-                const cards = cardsIn(l.id);
-                return {
-                  title: l.name,
-                  subtitle: cards.slice(0, 2).map((c) => c.name).join(" · ") || "No cards",
-                  trailing: cards.length ? String(cards.length) : undefined,
-                };
-              }))
-            : vEmpty({ title: "This board has no lists" }),
-        ]),
-      };
-    }),
-  );
-
-  server.registerTool(
     "list_cards",
     {
       title: "List cards",
       description:
-        "List the open cards on a Trello board, or in one list on it, with due dates, members and labels. Use when the user asks what's in a list (\"what's in progress on Launch?\"), what's on a board, or what someone is working on there.",
+        "List the open cards on a Trello board, or in one list on it, with due dates, members and labels, plus the names of all the board's lists. Use when the user asks what's in a list (\"what's in progress on Launch?\"), what's on a board, or what someone is working on there.",
       inputSchema: {
         board: z.string().describe("The board's name (or part of it) or id"),
         list: z.string().optional().describe("A list on that board, by name or id (\"in progress\" and \"todo\" match Doing and To Do). Leave out for the whole board"),
@@ -1432,6 +1307,7 @@ export function createServer(deps: ServerDeps): McpServer {
       return {
         board: { id: board.id, name: board.name },
         list: list ? { id: list.id, name: list.name } : undefined,
+        lists: [...lists].sort((x, y) => (x.pos ?? 0) - (y.pos ?? 0)).map((l) => ({ id: l.id, name: l.name })),
         count: cards.length,
         ...more,
         cards: items.map((c) => cardJson(c, { board: board.name, list: listName(c) }, v, details.members)),
@@ -1449,90 +1325,11 @@ export function createServer(deps: ServerDeps): McpServer {
   );
 
   server.registerTool(
-    "my_cards",
-    {
-      title: "My cards",
-      description:
-        "List the open cards assigned to the user across all their boards, overdue and soonest due first, with each due date relative to today. Use when the user asks what's on their plate, what they're assigned, what's overdue, or what's due today, tomorrow or this week.",
-      inputSchema: {
-        due_within_days: z.number().int().min(0).max(365).optional().describe(
-          "Only cards due by the end of the day this many days from today, in the user's time zone (0 = due today, 1 = by end of tomorrow); overdue cards are included. Leave out for all",
-        ),
-      } as any,
-    },
-    guarded("my_cards", TITLE.my_cards, async (args: { due_within_days?: number }) => {
-      const v = view();
-      const [cards, boards] = await Promise.all([trello.myCards(), trello.boards()]);
-      const openBoards = new Set(boards.map((b) => b.id));
-      let mine = cards.filter((c) => !c.closed && openBoards.has(c.idBoard)).sort(byDue);
-      const n = args.due_within_days;
-      if (n !== undefined) {
-        const until = endOfLocalDay(v.now, n, v.tz);
-        mine = mine.filter((c) => validTime(c.due) && !c.dueComplete && new Date(c.due!).getTime() < until);
-      }
-      const window = n === undefined ? undefined : n === 0 ? "Due today or overdue" : n === 1 ? "Due by tomorrow, or overdue" : `Due within ${n} days, or overdue`;
-      const { items, ...more } = capped(mine);
-      const members = await memberDirectory(items, [await trello.me()]);
-      return {
-        count: mine.length,
-        ...more,
-        cards: items.map((c) => cardJson(c, whereOf(c, boards), v, members)),
-        ...today(v),
-        note: UNTRUSTED,
-        _voiceos_glance: cardsCard(
-          TITLE.my_cards,
-          window,
-          plural(mine.length, "card"),
-          mine.map((c) => cardRow(c, whereOf(c, boards).text, v)),
-          n !== undefined ? "Nothing due in that time" : "No cards assigned to you",
-        ),
-      };
-    }),
-  );
-
-  server.registerTool(
-    "search_cards",
-    {
-      title: "Search cards",
-      description:
-        "Search the user's open Trello cards by words in their name or description, optionally on one board. Use when the user asks to find cards about something. To open one card the user names, call get_card with the name instead.",
-      inputSchema: {
-        query: z.string().min(1).describe("Words to search for"),
-        board: z.string().optional().describe("Limit to this board, by name or id"),
-      } as any,
-    },
-    guarded("search_cards", TITLE.search_cards, async (args: { query: string; board?: string }) => {
-      const v = view();
-      const board = args.board?.trim() ? pick(await trello.boards(), args.board, "board") : undefined;
-      const cards = await trello.search(args.query, board?.id);
-      const boards = await boardsIfNeeded(cards);
-      const rowWhere = (c: Card) => (board ? whereOf(c, boards).list ?? "" : whereOf(c, boards).text);
-      const members = await memberDirectory(cards);
-      return {
-        query: args.query,
-        count: cards.length,
-        // Search returns at most 10; there may be more.
-        ...(cards.length >= 10 ? { maybe_more: true, hint: "Showing the first 10 matches; narrow the words or name a board for others." } : {}),
-        cards: cards.map((c) => ({ ...cardJson(c, whereOf(c, boards), v, members), description: clipText(c.desc ?? "", 300) || undefined })),
-        ...today(v),
-        note: UNTRUSTED,
-        _voiceos_glance: cardsCard(
-          TITLE.search_cards,
-          board ? board.name : `“${clipText(args.query, 40)}”`,
-          board ? `${cards.length} for “${clipText(args.query, 14)}”` : plural(cards.length, "match", "matches"),
-          cards.map((c) => cardRow(c, rowWhere(c), v)),
-          "No matching cards",
-        ),
-      };
-    }),
-  );
-
-  server.registerTool(
     "get_card",
     {
       title: "Get card",
       description:
-        "Show one Trello card in full: description, list and board, due date, labels, members, checklists with their items, the latest comments, and the board's members (with ids, for assign_card). Use when the user asks about a specific card, or before ticking a checklist item or assigning someone.",
+        "Show one Trello card in full: description, list and board, due date, labels, members, checklists with their items, the latest comments, and the board's members (with usernames, for @mentions in add_comment). Use when the user asks about a specific card, or to get a card's id before update_card or add_comment.",
       inputSchema: {
         card: z.string().describe("The card's id or short link, or a few distinctive words from its name (leave out filler like \"the\" or \"card\")"),
       } as any,
@@ -1556,7 +1353,7 @@ export function createServer(deps: ServerDeps): McpServer {
         }
       }
       if (!id) {
-        // Open cards first; only when none match, archived ones (so "restore the X card" works later).
+        // Open cards first; only when none match, archived ones (so "what did the X card say" still works after it's archived).
         // Exact-ish matches first (open, then archived); a looser word-by-word match only after both.
         let found = await trello.findByName(ref, undefined, false, false);
         if (!found.length) found = await trello.findByName(ref, undefined, true);
@@ -1668,11 +1465,11 @@ export function createServer(deps: ServerDeps): McpServer {
     {
       title: "Create card",
       description:
-        "Create a Trello card in a list, optionally with a description and due date, and put the user on it when it's theirs. Use when the user asks to add a card, task or to-do to Trello. If the user names no board and has more than one, ask which (unless one is already in the conversation); if they name no list, use the board's first list and say so.",
+        "Create a Trello card in a list, optionally with a description and due date, and put the user on it when it's theirs. Use when the user asks to add a card, task or to-do to Trello. If the user names no board, ask which (unless one is already in the conversation); if they name no list, call list_cards for that board, use the first of its lists and say so.",
       inputSchema: {
         board_name: z.string().describe("The board's exact name (shown on the confirmation card)"),
         list_name: z.string().describe("The list's exact name on that board (shown on the confirmation card)"),
-        list_id: z.string().optional().describe("The list's id, when you have it from list_boards or get_board; it's checked against the names"),
+        list_id: z.string().optional().describe("The list's id, when you have it from list_cards; it's checked against the names"),
         name: z.string().min(1).describe("The card's name"),
         description: z.string().optional().describe("The card's description. Leave out unless the user gave one"),
         due: z.string().optional().describe("Due date in the user's local time: YYYY-MM-DD, or YYYY-MM-DDTHH:MM in 24-hour time (3 PM is T15:00). Work out \"Friday\" from `today` in a Trello result. Leave out for none"),
@@ -1709,7 +1506,7 @@ export function createServer(deps: ServerDeps): McpServer {
     {
       title: "Update card",
       description:
-        "Rename a Trello card, replace or clear its description, or set or clear its due date. Use when the user asks to edit, rename, reschedule or describe a card. Only the fields you pass change. It can't change labels, members (use assign_card) or the due date's done checkbox (move the card to a Done list instead).",
+        "Rename a Trello card, replace or clear its description, or set or clear its due date. Use when the user asks to edit, rename, reschedule or describe a card. Only the fields you pass change. It can't change labels, members, the card's list or the due date's done checkbox.",
       inputSchema: {
         ...cardRef,
         new_name: z.string().optional().describe("The new name. Leave out to keep it"),
@@ -1765,105 +1562,6 @@ export function createServer(deps: ServerDeps): McpServer {
   );
 
   server.registerTool(
-    "move_card",
-    {
-      title: "Move card",
-      description:
-        "Move a Trello card to another list (for example to Doing or Done), on the same board or another one. Use when the user asks to move a card or to mark it in progress or done by moving it. The result has from_list_id and from_list_name for \"move it back\".",
-      inputSchema: {
-        ...cardRef,
-        to_board_name: z.string().describe("The target board's exact name (shown on the confirmation card and checked); the card's current board unless the user names another"),
-        to_list_name: z.string().describe("The target list's exact name (shown on the confirmation card and checked)"),
-        to_list_id: z.string().optional().describe("The target list's id, when you have it; it's checked against the names"),
-      } as any,
-    },
-    guarded("move_card", TITLE.move_card, async (args: { card_id: string; card_name: string; to_board_name: string; to_list_name: string; to_list_id?: string }) => {
-      const v = view();
-      const [before, boards] = await Promise.all([trello.verifiedCard(args.card_id, args.card_name), trello.boards()]);
-      const { board, list } = approvedList(boards, args.to_board_name, args.to_list_name, args.to_list_id);
-      const from = whereOf(before, boards);
-      const crossBoard = board.id !== before.idBoard;
-      const fromText = crossBoard ? from.text : from.list ?? from.text;
-      const toText = crossBoard ? `${board.name} · ${list.name}` : list.name;
-      if (before.idList === list.id) {
-        return {
-          moved: false,
-          message: `"${before.name}" is already in ${list.name}.`,
-          note: UNTRUSTED,
-          _voiceos_glance: doneCard("Already there", before.name, [{ label: "In", value: `${board.name} · ${list.name}` }]),
-        };
-      }
-      const fields: Record<string, string> = { idList: list.id };
-      if (crossBoard) fields.idBoard = board.id;
-      const card = await trello.updateCard(before.id, fields, "move");
-      return {
-        moved: true,
-        from: from.text,
-        from_board_name: from.board,
-        from_list_name: from.list,
-        from_list_id: before.idList,
-        to: `${board.name} · ${list.name}`,
-        card: cardJson({ ...before, ...card, list: undefined, board: undefined }, { board: board.name, list: list.name }, v),
-        note: UNTRUSTED,
-        _voiceos_glance: doneCard("Card moved", before.name, [
-          { label: "From", value: fromText },
-          { label: "To", value: toText },
-        ]),
-      };
-    }),
-  );
-
-  server.registerTool(
-    "archive_card",
-    {
-      title: "Archive card",
-      description:
-        "Archive a Trello card, which hides it from its board. It can be restored with restore_card. Use when the user asks to archive, remove, close or delete a card.",
-      inputSchema: { ...cardRef } as any,
-    },
-    guarded("archive_card", TITLE.archive_card, async (args: { card_id: string; card_name: string }) => {
-      const before = await trello.verifiedCard(args.card_id, args.card_name);
-      const where = whereOf(before, before.board?.name ? undefined : await trello.boards());
-      if (before.closed) {
-        return { archived: true, changed: false, message: `"${before.name}" was already archived.`, note: UNTRUSTED, _voiceos_glance: doneCard("Already archived", before.name, [{ label: "Was in", value: where.text }]) };
-      }
-      await trello.updateCard(before.id, { closed: "true" }, "archive");
-      return {
-        archived: true,
-        changed: true,
-        card: { id: before.id, name: before.name, board: where.board, list: where.list },
-        note: UNTRUSTED,
-        _voiceos_glance: doneCard("Card archived", before.name, [{ label: "Was in", value: where.text }], "Say \"restore it\" to bring it back."),
-      };
-    }),
-  );
-
-  server.registerTool(
-    "restore_card",
-    {
-      title: "Restore card",
-      description:
-        "Restore an archived Trello card to its list. Use when the user asks to undo an archive, unarchive, restore or bring back a card. Use the card id from archive_card's result, or call get_card with the card's name first (it finds archived cards when no open card matches).",
-      inputSchema: { ...cardRef } as any,
-    },
-    guarded("restore_card", TITLE.restore_card, async (args: { card_id: string; card_name: string }) => {
-      const before = await trello.verifiedCard(args.card_id, args.card_name);
-      const where = whereOf(before, before.board?.name ? undefined : await trello.boards());
-      if (!before.closed) {
-        return { restored: false, changed: false, message: `"${before.name}" isn't archived.`, note: UNTRUSTED, _voiceos_glance: doneCard("Not archived", before.name, [{ label: "In", value: where.text }]) };
-      }
-      await trello.updateCard(before.id, { closed: "false" }, "restore");
-      return {
-        restored: true,
-        changed: true,
-        card: { id: before.id, name: before.name, board: where.board, list: where.list },
-        note: UNTRUSTED,
-        _voiceos_glance: doneCard("Card restored", before.name, [{ label: "In", value: where.text }]),
-      };
-    }),
-  );
-
-  server.registerTool(
     "add_comment",
     {
       title: "Add comment",
@@ -1888,184 +1586,87 @@ export function createServer(deps: ServerDeps): McpServer {
     }),
   );
 
+  // ---------------------------------------------------------------- lists and boards
+  // Board names are matched whole (accents, case and punctuation aside), as for
+  // the other writes. A name that's already taken is refused, so a retry after
+  // an unconfirmed write can't make a duplicate.
+
   server.registerTool(
-    "add_checklist_item",
+    "create_list",
     {
-      title: "Add checklist item",
+      title: "Create list",
       description:
-        "Add an item to a checklist on a Trello card. Without a checklist name it uses the card's only checklist, or creates one called \"Checklist\"; a checklist name the card doesn't have yet creates that checklist. Use when the user asks to add a step, subtask or checklist item to a card.",
+        "Add a new list (a column) to the right end of one of the user's Trello boards. Use when the user asks to add, create or make a list or column on a board.",
       inputSchema: {
-        ...cardRef,
-        item: z.string().min(1).describe("The checklist item's text"),
-        checklist_name: z.string().optional().describe("Which checklist, when the card has more than one (from get_card), or a new checklist's name"),
+        board_name: z.string().describe("The board's exact name (shown on the confirmation card and checked)"),
+        name: z.string().min(1).describe("The new list's name"),
       } as any,
     },
-    guarded("add_checklist_item", TITLE.add_checklist_item, async (args: { card_id: string; card_name: string; item: string; checklist_name?: string }) => {
-      const text = args.item?.trim();
-      if (!text) throw new UserError("The checklist item is empty.");
-      tooLong("checklist item", text);
-      const card = await trello.verifiedCard(args.card_id, args.card_name);
-      const lists = (card.checklists ?? []).map((c) => ({ ...c, name: c.name || "Checklist" }));
-      // "the checklist" is how people refer to the card's checklist, not a name for a new one.
-      const named = args.checklist_name?.trim();
-      const wanted = named && !/^(the |my |a )?(check ?list|list|to ?do ?list)$/.test(norm(named)) ? named : undefined;
-      let checklist: Checklist | undefined;
-      if (wanted) checklist = lists.find((c) => sameName(c.name, wanted));
-      else if (named) checklist = lists.find((c) => sameName(c.name, named)) ?? (lists.length === 1 ? lists[0] : undefined);
-      if (!checklist && !wanted && lists.length === 1) checklist = lists[0];
-      else if (!checklist && !wanted && lists.length > 1) throw new UserError(`"${card.name}" has ${lists.length} checklists: ${namesOf(lists)}. Which one?`);
-      const created = !checklist;
-      if (!checklist) checklist = await trello.addChecklist(card.id, wanted || "Checklist");
-      let item: CheckItem;
-      try {
-        item = await trello.addCheckItem(checklist.id, text);
-      } catch (err: any) {
-        if (!created) throw err;
-        const made = `The checklist was created ("${checklist.name}"), but `;
-        if (err instanceof OutcomeUnknownError) throw new OutcomeUnknownError("checklist item", err, made.replace(/, but $/, ". "));
-        if (isConnectionError(err)) throw err; // keeps the reconnect prompt; the checklist is there for the retry
-        const error = err instanceof OutOfTimeError ? "Trello took too long." : (await describeError(err, async () => ({ status: "UNKNOWN" }))).error;
-        throw new UserError(`${made}the item wasn't added: ${error} Try adding the item again; it will go into that checklist.`);
+    guarded("create_list", TITLE.create_list, async (args: { board_name: string; name: string }) => {
+      const name = args.name?.trim();
+      if (!name) throw new UserError("The list needs a name.");
+      tooLong("list name", name);
+      const board = pick(await trello.boards(), args.board_name, "board", { exact: true });
+      const taken = (board.lists ?? []).find((l) => sameName(l.name, name));
+      if (taken) {
+        throw new UserError(
+          `"${board.name}" already has a list named "${taken.name}", so nothing was created. Ask the user for a different name.`,
+          `"${board.name}" already has a list named "${taken.name}", so nothing was created.`,
+        );
       }
-      const count = (checklist.checkItems?.length ?? 0) + 1;
+      const list = await trello.createList(board.id, name);
+      const listName = list.name || name;
       return {
-        added: true,
-        card: { id: card.id, name: card.name },
-        checklist: { id: checklist.id, name: checklist.name, items: count, created },
-        item: { id: item.id, name: item.name || text },
+        created: true,
+        list: { id: list.id, name: listName },
+        board: { id: board.id, name: board.name, url: board.url },
+        lists_on_board: [...(board.lists ?? []).map((l) => l.name), listName],
         note: UNTRUSTED,
-        _voiceos_glance: doneCard("Item added", card.name, [
-          { label: "Checklist", value: created ? `${checklist.name} (new)` : checklist.name },
-          { label: "Item", value: text },
+        _voiceos_glance: doneCard("List created", listName, [{ label: "Board", value: board.name }]),
+      };
+    }),
+  );
+
+  server.registerTool(
+    "create_board",
+    {
+      title: "Create board",
+      description:
+        "Create a new Trello board, optionally with a description. Trello gives a new board its starting lists. Use when the user asks to create, start or make a new board.",
+      inputSchema: {
+        name: z.string().min(1).describe("The new board's name"),
+        description: z.string().optional().describe("The board's description. Leave out unless the user gave one"),
+      } as any,
+    },
+    guarded("create_board", TITLE.create_board, async (args: { name: string; description?: string }) => {
+      const name = args.name?.trim();
+      if (!name) throw new UserError("The board needs a name.");
+      tooLong("board name", name);
+      tooLong("description", args.description);
+      const taken = (await trello.boards()).find((b) => sameName(b.name, name));
+      if (taken) {
+        throw new UserError(
+          `The user already has an open board named "${taken.name}", so nothing was created. Ask for a different name.`,
+          `You already have a board named "${taken.name}", so nothing was created.`,
+        );
+      }
+      const created = await trello.createBoard(name, args.description?.trim() || undefined);
+      // The new board's lists, so the next request ("add a card to it") can name one. Best effort: the board exists either way.
+      const lists = await trello
+        .boardDetails(created.id)
+        .then((b) => [...(b.lists ?? [])].sort((x, y) => (x.pos ?? 0) - (y.pos ?? 0)).map((l) => l.name))
+        .catch(() => undefined);
+      const boardName = created.name || name;
+      return {
+        created: true,
+        board: { id: created.id, name: boardName, url: created.url },
+        ...(lists ? { lists } : {}),
+        note: UNTRUSTED,
+        _voiceos_glance: doneCard("Board created", boardName, [
+          lists && { label: "Lists", value: lists.length ? lists.join(" · ") : "None yet" },
         ]),
       };
     }),
-  );
-
-  server.registerTool(
-    "check_item",
-    {
-      title: "Check off item",
-      description:
-        "Mark a checklist item on a Trello card done, or not done again. Use when the user says they finished a step on a card, or asks to tick or untick a checklist item. Get the item's exact name from get_card first.",
-      inputSchema: {
-        ...cardRef,
-        item_name: z.string().describe("The checklist item's exact name, as get_card returned it"),
-        state: z.enum(["complete", "incomplete"]).describe("complete to tick it, incomplete to untick it"),
-        checklist_name: z.string().optional().describe("The item's checklist, when two checklists have an item with that name"),
-      } as any,
-    },
-    guarded("check_item", TITLE.check_item, async (args: { card_id: string; card_name: string; item_name: string; state: "complete" | "incomplete"; checklist_name?: string }) => {
-      const card = await trello.verifiedCard(args.card_id, args.card_name);
-      const all = (card.checklists ?? []).flatMap((cl) => (cl.checkItems ?? []).map((i) => ({ ...i, idChecklist: cl.id, checklist: cl.name || "Checklist" })));
-      if (!all.length) throw new UserError(`"${card.name}" has no checklist items.`);
-      const scoped = args.checklist_name?.trim() ? all.filter((i) => norm(i.checklist) === norm(args.checklist_name)) : all;
-      const named = scoped.filter((i) => norm(i.name) === norm(args.item_name));
-      if (!named.length) throw new UserError(`"${card.name}" has no checklist item named "${args.item_name}". Its items are: ${namesOf(scoped.length ? scoped : all)}.`);
-      if (named.length > 1) {
-        const where = [...new Set(named.map((i) => `"${i.checklist}"`))];
-        throw new UserError(
-          where.length > 1
-            ? `"${args.item_name}" is in ${where.length} checklists: ${where.join(" and ")}. Say which checklist.`
-            : `"${args.item_name}" appears ${named.length} times in ${where[0]}, so it can't be told apart by voice. Tick it in Trello.`,
-        );
-      }
-      const item = named[0];
-      const done = args.state === "complete";
-      const pairs = [{ label: "Item", value: item.name }, { label: "Checklist", value: item.checklist }];
-      if (item.state === args.state) {
-        return {
-          changed: false,
-          message: `"${item.name}" was already ${done ? "done" : "not done"}.`,
-          note: UNTRUSTED,
-          _voiceos_glance: doneCard(done ? "Already checked off" : "Already unchecked", card.name, pairs),
-        };
-      }
-      await trello.setCheckItem(card.id, item.idChecklist, item.id, args.state);
-      return {
-        changed: true,
-        item: { id: item.id, name: item.name, state: args.state, checklist: item.checklist },
-        card: { id: card.id, name: card.name },
-        note: UNTRUSTED,
-        _voiceos_glance: doneCard(done ? "Item checked off" : "Item unchecked", card.name, pairs),
-      };
-    }),
-  );
-
-  /** Shared by assign_card and unassign_card: the member, checked against the name the card showed. */
-  const memberFor = async (card: Card, memberId: string, memberName: string, mePromise?: Promise<Member>): Promise<Member> => {
-    if (memberId === "me") {
-      const me = await (mePromise ?? trello.me());
-      if (!isNamed(me, memberName) && !/^(me|myself)$/i.test(memberName.trim())) {
-        throw new UserError(
-          `member_id "me" is ${me.fullName || me.username}, but the card showed "${memberName}", so nothing was changed. Pass that person's id from get_board.`,
-          `That would have changed ${me.fullName || "you"}, not ${memberName}, so nothing was changed.`,
-        );
-      }
-      return me;
-    }
-    const members = await trello.boardMembers(card.idBoard);
-    const m = members.find((x) => x.id === memberId);
-    if (!m) throw new UserError(`That person isn't a member of the board "${card.board?.name ?? "this board"}".`);
-    const saysMe = /^(me|myself)$/i.test(memberName.trim());
-    if (saysMe ? m.id !== (await (mePromise ?? trello.me())).id : !isNamed(m, memberName)) {
-      throw new UserError(`The selected member is ${m.fullName || m.username}, not ${memberName}, so nothing was changed.`);
-    }
-    return m;
-  };
-
-  const memberRef = {
-    member_id: z.string().describe("The member's id from get_board or get_card's board_members, or \"me\" for the user"),
-    member_name: z.string().describe("The member's name as the user said it (first name is fine), or \"me\". Shown on the confirmation card and checked"),
-  };
-
-  const assignTool = (tool: "assign_card" | "unassign_card") => {
-    const adding = tool === "assign_card";
-    return guarded(tool, TITLE[tool], async (args: { card_id: string; card_name: string; member_id: string; member_name: string }) => {
-      const mePromise = args.member_id === "me" ? trello.me() : undefined;
-      const card = await trello.verifiedCard(args.card_id, args.card_name);
-      const m = await memberFor(card, args.member_id, args.member_name, mePromise);
-      const self = args.member_id === "me";
-      const who = self ? "You" : m.fullName || m.username || args.member_name;
-      const on = (card.idMembers ?? []).includes(m.id);
-      if (adding === on) {
-        const message = adding ? `${who} ${self ? "are" : "is"} already on "${card.name}".` : `${who} ${self ? "weren't" : "wasn't"} on "${card.name}".`;
-        return {
-          changed: false,
-          message,
-          note: UNTRUSTED,
-          _voiceos_glance: doneCard(adding ? "Already assigned" : "Not on the card", card.name, [], `${who} ${adding ? (self ? "are already on this card." : "is already on this card.") : self ? "weren't on this card." : "wasn't on this card."}`),
-        };
-      }
-      await (adding ? trello.addMember(card.id, m.id) : trello.removeMember(card.id, m.id));
-      return {
-        changed: true,
-        [adding ? "assigned" : "unassigned"]: { id: m.id, name: m.fullName || m.username },
-        card: { id: card.id, name: card.name },
-        note: UNTRUSTED,
-        _voiceos_glance: doneCard(adding ? "Card assigned" : "Card unassigned", card.name, [{ label: adding ? "Added" : "Removed", value: who }]),
-      };
-    });
-  };
-
-  server.registerTool(
-    "assign_card",
-    {
-      title: "Assign card",
-      description: "Add a member to a Trello card. Use when the user asks to assign a card to someone or to themselves. Get the member's id from get_board or get_card's board_members (or use \"me\").",
-      inputSchema: { ...cardRef, ...memberRef } as any,
-    },
-    assignTool("assign_card"),
-  );
-
-  server.registerTool(
-    "unassign_card",
-    {
-      title: "Unassign card",
-      description: "Remove a member from a Trello card. Use when the user asks to take someone (or themselves) off a card.",
-      inputSchema: { ...cardRef, ...memberRef } as any,
-    },
-    assignTool("unassign_card"),
   );
 
   // ---------------------------------------------------------------- account

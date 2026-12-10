@@ -5,14 +5,18 @@
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { buildManifest, MANIFEST_PATH } from "../scripts/build-manifest.ts";
+import { buildManifest, listedTools, MANIFEST_PATH } from "../scripts/build-manifest.ts";
 import { TRELLO_ACTIONS, VERSION } from "../server.ts";
 
 const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8"));
-const WRITES = [
-  "create_card", "update_card", "move_card", "archive_card", "add_comment", "add_checklist_item",
-  "check_item", "assign_card", "unassign_card", "disconnect_account", "restore_card",
-];
+const WRITES = ["create_card", "update_card", "add_comment", "create_list", "create_board", "disconnect_account"];
+
+test("exactly the tools UIUC-21 approves: seven Trello tools plus the account tools", () => {
+  expect(manifest.tools.map((t: any) => t.name).sort()).toEqual([
+    "add_comment", "connect_account", "connection_status", "create_board", "create_card", "create_list",
+    "disconnect_account", "get_card", "list_cards", "update_card",
+  ]);
+});
 
 test("voiceos.integration.json is up to date with server.ts", async () => {
   expect(manifest).toEqual(JSON.parse(JSON.stringify(await buildManifest())));
@@ -66,8 +70,13 @@ test("only bound fields are optional: an optional argument is never shown as pla
   }
 });
 
-test("every tool description says when to use it", () => {
-  for (const t of manifest.tools) expect(t.description).toMatch(/Use (when|only when)/);
+test("every MCP tool description tells the agent when to use it", async () => {
+  for (const t of await listedTools()) expect(t.description).toMatch(/Use (when|only when)/);
+});
+
+test("every action description in the manifest is 100 characters or less (UIUC-25, checked by CI)", () => {
+  const long = manifest.tools.filter((t: any) => !t.description || t.description.length > 100).map((t: any) => `${t.name} (${t.description?.length})`);
+  expect(long).toEqual([]);
 });
 
 test("server.ts calls only allowlisted Composio actions", () => {

@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.trello-composio",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "name": "Trello",
-  "summary": "Browse your Trello boards and cards, and create, move, update, assign, comment on and archive cards by voice.",
-  "description": "VoiceOS integration for Trello, connected through Composio: connect or disconnect Trello by voice. See your boards, lists and the cards assigned to you (overdue first), search cards, and open a card's description, checklists and comments. Create cards, rename them or change their description and due date, move them between lists, archive and restore them, comment, add and tick checklist items, and assign or unassign members. Every change shows a confirmation card first.",
+  "summary": "Read and create Trello cards, comment on them, and add lists and boards by voice.",
+  "description": "VoiceOS integration for Trello, connected through Composio: connect or disconnect Trello by voice. List the cards in a list or on a board, and open a card's description, checklists and comments. Create cards, rename them or change their description and due date, comment on them, and create lists and boards. Every change shows a confirmation card first, with Cancel.",
   "supportedPlatforms": [
     "darwin",
     "win32"
@@ -40,36 +40,9 @@
   "icon": "icon.png",
   "tools": [
     {
-      "name": "list_boards",
-      "title": "List boards",
-      "description": "List the user's open Trello boards (starred first) with their lists and list ids. Use when the user asks which boards they have, or when you need a board or list and don't know its name.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {}
-      }
-    },
-    {
-      "name": "get_board",
-      "title": "Get board",
-      "description": "Show one Trello board: its lists with how many cards each has and the first cards in each, plus the board's members (with ids, for assign_card) and labels. Use when the user asks what's on a board, how many cards a list has, or who is on a board.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "board": {
-            "type": "string",
-            "description": "The board's name (or part of it) or id"
-          }
-        },
-        "required": [
-          "board"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "list_cards",
       "title": "List cards",
-      "description": "List the open cards on a Trello board, or in one list on it, with due dates, members and labels. Use when the user asks what's in a list (\"what's in progress on Launch?\"), what's on a board, or what someone is working on there.",
+      "description": "See the cards on a Trello board, or in one of its lists",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -89,49 +62,9 @@
       }
     },
     {
-      "name": "my_cards",
-      "title": "My cards",
-      "description": "List the open cards assigned to the user across all their boards, overdue and soonest due first, with each due date relative to today. Use when the user asks what's on their plate, what they're assigned, what's overdue, or what's due today, tomorrow or this week.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "due_within_days": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 365,
-            "description": "Only cards due by the end of the day this many days from today, in the user's time zone (0 = due today, 1 = by end of tomorrow); overdue cards are included. Leave out for all"
-          }
-        },
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "search_cards",
-      "title": "Search cards",
-      "description": "Search the user's open Trello cards by words in their name or description, optionally on one board. Use when the user asks to find cards about something. To open one card the user names, call get_card with the name instead.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "query": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Words to search for"
-          },
-          "board": {
-            "type": "string",
-            "description": "Limit to this board, by name or id"
-          }
-        },
-        "required": [
-          "query"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "get_card",
       "title": "Get card",
-      "description": "Show one Trello card in full: description, list and board, due date, labels, members, checklists with their items, the latest comments, and the board's members (with ids, for assign_card). Use when the user asks about a specific card, or before ticking a checklist item or assigning someone.",
+      "description": "Open a Trello card: its description, due date, checklists and latest comments",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -149,7 +82,7 @@
     {
       "name": "create_card",
       "title": "Create card",
-      "description": "Create a Trello card in a list, optionally with a description and due date, and put the user on it when it's theirs. Use when the user asks to add a card, task or to-do to Trello. If the user names no board and has more than one, ask which (unless one is already in the conversation); if they name no list, use the board's first list and say so.",
+      "description": "Add a card to a list on one of your Trello boards",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -163,7 +96,7 @@
           },
           "list_id": {
             "type": "string",
-            "description": "The list's id, when you have it from list_boards or get_board; it's checked against the names"
+            "description": "The list's id, when you have it from list_cards; it's checked against the names"
           },
           "name": {
             "type": "string",
@@ -241,7 +174,7 @@
                 {
                   "type": "textField",
                   "bind": "{{due}}",
-                  "label": "Due",
+                  "label": "Due (your local time)",
                   "placeholder": "Optional, like 2026-11-20 or 2026-11-20T15:00"
                 },
                 {
@@ -283,13 +216,13 @@
     {
       "name": "update_card",
       "title": "Update card",
-      "description": "Rename a Trello card, replace or clear its description, or set or clear its due date. Use when the user asks to edit, rename, reschedule or describe a card. Only the fields you pass change. It can't change labels, members (use assign_card) or the due date's done checkbox (move the card to a Done list instead).",
+      "description": "Rename a Trello card, or change its description or due date",
       "inputSchema": {
         "type": "object",
         "properties": {
           "card_id": {
             "type": "string",
-            "description": "The card's id, from list_cards, my_cards, search_cards or get_card"
+            "description": "The card's id, from list_cards or get_card"
           },
           "card_name": {
             "type": "string",
@@ -352,7 +285,7 @@
                 {
                   "type": "textField",
                   "bind": "{{due}}",
-                  "label": "Due",
+                  "label": "Due (your local time)",
                   "placeholder": "Keep the current date, or type none to clear it"
                 }
               ]
@@ -377,242 +310,15 @@
       }
     },
     {
-      "name": "move_card",
-      "title": "Move card",
-      "description": "Move a Trello card to another list (for example to Doing or Done), on the same board or another one. Use when the user asks to move a card or to mark it in progress or done by moving it. The result has from_list_id and from_list_name for \"move it back\".",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "card_id": {
-            "type": "string",
-            "description": "The card's id, from list_cards, my_cards, search_cards or get_card"
-          },
-          "card_name": {
-            "type": "string",
-            "description": "The card's exact current name, from the same result. Shown on the confirmation card and re-checked before anything changes"
-          },
-          "to_board_name": {
-            "type": "string",
-            "description": "The target board's exact name (shown on the confirmation card and checked); the card's current board unless the user names another"
-          },
-          "to_list_name": {
-            "type": "string",
-            "description": "The target list's exact name (shown on the confirmation card and checked)"
-          },
-          "to_list_id": {
-            "type": "string",
-            "description": "The target list's id, when you have it; it's checked against the names"
-          }
-        },
-        "required": [
-          "card_id",
-          "card_name",
-          "to_board_name",
-          "to_list_name"
-        ],
-        "additionalProperties": false
-      },
-      "confirmation": {
-        "schemaVersion": 1,
-        "root": {
-          "type": "card",
-          "title": "Move card",
-          "children": [
-            {
-              "type": "stack",
-              "direction": "vertical",
-              "gap": "md",
-              "children": [
-                {
-                  "type": "text",
-                  "text": "{{card_name}}",
-                  "variant": "title",
-                  "maxLines": 2
-                },
-                {
-                  "type": "stack",
-                  "direction": "vertical",
-                  "gap": "xs",
-                  "children": [
-                    {
-                      "type": "text",
-                      "text": "To",
-                      "variant": "caption"
-                    },
-                    {
-                      "type": "text",
-                      "text": "{{to_list_name}} · {{to_board_name}}",
-                      "variant": "subtitle",
-                      "maxLines": 2
-                    }
-                  ]
-                }
-              ]
-            }
-          ],
-          "footer": [
-            {
-              "type": "actions",
-              "items": [
-                {
-                  "label": "Cancel",
-                  "role": "cancel"
-                },
-                {
-                  "label": "Move card",
-                  "role": "confirm"
-                }
-              ]
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "archive_card",
-      "title": "Archive card",
-      "description": "Archive a Trello card, which hides it from its board. It can be restored with restore_card. Use when the user asks to archive, remove, close or delete a card.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "card_id": {
-            "type": "string",
-            "description": "The card's id, from list_cards, my_cards, search_cards or get_card"
-          },
-          "card_name": {
-            "type": "string",
-            "description": "The card's exact current name, from the same result. Shown on the confirmation card and re-checked before anything changes"
-          }
-        },
-        "required": [
-          "card_id",
-          "card_name"
-        ],
-        "additionalProperties": false
-      },
-      "confirmation": {
-        "schemaVersion": 1,
-        "root": {
-          "type": "card",
-          "title": "Archive card",
-          "children": [
-            {
-              "type": "stack",
-              "direction": "vertical",
-              "gap": "md",
-              "children": [
-                {
-                  "type": "text",
-                  "text": "{{card_name}}",
-                  "variant": "title",
-                  "maxLines": 2
-                },
-                {
-                  "type": "text",
-                  "text": "It will disappear from the board.",
-                  "color": "danger"
-                },
-                {
-                  "type": "text",
-                  "text": "You can restore it later by asking to restore the card.",
-                  "color": "muted"
-                }
-              ]
-            }
-          ],
-          "footer": [
-            {
-              "type": "actions",
-              "items": [
-                {
-                  "label": "Cancel",
-                  "role": "cancel"
-                },
-                {
-                  "label": "Archive",
-                  "role": "confirm"
-                }
-              ]
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "restore_card",
-      "title": "Restore card",
-      "description": "Restore an archived Trello card to its list. Use when the user asks to undo an archive, unarchive, restore or bring back a card. Use the card id from archive_card's result, or call get_card with the card's name first (it finds archived cards when no open card matches).",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "card_id": {
-            "type": "string",
-            "description": "The card's id, from list_cards, my_cards, search_cards or get_card"
-          },
-          "card_name": {
-            "type": "string",
-            "description": "The card's exact current name, from the same result. Shown on the confirmation card and re-checked before anything changes"
-          }
-        },
-        "required": [
-          "card_id",
-          "card_name"
-        ],
-        "additionalProperties": false
-      },
-      "confirmation": {
-        "schemaVersion": 1,
-        "root": {
-          "type": "card",
-          "title": "Restore card",
-          "children": [
-            {
-              "type": "stack",
-              "direction": "vertical",
-              "gap": "md",
-              "children": [
-                {
-                  "type": "text",
-                  "text": "{{card_name}}",
-                  "variant": "title",
-                  "maxLines": 2
-                },
-                {
-                  "type": "text",
-                  "text": "It goes back to its list.",
-                  "color": "muted"
-                }
-              ]
-            }
-          ],
-          "footer": [
-            {
-              "type": "actions",
-              "items": [
-                {
-                  "label": "Cancel",
-                  "role": "cancel"
-                },
-                {
-                  "label": "Restore",
-                  "role": "confirm"
-                }
-              ]
-            }
-          ]
-        }
-      }
-    },
-    {
       "name": "add_comment",
       "title": "Add comment",
-      "description": "Post a comment on a Trello card. Use when the user asks to comment on, reply to or leave a note on a card. To tag someone, write @ and their username (from get_card's members or board_members).",
+      "description": "Comment on a Trello card",
       "inputSchema": {
         "type": "object",
         "properties": {
           "card_id": {
             "type": "string",
-            "description": "The card's id, from list_cards, my_cards, search_cards or get_card"
+            "description": "The card's id, from list_cards or get_card"
           },
           "card_name": {
             "type": "string",
@@ -690,34 +396,25 @@
       }
     },
     {
-      "name": "add_checklist_item",
-      "title": "Add checklist item",
-      "description": "Add an item to a checklist on a Trello card. Without a checklist name it uses the card's only checklist, or creates one called \"Checklist\"; a checklist name the card doesn't have yet creates that checklist. Use when the user asks to add a step, subtask or checklist item to a card.",
+      "name": "create_list",
+      "title": "Create list",
+      "description": "Add a list to one of your Trello boards",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "card_id": {
+          "board_name": {
             "type": "string",
-            "description": "The card's id, from list_cards, my_cards, search_cards or get_card"
+            "description": "The board's exact name (shown on the confirmation card and checked)"
           },
-          "card_name": {
-            "type": "string",
-            "description": "The card's exact current name, from the same result. Shown on the confirmation card and re-checked before anything changes"
-          },
-          "item": {
+          "name": {
             "type": "string",
             "minLength": 1,
-            "description": "The checklist item's text"
-          },
-          "checklist_name": {
-            "type": "string",
-            "description": "Which checklist, when the card has more than one (from get_card), or a new checklist's name"
+            "description": "The new list's name"
           }
         },
         "required": [
-          "card_id",
-          "card_name",
-          "item"
+          "board_name",
+          "name"
         ],
         "additionalProperties": false
       },
@@ -725,7 +422,7 @@
         "schemaVersion": 1,
         "root": {
           "type": "card",
-          "title": "Add checklist item",
+          "title": "New list",
           "children": [
             {
               "type": "stack",
@@ -739,12 +436,12 @@
                   "children": [
                     {
                       "type": "text",
-                      "text": "On",
+                      "text": "On board",
                       "variant": "caption"
                     },
                     {
                       "type": "text",
-                      "text": "{{card_name}}",
+                      "text": "{{board_name}}",
                       "variant": "subtitle",
                       "maxLines": 2
                     }
@@ -752,16 +449,78 @@
                 },
                 {
                   "type": "textField",
-                  "bind": "{{item}}",
-                  "label": "Item",
-                  "placeholder": "Checklist item",
+                  "bind": "{{name}}",
+                  "label": "Name",
+                  "placeholder": "List name",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Create list",
+                  "role": "confirm"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "create_board",
+      "title": "Create board",
+      "description": "Create a new Trello board",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The new board's name"
+          },
+          "description": {
+            "type": "string",
+            "description": "The board's description. Leave out unless the user gave one"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "New board",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "textField",
+                  "bind": "{{name}}",
+                  "label": "Name",
+                  "placeholder": "Board name",
                   "required": true
                 },
                 {
                   "type": "textField",
-                  "bind": "{{checklist_name}}",
-                  "label": "Checklist",
-                  "placeholder": "Blank: the card's checklist, or a new one"
+                  "bind": "{{description}}",
+                  "label": "Description",
+                  "placeholder": "Optional",
+                  "multiline": true
                 }
               ]
             }
@@ -775,299 +534,7 @@
                   "role": "cancel"
                 },
                 {
-                  "label": "Add item",
-                  "role": "confirm"
-                }
-              ]
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "check_item",
-      "title": "Check off item",
-      "description": "Mark a checklist item on a Trello card done, or not done again. Use when the user says they finished a step on a card, or asks to tick or untick a checklist item. Get the item's exact name from get_card first.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "card_id": {
-            "type": "string",
-            "description": "The card's id, from list_cards, my_cards, search_cards or get_card"
-          },
-          "card_name": {
-            "type": "string",
-            "description": "The card's exact current name, from the same result. Shown on the confirmation card and re-checked before anything changes"
-          },
-          "item_name": {
-            "type": "string",
-            "description": "The checklist item's exact name, as get_card returned it"
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "complete",
-              "incomplete"
-            ],
-            "description": "complete to tick it, incomplete to untick it"
-          },
-          "checklist_name": {
-            "type": "string",
-            "description": "The item's checklist, when two checklists have an item with that name"
-          }
-        },
-        "required": [
-          "card_id",
-          "card_name",
-          "item_name",
-          "state"
-        ],
-        "additionalProperties": false
-      },
-      "confirmation": {
-        "schemaVersion": 1,
-        "root": {
-          "type": "card",
-          "title": "Checklist item",
-          "children": [
-            {
-              "type": "stack",
-              "direction": "vertical",
-              "gap": "md",
-              "children": [
-                {
-                  "type": "text",
-                  "text": "{{item_name}}",
-                  "variant": "title",
-                  "maxLines": 2
-                },
-                {
-                  "type": "stack",
-                  "direction": "vertical",
-                  "gap": "xs",
-                  "children": [
-                    {
-                      "type": "text",
-                      "text": "On",
-                      "variant": "caption"
-                    },
-                    {
-                      "type": "text",
-                      "text": "{{card_name}}",
-                      "variant": "subtitle",
-                      "maxLines": 2
-                    }
-                  ]
-                },
-                {
-                  "type": "select",
-                  "bind": "{{state}}",
-                  "label": "Mark as",
-                  "options": [
-                    {
-                      "label": "Done",
-                      "value": "complete"
-                    },
-                    {
-                      "label": "Not done",
-                      "value": "incomplete"
-                    }
-                  ]
-                }
-              ]
-            }
-          ],
-          "footer": [
-            {
-              "type": "actions",
-              "items": [
-                {
-                  "label": "Cancel",
-                  "role": "cancel"
-                },
-                {
-                  "label": "Update item",
-                  "role": "confirm"
-                }
-              ]
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "assign_card",
-      "title": "Assign card",
-      "description": "Add a member to a Trello card. Use when the user asks to assign a card to someone or to themselves. Get the member's id from get_board or get_card's board_members (or use \"me\").",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "card_id": {
-            "type": "string",
-            "description": "The card's id, from list_cards, my_cards, search_cards or get_card"
-          },
-          "card_name": {
-            "type": "string",
-            "description": "The card's exact current name, from the same result. Shown on the confirmation card and re-checked before anything changes"
-          },
-          "member_id": {
-            "type": "string",
-            "description": "The member's id from get_board or get_card's board_members, or \"me\" for the user"
-          },
-          "member_name": {
-            "type": "string",
-            "description": "The member's name as the user said it (first name is fine), or \"me\". Shown on the confirmation card and checked"
-          }
-        },
-        "required": [
-          "card_id",
-          "card_name",
-          "member_id",
-          "member_name"
-        ],
-        "additionalProperties": false
-      },
-      "confirmation": {
-        "schemaVersion": 1,
-        "root": {
-          "type": "card",
-          "title": "Assign card",
-          "children": [
-            {
-              "type": "stack",
-              "direction": "vertical",
-              "gap": "md",
-              "children": [
-                {
-                  "type": "text",
-                  "text": "{{member_name}}",
-                  "variant": "title",
-                  "maxLines": 2
-                },
-                {
-                  "type": "stack",
-                  "direction": "vertical",
-                  "gap": "xs",
-                  "children": [
-                    {
-                      "type": "text",
-                      "text": "Add to",
-                      "variant": "caption"
-                    },
-                    {
-                      "type": "text",
-                      "text": "{{card_name}}",
-                      "variant": "subtitle",
-                      "maxLines": 2
-                    }
-                  ]
-                }
-              ]
-            }
-          ],
-          "footer": [
-            {
-              "type": "actions",
-              "items": [
-                {
-                  "label": "Cancel",
-                  "role": "cancel"
-                },
-                {
-                  "label": "Assign",
-                  "role": "confirm"
-                }
-              ]
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "unassign_card",
-      "title": "Unassign card",
-      "description": "Remove a member from a Trello card. Use when the user asks to take someone (or themselves) off a card.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "card_id": {
-            "type": "string",
-            "description": "The card's id, from list_cards, my_cards, search_cards or get_card"
-          },
-          "card_name": {
-            "type": "string",
-            "description": "The card's exact current name, from the same result. Shown on the confirmation card and re-checked before anything changes"
-          },
-          "member_id": {
-            "type": "string",
-            "description": "The member's id from get_board or get_card's board_members, or \"me\" for the user"
-          },
-          "member_name": {
-            "type": "string",
-            "description": "The member's name as the user said it (first name is fine), or \"me\". Shown on the confirmation card and checked"
-          }
-        },
-        "required": [
-          "card_id",
-          "card_name",
-          "member_id",
-          "member_name"
-        ],
-        "additionalProperties": false
-      },
-      "confirmation": {
-        "schemaVersion": 1,
-        "root": {
-          "type": "card",
-          "title": "Unassign card",
-          "children": [
-            {
-              "type": "stack",
-              "direction": "vertical",
-              "gap": "md",
-              "children": [
-                {
-                  "type": "text",
-                  "text": "{{member_name}}",
-                  "variant": "title",
-                  "maxLines": 2
-                },
-                {
-                  "type": "stack",
-                  "direction": "vertical",
-                  "gap": "xs",
-                  "children": [
-                    {
-                      "type": "text",
-                      "text": "Remove from",
-                      "variant": "caption"
-                    },
-                    {
-                      "type": "text",
-                      "text": "{{card_name}}",
-                      "variant": "subtitle",
-                      "maxLines": 2
-                    }
-                  ]
-                },
-                {
-                  "type": "text",
-                  "text": "They'll be taken off the card.",
-                  "color": "danger"
-                }
-              ]
-            }
-          ],
-          "footer": [
-            {
-              "type": "actions",
-              "items": [
-                {
-                  "label": "Cancel",
-                  "role": "cancel"
-                },
-                {
-                  "label": "Unassign",
+                  "label": "Create board",
                   "role": "confirm"
                 }
               ]
@@ -1079,7 +546,7 @@
     {
       "name": "connect_account",
       "title": "Connect Trello",
-      "description": "Connect the user's Trello account, or confirm it's connected and as whom. Use when the user asks to connect, sign in to or reconnect Trello, or when another Trello tool says it isn't connected. The sign-in link appears on the card for the user to open.",
+      "description": "Connect your Trello account to VoiceOS",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -1088,7 +555,7 @@
     {
       "name": "connection_status",
       "title": "Trello connection status",
-      "description": "Say whether Trello is connected, and if not, why. Use when the user asks if Trello is connected or working. Never starts a sign-in.",
+      "description": "Check whether your Trello account is connected",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -1097,7 +564,7 @@
     {
       "name": "disconnect_account",
       "title": "Disconnect Trello",
-      "description": "Disconnect the user's Trello account from VoiceOS. Nothing in Trello changes. Use only when the user explicitly asks to disconnect, unlink or sign out of Trello.",
+      "description": "Disconnect your Trello account from VoiceOS",
       "inputSchema": {
         "type": "object",
         "properties": {}

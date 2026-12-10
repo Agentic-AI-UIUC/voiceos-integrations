@@ -17,23 +17,20 @@ import {
   TIMEOUT_MS,
   withBudget,
 } from "../server.ts";
-import { B_HOME, B_LAUNCH, C_DOCS, C_GROCERIES, C_LOGIN, C_OLD, CI_DRAFT, CL_STEPS, connect, id, L_DOING, L_TODO, makeRequest, makeTrello, ME, NOW, SAM, TZ } from "./fake.ts";
+import { B_LAUNCH, C_DOCS, C_LOGIN, C_OLD, connect, id, L_DOING, L_TODO, makeRequest, makeTrello, NOW, TZ } from "./fake.ts";
 
 const timeout = () => new DOMException("The operation timed out.", "TimeoutError");
 const bunRefused = () => Object.assign(new Error("Unable to connect. Is the computer able to access the url?"), { code: "ConnectionRefused" });
 
 // ---------------------------------------------------------------- archived cards
 
-test("an archived card can be found by name and restored in a later conversation", async () => {
+test("an archived card can still be found by name, and says it's archived", async () => {
   const t = makeTrello();
   const { call } = await connect(t.execute);
   const found = await call("get_card", { card: "Old idea" });
   expect(found.isError).toBe(false);
   expect(found.card ?? found).toMatchObject({ id: C_OLD, archived: true });
-  const r = await call("restore_card", { card_id: C_OLD, card_name: "Old idea" });
-  expect(r.isError).toBe(false);
-  expect(t.cards.find((c) => c.id === C_OLD)!.closed).toBe(false);
-  expect(t.calls.at(-1)?.args).toMatchObject({ idCard: C_OLD, closed: "false" });
+  expect(found.html).toContain("Archived");
 });
 
 test("open cards still win over archived ones with the same words", async () => {
@@ -45,24 +42,7 @@ test("open cards still win over archived ones with the same words", async () => 
   expect(JSON.stringify(r)).toContain(C_DOCS);
 });
 
-test("restore_card re-checks the card's name before restoring", async () => {
-  const t = makeTrello();
-  const { call } = await connect(t.execute);
-  const r = await call("restore_card", { card_id: C_OLD, card_name: "New idea" });
-  expect(r.isError).toBe(true);
-  expect(t.writes()).toEqual([]);
-  expect(t.cards.find((c) => c.id === C_OLD)!.closed).toBe(true);
-});
-
 // ---------------------------------------------------------------- what writes actually send
-
-test("check_item marks an item not done when asked (it doesn't always tick)", async () => {
-  const t = makeTrello();
-  const { call } = await connect(t.execute);
-  const r = await call("check_item", { card_id: C_DOCS, card_name: "Write docs", item_name: "Draft", state: "incomplete" });
-  expect(r.isError).toBe(false);
-  expect(t.checklists[0].checkItems.find((i: any) => i.id === CI_DRAFT).state).toBe("incomplete");
-});
 
 test("writes need the whole board and list name when no id is passed", async () => {
   const t = makeTrello();
@@ -77,15 +57,17 @@ test("writes need the whole board and list name when no id is passed", async () 
 test("a list id passes with the same names that work without one (synonyms, a trailing \"list\")", async () => {
   const t = makeTrello();
   const { call } = await connect(t.execute);
-  const r = await call("move_card", { card_id: C_DOCS, card_name: "Write docs", to_board_name: "Launch", to_list_id: L_DOING, to_list_name: "In Progress" });
-  expect(r.isError).toBe(false);
-  expect(t.cards.find((c) => c.id === C_DOCS)!.idList).toBe(L_DOING);
+  for (const list_name of ["In Progress", "Doing list"]) {
+    const r = await call("create_card", { assign: "nobody", board_name: "Launch", list_id: L_DOING, list_name, name: list_name });
+    expect(r.isError).toBe(false);
+    expect(r.card.list_id).toBe(L_DOING);
+  }
 });
 
 test("the card's name must match in full: a fragment doesn't approve a change", async () => {
   const t = makeTrello();
   const { call } = await connect(t.execute);
-  const r = await call("archive_card", { card_id: C_LOGIN, card_name: "Fix" });
+  const r = await call("update_card", { card_id: C_LOGIN, card_name: "Fix", new_name: "Renamed" });
   expect(r.isError).toBe(true);
   expect(t.writes()).toEqual([]);
 });
@@ -94,67 +76,20 @@ test("names made only of emoji are compared as typed, not as empty", async () =>
   const t = makeTrello();
   t.cards.find((c) => c.id === C_DOCS)!.name = "🔥";
   const { call } = await connect(t.execute);
-  expect((await call("archive_card", { card_id: C_DOCS, card_name: "✅" })).isError).toBe(true);
+  expect((await call("update_card", { card_id: C_DOCS, card_name: "✅", new_name: "Hot" })).isError).toBe(true);
   expect(t.writes()).toEqual([]);
-  expect((await call("archive_card", { card_id: C_DOCS, card_name: "🔥" })).isError).toBe(false);
+  expect((await call("update_card", { card_id: C_DOCS, card_name: "🔥", new_name: "Hot" })).isError).toBe(false);
 });
 
-// ---------------------------------------------------------------- members
+// ---------------------------------------------------------------- member names
 
-test("\"me\" with the user's own member id is accepted (get_card lists the user among board_members)", async () => {
+test("get_card's list of matches names each card's members even when search leaves them out", async () => {
   const t = makeTrello();
-  t.cards.find((c) => c.id === C_LOGIN)!.idMembers = [];
+  t.cards.push({ ...t.cards.find((c) => c.id === C_DOCS), id: id("c", 77), name: "Write docs v2" });
   const { call } = await connect(t.execute);
-  const r = await call("assign_card", { card_id: C_LOGIN, card_name: "Fix login bug", member_id: ME.id, member_name: "me" });
-  expect(r.isError).toBe(false);
-  expect(t.cards.find((c) => c.id === C_LOGIN)!.idMembers).toEqual([ME.id]);
-});
-
-test("\"me\" with someone else's id is refused", async () => {
-  const t = makeTrello();
-  const { call } = await connect(t.execute);
-  const r = await call("assign_card", { card_id: C_LOGIN, card_name: "Fix login bug", member_id: SAM.id, member_name: "me" });
-  expect(r.isError).toBe(true);
-  expect(t.writes()).toEqual([]);
-});
-
-test("member_id \"me\" only passes for the user's own name or \"me\", not a name that merely contains it", async () => {
-  const t = makeTrello();
-  t.cards.find((c) => c.id === C_LOGIN)!.idMembers = [];
-  const { call } = await connect(t.execute);
-  for (const member_name of ["James", "Mei", "Pa"]) {
-    expect((await call("assign_card", { card_id: C_LOGIN, card_name: "Fix login bug", member_id: "me", member_name })).isError).toBe(true);
-  }
-  expect(t.writes()).toEqual([]);
-});
-
-test("a partial first name doesn't count as the member", async () => {
-  const t = makeTrello();
-  const { call } = await connect(t.execute);
-  const r = await call("unassign_card", { card_id: C_DOCS, card_name: "Write docs", member_id: SAM.id, member_name: "Sa" });
-  expect(r.isError).toBe(true);
-  expect(t.writes()).toEqual([]);
-});
-
-test("search_cards and my_cards name the members even when the answer leaves card members out", async () => {
-  const t = makeTrello();
-  const { call } = await connect(t.execute);
-  const search = await call("search_cards", { query: "docs" });
-  expect(search.cards[0].members.sort()).toEqual(["Pat Lee", "Sam Rivera"]);
-  const mine = await call("my_cards");
-  expect(mine.cards.find((c: any) => c.id === C_DOCS).members.sort()).toEqual(["Pat Lee", "Sam Rivera"]);
-});
-
-// ---------------------------------------------------------------- checklists
-
-test("\"the checklist\" means the card's only checklist, not a new one called \"checklist\"", async () => {
-  const t = makeTrello();
-  const { call } = await connect(t.execute);
-  const before = t.checklists.length;
-  const r = await call("add_checklist_item", { card_id: C_DOCS, card_name: "Write docs", item: "Publish", checklist_name: "checklist" });
-  expect(r.isError).toBe(false);
-  expect(t.checklists.length).toBe(before);
-  expect(t.checklists[0].checkItems.map((i: any) => i.name)).toContain("Publish");
+  const r = await call("get_card", { card: "docs" });
+  expect(r.ambiguous).toBe(true);
+  expect(r.matches.find((c: any) => c.id === C_DOCS).members.sort()).toEqual(["Pat Lee", "Sam Rivera"]);
 });
 
 // ---------------------------------------------------------------- write outcomes
@@ -163,7 +98,7 @@ const writeFailure = async (err: unknown) => {
   const t = makeTrello();
   t.failures.set("TRELLO_UPDATE_CARDS_BY_ID_CARD", err);
   const { call } = await connect(t.execute);
-  return call("archive_card", { card_id: C_DOCS, card_name: "Write docs" });
+  return call("update_card", { card_id: C_DOCS, card_name: "Write docs", new_name: "Docs" });
 };
 
 test("a Trello 500 or 503 on a write, or a timeout in Trello's text, means the outcome is unknown", async () => {
@@ -197,7 +132,7 @@ test("Bun's own network errors read as \"couldn't reach Composio\"", async () =>
   const t = makeTrello();
   t.failures.set("TRELLO_GET_MEMBERS_BOARDS_BY_ID_MEMBER", bunRefused());
   const { call } = await connect(t.execute);
-  const r = await call("list_boards");
+  const r = await call("list_cards", { board: "Launch" });
   expect(r.isError).toBe(true);
   expect(r.error).toContain("Couldn't reach Composio");
 });
@@ -223,21 +158,6 @@ test("update_card says so when Trello still shows a description it was asked to 
 });
 
 // ---------------------------------------------------------------- dates
-
-test("due_within_days ends at local midnight and skips completed cards", async () => {
-  const t = makeTrello();
-  const add = (id: string, due: string, dueComplete = false) =>
-    t.cards.push({ ...t.cards.find((c) => c.id === C_DOCS), id, name: id, due, dueComplete, idMembers: [ME.id] });
-  add("late-tonight", "2026-11-18T05:00:00.000Z"); // Tue 11 PM in Chicago: still today
-  add("early-tomorrow", "2026-11-18T14:00:00.000Z"); // Wed 8 AM: tomorrow
-  add("done-today", "2026-11-17T20:00:00.000Z", true);
-  const { call } = await connect(t.execute);
-  const names = async (n: number) => (await call("my_cards", { due_within_days: n })).cards.map((c: any) => c.name);
-  expect(await names(0)).toContain("late-tonight");
-  expect(await names(0)).not.toContain("early-tomorrow");
-  expect(await names(0)).not.toContain("done-today");
-  expect(await names(1)).toContain("early-tomorrow");
-});
 
 test("parseDue on a DST-change day, later in the day", () => {
   expect(parseDue("2026-11-01T12:00", "America/Chicago")).toBe("2026-11-01T18:00:00.000Z");
@@ -302,33 +222,6 @@ test("disconnect still deletes an account Composio won't revoke (409 for an unfi
 
 // ---------------------------------------------------------------- the rest of the mutation survivors
 
-test("restore_card on a card that isn't archived changes nothing", async () => {
-  const t = makeTrello();
-  const { call } = await connect(t.execute);
-  const r = await call("restore_card", { card_id: C_DOCS, card_name: "Write docs" });
-  expect(r).toMatchObject({ restored: false, changed: false });
-  expect(t.writes()).toEqual([]);
-});
-
-test("check_item's checklist_name picks between two checklists with an item of the same name", async () => {
-  const t = makeTrello();
-  const other = id("d", 50);
-  t.checklists.push({ id: other, idCard: C_DOCS, name: "QA", checkItems: [{ id: id("f", 50), name: "Review", state: "incomplete", idChecklist: other }] });
-  const { call } = await connect(t.execute);
-  const r = await call("check_item", { card_id: C_DOCS, card_name: "Write docs", item_name: "Review", state: "complete", checklist_name: "QA" });
-  expect(r.isError).toBe(false);
-  expect(t.calls.at(-1)?.args).toMatchObject({ idChecklistCurrent: other });
-  expect(t.checklists.find((c) => c.id === CL_STEPS).checkItems[1].state).toBe("incomplete");
-});
-
-test("my_cards leaves out cards on archived boards", async () => {
-  const t = makeTrello();
-  t.boards.find((b) => b.id === B_HOME)!.closed = true;
-  const { call } = await connect(t.execute);
-  const r = await call("my_cards");
-  expect(r.cards.map((c: any) => c.id)).not.toContain(C_GROCERIES);
-});
-
 test("spoken list synonyms: \"wip\" is Doing, \"finished\" is Done", async () => {
   const lists = [{ id: "1", name: "To Do" }, { id: "2", name: "Doing" }, { id: "3", name: "Done" }];
   expect(pick(lists, "wip", "list", { exact: true }).id).toBe("2");
@@ -366,10 +259,10 @@ test("disconnect forgets the cached Trello member, so the next account is looked
     "DELETE /connected_accounts/a1": () => ({}),
   });
   const { call } = await connect(t.execute, api.request);
-  await call("my_cards");
+  await call("create_card", { assign: "me", board_name: "Launch", list_name: "To Do", name: "One" });
   await call("disconnect_account");
   const before = t.calls.filter((c) => c.slug === "TRELLO_GET_MEMBERS_ME").length;
-  await call("my_cards");
+  await call("create_card", { assign: "me", board_name: "Launch", list_name: "To Do", name: "Two" });
   expect(t.calls.filter((c) => c.slug === "TRELLO_GET_MEMBERS_ME").length).toBe(before + 1);
 });
 
@@ -390,7 +283,7 @@ test("a failed sign-in link is logged without the API key", async () => {
     const [a, b] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "t", version: "1" });
     await Promise.all([server.connect(a), client.connect(b)]);
-    const res: any = await client.callTool({ name: "list_boards", arguments: {} });
+    const res: any = await client.callTool({ name: "list_cards", arguments: { board: "Launch" } });
     expect(res.isError).toBe(true);
     expect(res.content[0].text).not.toContain(KEY);
   } finally {
@@ -414,26 +307,6 @@ test("a card search hasn't indexed yet is still found by name, from the recently
   expect(r.card ?? r).toMatchObject({ name: "VoiceOS test" });
 });
 
-test("get_board leaves out the unnamed color labels every new board has", async () => {
-  const t = makeTrello();
-  const execute: typeof t.execute = async (slug, args) => {
-    const out = await t.execute(slug, args);
-    return slug === "TRELLO_GET_BOARDS_BY_ID_BOARD" ? { ...out, labels: [{ id: "l1", name: "", color: "green" }, { id: "l2", name: "Bug", color: "red" }] } : out;
-  };
-  const { call } = await connect(execute);
-  const r = await call("get_board", { board: "Launch" });
-  expect(r.labels).toEqual([{ id: "l2", name: "Bug", color: "red" }]);
-});
-
-test("a short form of the first name counts (\"Tim\" for Timothy), but not two letters", async () => {
-  const t = makeTrello();
-  const { call } = await connect(t.execute);
-  expect((await call("unassign_card", { card_id: C_DOCS, card_name: "Write docs", member_id: SAM.id, member_name: "Sa" })).isError).toBe(true);
-  expect((await call("unassign_card", { card_id: C_DOCS, card_name: "Write docs", member_id: SAM.id, member_name: "Sam" })).isError).toBe(false);
-  t.cards.find((c) => c.id === C_LOGIN)!.idMembers = [];
-  expect((await call("assign_card", { card_id: C_LOGIN, card_name: "Fix login bug", member_id: SAM.id, member_name: "Sammy" })).isError).toBe(true);
-});
-
 test("a name that shares one word with a card isn't offered as a match; an archived card with the name is", async () => {
   const t = makeTrello();
   t.cards.find((c) => c.id === C_OLD)!.name = "Quarterly plan draft";
@@ -453,7 +326,7 @@ test("a card archived a moment ago is found by name even though Trello's search 
     return out; // cards carry their real closed flag
   };
   const { call } = await connect(execute);
-  await call("archive_card", { card_id: C_DOCS, card_name: "Write docs" });
+  t.cards.find((c) => c.id === C_DOCS)!.closed = true; // archived in Trello a moment ago
   const r = await call("get_card", { card: "Write docs" });
   expect(r.isError).toBe(false);
   expect(r.card ?? r).toMatchObject({ id: C_DOCS, archived: true });
@@ -464,4 +337,11 @@ test("a misheard list name gets a \"did you mean\", but only when one name is cl
   expect(() => pick(lists, "Dun", "list", { exact: true })).toThrow('Did you mean "Done"?');
   expect(() => pick(lists, "Icebox", "list", { exact: true })).not.toThrow("Did you mean");
   expect(() => pick([{ id: "a", name: "Launch" }, { id: "b", name: "Lunch" }], "Lanch", "board", { exact: true })).not.toThrow("Did you mean");
+});
+
+test("requests to Composio refuse redirects, so the API key can't follow one to another host", async () => {
+  let seen: RequestInit | undefined;
+  const fetch = (async (_: string, init: RequestInit) => ((seen = init), Response.json({ items: [] }))) as any;
+  await createComposio({ apiKey: "ak_123456", userId: "u", fetch }).request("GET", "/connected_accounts");
+  expect(seen?.redirect).toBe("error");
 });

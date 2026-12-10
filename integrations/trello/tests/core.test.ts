@@ -137,8 +137,11 @@ test("parseDue: anything else is refused with how to say it", () => {
 
 test("formatWhen and dueStatus read in the user's time zone", () => {
   const now = new Date("2026-11-17T15:00:00Z"); // Tue 9 AM in Chicago
-  expect(formatWhen("2026-11-18T03:00:00Z", TZ, now)).toBe("Tue, Nov 17, 9:00 PM");
-  expect(formatWhen("2027-01-05T18:00:00Z", TZ, now)).toBe("Tue, Jan 5, 2027, 12:00 PM");
+  expect(formatWhen("2026-11-18T03:00:00Z", TZ, now)).toBe("Tue, Nov 17, 9:00 PM CST");
+  expect(formatWhen("2027-01-05T18:00:00Z", TZ, now)).toBe("Tue, Jan 5, 2027, 12:00 PM CST");
+  // The zone is named, and follows daylight saving time; a zone without a short name shows its offset.
+  expect(formatWhen("2027-05-14T14:30:00Z", TZ, now)).toBe("Fri, May 14, 2027, 9:30 AM CDT");
+  expect(formatWhen("2026-11-18T03:00:00Z", "Asia/Kolkata", now)).toBe("Wed, Nov 18, 8:30 AM GMT+5:30");
   expect(dueStatus({ due: "2026-11-18T03:00:00Z" }, TZ, now).status).toBe("due_today"); // still Tuesday in Chicago
   expect(dueStatus({ due: "2026-11-18T18:00:00Z" }, TZ, now).status).toBe("due_tomorrow");
   expect(dueStatus({ due: "2026-11-17T14:00:00Z" }, TZ, now).status).toBe("overdue");
