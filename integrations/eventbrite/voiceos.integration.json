@@ -321,7 +321,7 @@
     },
     {
       "name": "create_ticket_class",
-      "title": "Create Eventbrite ticket class",
+      "title": "Prepare Eventbrite ticket class",
       "description": "Add a free or paid ticket type to an event",
       "inputSchema": {
         "type": "object",
@@ -340,6 +340,35 @@
         },
         "required": ["event_id", "event_name", "name", "quantity_total", "type"],
         "additionalProperties": false
+      }
+    },
+    {
+      "name": "confirm_ticket_create",
+      "title": "Create Eventbrite ticket class",
+      "description": "Create the ticket class after you confirm",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": { "type": "string", "minLength": 1 },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "event": { "type": "string" },
+              "type": { "type": "string" },
+              "quantity": { "type": "string" },
+              "price": { "type": "string" },
+              "sales_start": { "type": "string" },
+              "sales_end": { "type": "string" },
+              "minimum_quantity": { "type": "string" },
+              "maximum_quantity": { "type": "string" }
+            },
+            "additionalProperties": true
+          },
+          "name": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" }
+        },
+        "required": ["draft_id", "preview", "name"],
+        "additionalProperties": false
       },
       "confirmation": {
         "schemaVersion": 1,
@@ -355,15 +384,15 @@
                 { "type": "textField", "bind": "{{name}}", "label": "Name", "required": true },
                 { "type": "textField", "bind": "{{description}}", "label": "Description", "multiline": true },
                 { "type": "keyValue", "rows": [
-                  { "label": "Event", "value": "{{event_name}}" },
-                  { "label": "Type", "value": "{{type}}" },
-                  { "label": "Quantity", "value": "{{quantity_total}}" }
+                  { "label": "Event", "value": "{{preview.event}}" },
+                  { "label": "Type", "value": "{{preview.type}}" },
+                  { "label": "Quantity", "value": "{{preview.quantity}}" }
                 ] },
-                { "type": "keyValue", "visibleIf": "{{price}}", "rows": [{ "label": "Price", "value": "{{price}}" }] },
-                { "type": "keyValue", "visibleIf": "{{sales_start}}", "rows": [{ "label": "Sales start", "value": "{{sales_start}}" }] },
-                { "type": "keyValue", "visibleIf": "{{sales_end}}", "rows": [{ "label": "Sales end", "value": "{{sales_end}}" }] },
-                { "type": "keyValue", "visibleIf": "{{minimum_quantity}}", "rows": [{ "label": "Min per order", "value": "{{minimum_quantity}}" }] },
-                { "type": "keyValue", "visibleIf": "{{maximum_quantity}}", "rows": [{ "label": "Max per order", "value": "{{maximum_quantity}}" }] }
+                { "type": "keyValue", "visibleIf": "{{preview.price}}", "rows": [{ "label": "Price", "value": "{{preview.price}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.sales_start}}", "rows": [{ "label": "Sales start", "value": "{{preview.sales_start}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.sales_end}}", "rows": [{ "label": "Sales end", "value": "{{preview.sales_end}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.minimum_quantity}}", "rows": [{ "label": "Min per order", "value": "{{preview.minimum_quantity}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.maximum_quantity}}", "rows": [{ "label": "Max per order", "value": "{{preview.maximum_quantity}}" }] }
               ]
             }
           ],
@@ -376,14 +405,13 @@
     },
     {
       "name": "update_ticket_class",
-      "title": "Update Eventbrite ticket class",
+      "title": "Prepare Eventbrite ticket class update",
       "description": "Change or hide a ticket type",
       "inputSchema": {
         "type": "object",
         "properties": {
           "event_id": { "type": "string", "minLength": 1 },
           "event_name": { "type": "string", "minLength": 1 },
-          "quantity_sold": { "type": "integer", "minimum": 0 },
           "ticket_class_id": { "type": "string", "pattern": "^\\d+$" },
           "ticket_class_name": { "type": "string", "minLength": 1 },
           "name": { "type": "string", "minLength": 1 },
@@ -397,7 +425,39 @@
           "maximum_quantity": { "type": "integer", "exclusiveMinimum": 0 },
           "visibility": { "type": "string", "enum": ["Visible", "Hidden"] }
         },
-        "required": ["event_id", "event_name", "quantity_sold", "ticket_class_id", "ticket_class_name"],
+        "required": ["event_id", "event_name", "ticket_class_id", "ticket_class_name"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "confirm_ticket_update",
+      "title": "Update Eventbrite ticket class",
+      "description": "Save the ticket changes after you confirm",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": { "type": "string", "minLength": 1 },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "event": { "type": "string" },
+              "ticket": { "type": "string" },
+              "name": { "type": "string" },
+              "description": { "type": "string" },
+              "type": { "type": "string" },
+              "price": { "type": "string" },
+              "quantity": { "type": "string" },
+              "sales_start": { "type": "string" },
+              "sales_end": { "type": "string" },
+              "minimum_quantity": { "type": "string" },
+              "maximum_quantity": { "type": "string" },
+              "visibility": { "type": "string" },
+              "sold": { "type": "string" }
+            },
+            "additionalProperties": true
+          }
+        },
+        "required": ["draft_id", "preview"],
         "additionalProperties": false
       },
       "confirmation": {
@@ -412,20 +472,20 @@
               "gap": "md",
               "children": [
                 { "type": "keyValue", "rows": [
-                  { "label": "Event", "value": "{{event_name}}" },
-                  { "label": "Ticket", "value": "{{ticket_class_name}}" }
+                  { "label": "Event", "value": "{{preview.event}}" },
+                  { "label": "Ticket", "value": "{{preview.ticket}}" }
                 ] },
-                { "type": "keyValue", "visibleIf": "{{name}}", "rows": [{ "label": "New name", "value": "{{name}}" }] },
-                { "type": "keyValue", "visibleIf": "{{description}}", "rows": [{ "label": "Description", "value": "{{description}}" }] },
-                { "type": "keyValue", "visibleIf": "{{type}}", "rows": [{ "label": "Type", "value": "{{type}}" }] },
-                { "type": "keyValue", "visibleIf": "{{price}}", "rows": [{ "label": "Price", "value": "{{price}}" }] },
-                { "type": "keyValue", "visibleIf": "{{quantity_total}}", "rows": [{ "label": "Quantity", "value": "{{quantity_total}}" }] },
-                { "type": "keyValue", "visibleIf": "{{sales_start}}", "rows": [{ "label": "Sales start", "value": "{{sales_start}}" }] },
-                { "type": "keyValue", "visibleIf": "{{sales_end}}", "rows": [{ "label": "Sales end", "value": "{{sales_end}}" }] },
-                { "type": "keyValue", "visibleIf": "{{minimum_quantity}}", "rows": [{ "label": "Min per order", "value": "{{minimum_quantity}}" }] },
-                { "type": "keyValue", "visibleIf": "{{maximum_quantity}}", "rows": [{ "label": "Max per order", "value": "{{maximum_quantity}}" }] },
-                { "type": "keyValue", "visibleIf": "{{visibility}}", "rows": [{ "label": "Visibility", "value": "{{visibility}}" }] },
-                { "type": "text", "visibleIf": "{{quantity_sold}}", "text": "{{quantity_sold}} already sold. Existing buyers keep their tickets and the price they paid." }
+                { "type": "keyValue", "visibleIf": "{{preview.name}}", "rows": [{ "label": "Name", "value": "{{preview.name}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.description}}", "rows": [{ "label": "New description", "value": "{{preview.description}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.type}}", "rows": [{ "label": "Type", "value": "{{preview.type}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.price}}", "rows": [{ "label": "Price", "value": "{{preview.price}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.quantity}}", "rows": [{ "label": "Quantity", "value": "{{preview.quantity}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.sales_start}}", "rows": [{ "label": "Sales start", "value": "{{preview.sales_start}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.sales_end}}", "rows": [{ "label": "Sales end", "value": "{{preview.sales_end}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.minimum_quantity}}", "rows": [{ "label": "Min per order", "value": "{{preview.minimum_quantity}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.maximum_quantity}}", "rows": [{ "label": "Max per order", "value": "{{preview.maximum_quantity}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.visibility}}", "rows": [{ "label": "Visibility", "value": "{{preview.visibility}}" }] },
+                { "type": "text", "visibleIf": "{{preview.sold}}", "text": "{{preview.sold}} already sold. Existing buyers keep their tickets and the price they paid." }
               ]
             }
           ],

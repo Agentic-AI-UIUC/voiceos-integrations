@@ -44,9 +44,9 @@ create a draft, add a ticket class, then publish.
 | "How many people registered for the printmaking workshop?" | `get_attendees` | none |
 | "How many orders does it have?" | `get_orders` | none |
 | "Create an event called Printmaking Workshop on December 5 from 6:30 to 8 pm Chicago time" | `create_event` → `confirm_event_create` | editable name and description, formatted time |
-| "Add a 25 dollar general admission ticket with 30 spots" | `create_ticket_class` | editable name and description |
+| "Add a 25 dollar general admission ticket with 30 spots" | `create_ticket_class` → `confirm_ticket_create` | editable name and description, formatted price |
 | "How many general admission tickets are left?" | `list_ticket_classes` | none |
-| "Hide general admission" | `update_ticket_class` | lists only the requested changes |
+| "Hide general admission" | `update_ticket_class` → `confirm_ticket_update` | each requested change as before → after |
 | "Move it to 7 pm" / "Rename it to Holiday Printmaking" | `update_event` → `confirm_event_update` | lists only the requested changes |
 | "Publish the printmaking workshop" | `publish_event` | warning |
 | "Undo that publish" | `unpublish_event` | stops sales and returns the event to draft |

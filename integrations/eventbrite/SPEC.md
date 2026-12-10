@@ -66,8 +66,10 @@ tools never do.
 | `update_event` | `EVENTBRITE_GET_EVENT` | no | validates target and prepares the confirmation |
 | `confirm_event_update` | `EVENTBRITE_UPDATE_EVENT` | yes | |
 | `list_ticket_classes` | `EVENTBRITE_LIST_TICKET_CLASSES` | no | availability, IDs and names |
-| `create_ticket_class` | Composio proxy | yes | Free, Paid or Donation |
-| `update_ticket_class` | Composio proxy | yes | edit or hide a class |
+| `create_ticket_class` | `EVENTBRITE_GET_EVENT` | no | validates inputs and prepares the confirmation |
+| `confirm_ticket_create` | Composio proxy | yes | Free, Paid or Donation |
+| `update_ticket_class` | `EVENTBRITE_GET_EVENT`, `EVENTBRITE_LIST_TICKET_CLASSES` | no | validates target and prepares the confirmation |
+| `confirm_ticket_update` | Composio proxy | yes | edit or hide a class |
 | `publish_event` | `EVENTBRITE_PUBLISH_EVENT` | yes | high-impact warning |
 | `unpublish_event` | `EVENTBRITE_UNPUBLISH_EVENT` | yes | return to draft |
 | `cancel_event` | `EVENTBRITE_LIST_EVENT_ORDERS` | no | check for active orders |
@@ -167,12 +169,17 @@ paused turn on a spoken revision, so the agent cannot rely on the old
 drops pending cards, and confirming an update clears the event's other cards. The server writes the drafted values, verifies the target again, and
 reports the updated fields. The preview warns if capacity falls below tickets sold or a live schedule change affects existing ticket holders.
 
-**create_ticket_class** takes the event ID and name, ticket name, type and quantity.
-Only name and description are editable. Optional rows for price, sales dates and
-per-order limits appear when set.
+**create_ticket_class** takes the event ID and name, ticket name, type and quantity,
+validates them, and returns `confirm_ticket_create_arguments` (`draft_id`, `preview`,
+name, description). **confirm_ticket_create** shows the card: only name and description
+are editable. The price is formatted in the event currency ("$25.00"). Optional rows for
+sales dates and per-order limits appear when set.
 
-**update_ticket_class** takes the event and class IDs and names. The card identifies
-both targets and shows requested changes. Copy the required `quantity_sold` from `list_ticket_classes`. A positive count appears on the card. If the count changes before execution, list the classes and propose the update again. To revise it, cancel and call again
+**update_ticket_class** takes the event and class IDs and names, validates the changes,
+and returns `confirm_ticket_update_arguments`. **confirm_ticket_update** shows the card:
+both targets, and each requested change as before → after ("Quantity 10 → 8",
+"Price $20.00 → $25.00"). If tickets were sold, the card says how many and that buyers keep
+what they paid. To revise it, cancel and call update_ticket_class again
 with all changes. For a deletion request, offer to hide the class with
 `visibility: Hidden` and wait for the user to agree.
 
@@ -209,7 +216,7 @@ Monday-style harness. Required coverage:
 ## Done when (first pass)
 
 - `bun install && bun test` passes from `integrations/eventbrite/`.
-- `bun server.ts` starts and lists exactly the 19 tools.
+- `bun server.ts` starts and lists exactly the 21 tools.
 - README and AGENTS.md written. Changes are local commits only; nothing is pushed.
 
 ## Out of scope (first pass)

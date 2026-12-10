@@ -26,8 +26,8 @@ const env = {
 const identity = { userId: "voiceos-eventbrite-test" };
 const active = { ...identity, accountId: "ca_saved" };
 const expired = "Eventbrite connection expired. Say 'connect me to Eventbrite' to reconnect.";
-const readNames = ["list_events", "find_event", "get_event", "get_attendees", "list_ticket_classes", "get_orders", "create_event", "update_event", "cancel_event"];
-const writeNames = ["confirm_event_create", "confirm_event_update", "create_ticket_class", "update_ticket_class", "publish_event", "unpublish_event", "confirm_event_cancel"];
+const readNames = ["list_events", "find_event", "get_event", "get_attendees", "list_ticket_classes", "get_orders", "create_event", "update_event", "cancel_event", "create_ticket_class", "update_ticket_class"];
+const writeNames = ["confirm_event_create", "confirm_event_update", "confirm_ticket_create", "confirm_ticket_update", "publish_event", "unpublish_event", "confirm_event_cancel"];
 const names = ["connect_account", "connection_status", "disconnect_account", ...readNames, ...writeNames].sort();
 let client: Client;
 let notifications: string[];
@@ -625,7 +625,7 @@ test("list_ticket_classes shows draft-event tickets as not on sale", async () =>
 test("create_ticket_class names a short ticket in its status", async () => {
   save();
   scenario({ actionData: exampleEvent, proxyStatus: 201, proxyData: exampleTicket });
-  const { body } = await invoke("create_ticket_class", undefined, { ...targetInput, type: "Free", name: "VIP", quantity_total: 5 });
+  const { body } = await confirmTicket("create_ticket_class", { ...targetInput, type: "Free", name: "VIP", quantity_total: 5 });
   expect(body._voiceos_glance.blocks[1]).toEqual({ type: "keyValue", pairs: [["Status", "VIP ticket created: Free · 5 tickets"]] });
 });
 
@@ -918,6 +918,15 @@ test("update_event refuses a renamed target and directs the caller to find_event
 
 const ticketInput = { ...targetInput, name: "VIP", quantity_total: 10, type: "Free" };
 const proxyPath = "/api/v3.1/tools/execute/proxy";
+
+// Runs the prepare step and, when it succeeds, confirms its draft unchanged (what the card does).
+async function confirmTicket(tool: "create_ticket_class" | "update_ticket_class", args: object) {
+  const prepared = await invoke(tool, undefined, args);
+  if (prepared.isError) return prepared;
+  const confirm = tool === "create_ticket_class" ? "confirm_ticket_create" : "confirm_ticket_update";
+  return invoke(confirm, undefined, prepared.body[`${confirm}_arguments`]);
+}
+
 const ticketEndpoint = `/v3/events/${exampleEvent.id}/ticket_classes/`;
 
 function proxyCalls() {
@@ -927,7 +936,7 @@ function proxyCalls() {
 test("create_ticket_class accepts the live free-ticket request and ends sales at the event start", async () => {
   save();
   scenario({ actionData: exampleEvent, proxyStatus: 201, proxyData: exampleTicket });
-  expect(await invoke("create_ticket_class", undefined, {
+  expect(await confirmTicket("create_ticket_class", {
     ...targetInput, type: "Free", name: "General Admission", quantity_total: 10,
   })).toMatchObject({ isError: false, body: {
     _voiceos_glance: { blocks: [expect.anything(), { type: "keyValue", pairs: [["Status", "Ticket created: Free · 10 tickets"]] }] },
@@ -948,7 +957,7 @@ test.each([
   save();
   scenario({ actionData: { ...exampleEvent, currency }, proxyStatus: 201, proxyData: { raw_response: exampleTicket } });
   const confirmation = { ...ticketInput, ...pricing, name: "Edited VIP", description: "" };
-  expect(await invoke("create_ticket_class", undefined, confirmation)).toMatchObject({
+  expect(await confirmTicket("create_ticket_class", confirmation)).toMatchObject({
     isError: false, body: {
       ticket_class: exampleTicket,
       message: `Created the Edited VIP ticket class (${details}, 10 spots) for ${targetInput.event_name}.`,
@@ -969,7 +978,7 @@ test.each([
 test("ticket confirmation converts local dates and sends limits and edited card text", async () => {
   save();
   scenario({ actionData: exampleEvent, proxyData: exampleTicket });
-  expect(await invoke("create_ticket_class", undefined, {
+  expect(await confirmTicket("create_ticket_class", {
     ...ticketInput, name: "Balcony", description: "Ink & paper",
     sales_start: "Dec 4, 2026 6:00 PM", sales_end: "2026-12-05T19:00",
     minimum_quantity: 2, maximum_quantity: 4,
@@ -983,7 +992,7 @@ test("ticket confirmation converts local dates and sends limits and edited card 
 test("ticket confirmation converts readable midnight and noon from the event's local time", async () => {
   save();
   scenario({ actionData: exampleEvent, proxyData: exampleTicket });
-  expect(await invoke("create_ticket_class", undefined, {
+  expect(await confirmTicket("create_ticket_class", {
     ...ticketInput, sales_start: "Dec 5, 2026 12:00 AM", sales_end: "Dec 5, 2026 12:00 PM",
   })).toMatchObject({ isError: false });
   expect(proxyCalls()).toHaveLength(1);
@@ -1009,7 +1018,7 @@ test.each([
 ] as const)("create_ticket_class rejects %j before writing", async (input, message) => {
   save();
   scenario({ actionData: exampleEvent });
-  expect(await invoke("create_ticket_class", undefined, { ...ticketInput, ...input })).toMatchObject({
+  expect(await confirmTicket("create_ticket_class", { ...ticketInput, ...input })).toMatchObject({
     isError: true, body: { message: expect.stringContaining(message) },
   });
   expect(proxyCalls()).toEqual([]);
@@ -1018,7 +1027,7 @@ test.each([
 test("create_ticket_class rejects an event without a usable schedule", async () => {
   save();
   scenario({ actionData: { ...exampleEvent, end: null } });
-  expect(await invoke("create_ticket_class", undefined, ticketInput)).toMatchObject({
+  expect(await confirmTicket("create_ticket_class", ticketInput)).toMatchObject({
     isError: true, body: { message: "Eventbrite did not provide the event schedule. Re-check the event before setting ticket sales dates." },
   });
   expect(proxyCalls()).toEqual([]);
@@ -1029,7 +1038,7 @@ test("create_ticket_class directs users to Eventbrite when sales dates need a mi
   scenario({ actionData: {
     ...exampleEvent, start: { ...exampleEvent.start, timezone: undefined }, end: { ...exampleEvent.end, timezone: undefined },
   } });
-  expect(await invoke("create_ticket_class", undefined, { ...ticketInput, sales_end: "2026-12-05T19:00" })).toMatchObject({
+  expect(await confirmTicket("create_ticket_class", { ...ticketInput, sales_end: "2026-12-05T19:00" })).toMatchObject({
     isError: true, body: { message: "Eventbrite did not provide the event timezone. Set sales dates on eventbrite.com." },
   });
   expect(proxyCalls()).toEqual([]);
@@ -1047,7 +1056,7 @@ test("create_ticket_class rejects nonpositive integer fields", async () => {
 test("create_ticket_class rejects non-digit event IDs before making a request", async () => {
   save();
   for (const event_id of ["123/456", "123\n"]) {
-    expect(await invoke("create_ticket_class", undefined, { ...ticketInput, event_id })).toMatchObject({
+    expect(await confirmTicket("create_ticket_class", { ...ticketInput, event_id })).toMatchObject({
       isError: true, body: { message: "An Eventbrite ticket event ID must contain only digits." },
     });
   }
@@ -1057,7 +1066,7 @@ test("create_ticket_class rejects non-digit event IDs before making a request", 
 test("create_ticket_class rejects reserved seating before a write", async () => {
   save();
   scenario({ actionData: { ...exampleEvent, is_reserved_seating: true } });
-  expect(await invoke("create_ticket_class", undefined, ticketInput)).toMatchObject({
+  expect(await confirmTicket("create_ticket_class", ticketInput)).toMatchObject({
     isError: true, body: { message: "Tiered (reserved seating) events aren't supported. Manage their tickets on eventbrite.com." },
   });
   expect(proxyCalls()).toEqual([]);
@@ -1066,9 +1075,9 @@ test("create_ticket_class rejects reserved seating before a write", async () => 
 test.each([{ proxyStatus: 401 }, { proxyHttpStatus: 401 }])("ticket proxy %j requires reconnect", async config => {
   save();
   scenario({ actionData: exampleEvent, ...config });
-  expect(await invoke("create_ticket_class", undefined, ticketInput)).toMatchObject({ isError: true, body: { message: expired } });
+  expect(await confirmTicket("create_ticket_class", ticketInput)).toMatchObject({ isError: true, body: { message: expired } });
   expect(saved()).toEqual({ ...active, rejectedAccountId: active.accountId });
-  expect(await invoke("create_ticket_class", undefined, ticketInput)).toMatchObject({ isError: true, body: { message: expired } });
+  expect(await confirmTicket("create_ticket_class", ticketInput)).toMatchObject({ isError: true, body: { message: expired } });
   expect(proxyCalls()).toHaveLength(1);
 });
 
@@ -1077,7 +1086,7 @@ test("ticket proxy surfaces Eventbrite validation details with credentials redac
   scenario({ actionData: exampleEvent, proxyStatus: 400, proxyData: {
     error: "INVALID_PRICE", error_description: `Check the price. api_key=${key} access_token=secret-token`,
   } });
-  const response = await invoke("create_ticket_class", undefined, ticketInput);
+  const response = await confirmTicket("create_ticket_class", ticketInput);
   expect(response).toMatchObject({ isError: true, body: { message: expect.stringContaining("Check the price.") } });
   expect(notifications).toEqual([]);
   expect(JSON.stringify(response)).not.toContain(key);
@@ -1088,7 +1097,7 @@ test("ticket proxy surfaces Eventbrite validation details with credentials redac
 test("ticket proxy returns a fallback error once for a 500 without details", async () => {
   save();
   scenario({ actionData: exampleEvent, proxyStatus: 500, proxyData: {} });
-  expect(await invoke("create_ticket_class", undefined, ticketInput)).toMatchObject({
+  expect(await confirmTicket("create_ticket_class", ticketInput)).toMatchObject({
     isError: true, body: { message: "Eventbrite could not create the ticket class." },
   });
   expect(proxyCalls()).toHaveLength(1);
@@ -1097,7 +1106,7 @@ test("ticket proxy returns a fallback error once for a 500 without details", asy
 test("ticket proxy sends a timed-out write only once", async () => {
   save();
   scenario({ actionData: exampleEvent, proxyHttpStatus: 504 });
-  expect(await invoke("create_ticket_class", undefined, ticketInput)).toMatchObject({
+  expect(await confirmTicket("create_ticket_class", ticketInput)).toMatchObject({
     isError: true, body: { message: "Eventbrite took too long to respond. Check Eventbrite before retrying a change." },
   });
   expect(proxyCalls()).toHaveLength(1);
@@ -1117,7 +1126,7 @@ test("an accepted write with an unexpected response shape still reports success"
 test("create_ticket_class rejects a price with more precision than the event currency", async () => {
   save();
   scenario({ actionData: { ...exampleEvent, currency: "JPY" } });
-  expect(await invoke("create_ticket_class", undefined, { ...ticketInput, type: "Paid", price: 100.5 }))
+  expect(await confirmTicket("create_ticket_class", { ...ticketInput, type: "Paid", price: 100.5 }))
     .toMatchObject({ isError: true, body: { message: "Enter a price representable in JPY with at most 0 decimal places." } });
   expect(actionCalls()).toEqual([["EVENTBRITE_GET_EVENT", { event_id: exampleEvent.id, expand: "venue,ticket_classes" }]]);
   expect(proxyCalls()).toEqual([]);
@@ -1128,7 +1137,7 @@ const currentTicket = {
   quantity_sold: 3, cost: { currency: "USD", value: 500, display: "$5.00" }, minimum_quantity: 2, maximum_quantity: 4,
   sales_start: "2026-12-05T00:00:00", sales_end: exampleEvent.start.utc,
 };
-const ticketUpdateInput = { ...targetInput, quantity_sold: currentTicket.quantity_sold, ticket_class_id: currentTicket.id, ticket_class_name: currentTicket.name };
+const ticketUpdateInput = { ...targetInput, ticket_class_id: currentTicket.id, ticket_class_name: currentTicket.name };
 
 test("update_ticket_class finds the class on a later page and sends only the changed settings", async () => {
   save();
@@ -1136,7 +1145,7 @@ test("update_ticket_class finds the class on a later page and sends only the cha
     actionDataBySlug: { ...ticketEventData, EVENTBRITE_LIST_TICKET_CLASSES: wrappedPage("ticket_classes", [], "more") },
     ticketClassPages: { more: wrappedPage("ticket_classes", [currentTicket]) }, proxyData: currentTicket,
   });
-  expect(await invoke("update_ticket_class", undefined, {
+  expect(await confirmTicket("update_ticket_class", {
     ...ticketUpdateInput, ticket_class_name: " vip ", name: "Balcony", description: currentTicket.description,
     sales_start: "Dec 4, 2026 6:00 PM", sales_end: "Dec 5, 2026 7:00 PM", maximum_quantity: 5,
   })).toMatchObject({ isError: false, body: { message: "Updated VIP: name Balcony, max per order 5, sales end Dec 5, 2026 7:00 PM." } });
@@ -1153,7 +1162,7 @@ test.each([["Hidden", true], ["Visible", false]] as const)("update_ticket_class 
   scenario({ actionDataBySlug: {
     ...ticketEventData, EVENTBRITE_LIST_TICKET_CLASSES: wrappedPage("ticket_classes", [{ ...currentTicket, hidden: !hidden }]),
   }, proxyData: currentTicket });
-  expect(await invoke("update_ticket_class", undefined, { ...ticketUpdateInput, visibility })).toMatchObject({ isError: false });
+  expect(await confirmTicket("update_ticket_class", { ...ticketUpdateInput, visibility })).toMatchObject({ isError: false });
   expect(proxyCalls()).toHaveLength(1);
   expect(proxyCalls()[0].body?.body).toEqual({ ticket_class: { hidden } });
 });
@@ -1163,10 +1172,35 @@ test("update_ticket_class includes the buyers note on a sold class's price chang
   scenario({ actionDataBySlug: {
     ...ticketEventData, EVENTBRITE_LIST_TICKET_CLASSES: wrappedPage("ticket_classes", [currentTicket]),
   }, proxyData: currentTicket });
-  expect(await invoke("update_ticket_class", undefined, { ...ticketUpdateInput, price: 8, visibility: "Hidden" }))
+  expect(await confirmTicket("update_ticket_class", { ...ticketUpdateInput, price: 8, visibility: "Hidden" }))
     .toMatchObject({ isError: false, body: { message: "Updated VIP: price $8.00, hidden. Existing buyers keep what they paid." } });
   expect(proxyCalls()).toHaveLength(1);
   expect(proxyCalls()[0].body?.body).toEqual({ ticket_class: { free: false, cost: "USD,800", hidden: true } });
+});
+
+test("ticket cards show the price in the event currency and each change as before → after", async () => {
+  save();
+  scenario({ actionData: { ...exampleEvent, currency: "USD" } });
+  const created = await invoke("create_ticket_class", undefined, { ...ticketInput, type: "Paid", price: 25 });
+  expect(created.body.confirm_ticket_create_arguments.preview).toEqual({
+    event: exampleEvent.name.text, type: "Paid", quantity: "10", price: "$25.00",
+  });
+  scenario({ actionDataBySlug: { ...ticketEventData, EVENTBRITE_LIST_TICKET_CLASSES: wrappedPage("ticket_classes", [currentTicket]) } });
+  const updated = await invoke("update_ticket_class", undefined, { ...ticketUpdateInput, price: 8, quantity_total: 8, visibility: "Hidden" });
+  expect(updated.body.confirm_ticket_update_arguments.preview).toEqual({
+    event: exampleEvent.name.text, ticket: "VIP", quantity: "30 → 8", price: "$5.00 → $8.00", visibility: "Visible → Hidden", sold: "3",
+  });
+  expect(proxyCalls()).toEqual([]);
+});
+
+test("a ticket draft can't be confirmed twice or with an edited preview", async () => {
+  save();
+  scenario({ actionData: exampleEvent, proxyData: exampleTicket });
+  const { confirm_ticket_create_arguments: args } = (await invoke("create_ticket_class", undefined, ticketInput)).body;
+  const stale = "The ticket preview changed, expired, or was already used. Call create_ticket_class again.";
+  expect(await invoke("confirm_ticket_create", undefined, { ...args, preview: { ...args.preview, quantity: "99" } }))
+    .toMatchObject({ isError: true, body: { message: stale } });
+  expect(proxyCalls()).toEqual([]);
 });
 
 test("update_ticket_class hides a class with a stale sales end before its sales start", async () => {
@@ -1174,7 +1208,7 @@ test("update_ticket_class hides a class with a stale sales end before its sales 
   scenario({ now: Date.UTC(2026, 11, 5), actionDataBySlug: {
     ...ticketEventData, EVENTBRITE_LIST_TICKET_CLASSES: wrappedPage("ticket_classes", [{ ...currentTicket, sales_end: "2026-12-01T00:00:00Z" }]),
   }, proxyData: currentTicket });
-  expect(await invoke("update_ticket_class", undefined, { ...ticketUpdateInput, visibility: "Hidden" }))
+  expect(await confirmTicket("update_ticket_class", { ...ticketUpdateInput, visibility: "Hidden" }))
     .toMatchObject({ isError: false });
   expect(proxyCalls()).toHaveLength(1);
   expect(proxyCalls()[0].body?.body).toEqual({ ticket_class: { hidden: true } });
@@ -1196,7 +1230,7 @@ test.each([
   scenario({ actionDataBySlug: {
     ...ticketEventData, EVENTBRITE_LIST_TICKET_CLASSES: wrappedPage("ticket_classes", [currentTicket]),
   } });
-  expect(await invoke("update_ticket_class", undefined, { ...ticketUpdateInput, ...changes })).toMatchObject({
+  expect(await confirmTicket("update_ticket_class", { ...ticketUpdateInput, ...changes })).toMatchObject({
     isError: true, body: { message: expect.stringContaining(message) },
   });
   expect(proxyCalls()).toEqual([]);
@@ -1207,7 +1241,7 @@ test("update_ticket_class requires a price when switching from Free to Paid", as
   scenario({ actionDataBySlug: {
     ...ticketEventData, EVENTBRITE_LIST_TICKET_CLASSES: wrappedPage("ticket_classes", [{ ...currentTicket, free: true, cost: null }]),
   } });
-  expect(await invoke("update_ticket_class", undefined, { ...ticketUpdateInput, type: "Paid" })).toMatchObject({
+  expect(await confirmTicket("update_ticket_class", { ...ticketUpdateInput, type: "Paid" })).toMatchObject({
     isError: true, body: { message: "Give a price for a paid ticket, or make it free." },
   });
   expect(proxyCalls()).toEqual([]);
@@ -1224,7 +1258,7 @@ test.each([
   scenario({ actionDataBySlug: {
     EVENTBRITE_GET_EVENT: { raw_response: { ...exampleEvent, currency } }, EVENTBRITE_LIST_TICKET_CLASSES: wrappedPage("ticket_classes", [ticket]),
   }, proxyData: ticket });
-  expect(await invoke("update_ticket_class", undefined, { ...ticketUpdateInput, ...changes }))
+  expect(await confirmTicket("update_ticket_class", { ...ticketUpdateInput, ...changes }))
     .toMatchObject({ isError: false });
   expect(proxyCalls()).toMatchObject([{ body: { method: "POST", endpoint: `${ticketEndpoint}${ticket.id}/` } }]);
   expect(proxyCalls()[0].body?.body).toEqual({ ticket_class: fields });
@@ -1665,14 +1699,6 @@ test.each([
   expect(result.body._voiceos_glance.blocks[1].pairs).toEqual([["Status", "Updated time and capacity."]]);
 });
 
-test("ticket updates reject a stale sold count before posting", async () => {
-  save();
-  scenario({ actionDataBySlug: { ...ticketEventData, EVENTBRITE_LIST_TICKET_CLASSES: wrappedPage("ticket_classes", [currentTicket]) } });
-  expect(await invoke("update_ticket_class", undefined, { ...ticketUpdateInput, quantity_sold: 0, visibility: "Hidden" }))
-    .toMatchObject({ isError: true, body: { message: expect.stringContaining("Run list_ticket_classes again") } });
-  expect(proxyCalls()).toEqual([]);
-});
-
 test("ticket sales states use provider status first and otherwise use inventory and sales dates", async () => {
   save();
   const tickets = [
@@ -1689,14 +1715,14 @@ test("ticket sales states use provider status first and otherwise use inventory 
     .toEqual(["Sold out", "On sale", "Sold out", expect.stringMatching(/^Sales start .+CST$/), "Sales ended", "On sale"]);
 });
 
-test("unpublish explains the refund and cancel route when there are orders", async () => {
+test("unpublish explains the refund route when there are orders", async () => {
   save();
   scenario({ actionDataBySlug: { ...ticketEventData,
     EVENTBRITE_UNPUBLISH_EVENT: { error: "CANNOT_UNPUBLISH", error_description: "This event cannot be unpublished." },
   } });
   expect(await invoke("unpublish_event", undefined, targetInput)).toMatchObject({ isError: true,
-    body: { _voiceos_glance: { blocks: [expect.anything(), { type: "keyValue", pairs: [["Status", "May have orders. Refund first, then cancel."]] }] },
-      message: `Eventbrite won't unpublish this event, usually because it has orders. Refund them on eventbrite.com, then cancel it. ${editLink}` },
+    body: { _voiceos_glance: { blocks: [expect.anything(), { type: "keyValue", pairs: [["Status", "Has orders. Refund them, then unpublish."]] }] },
+      message: `Eventbrite won't unpublish an event that has orders. Refund them on eventbrite.com, then unpublish it. ${editLink}` },
   });
 });
 

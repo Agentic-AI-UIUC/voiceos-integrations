@@ -1029,11 +1029,28 @@ const ticketClassFields = z.object({
 const createTicketClassSchema = eventTargetSchema.extend({ ...ticketClassFields.shape, description: editedText() }).strict();
 const updateTicketClassSchema = eventTargetSchema.extend({
   ...ticketClassFields.partial().shape,
-  quantity_sold: z.number().int().nonnegative(),
   ticket_class_id: ticketClassIdSchema,
   ticket_class_name: z.string().min(1),
   description: z.string().min(1).optional(),
   visibility: z.enum(["Visible", "Hidden"]).optional(),
+}).strict();
+// Preserve added or missing preview rows so the draft comparison can reject them.
+const confirmTicketCreateSchema = z.object({
+  draft_id: z.string().min(1),
+  preview: z.object({
+    event: z.string(), type: z.string(), quantity: z.string(), price: z.string(), sales_start: z.string(), sales_end: z.string(),
+    minimum_quantity: z.string(), maximum_quantity: z.string(),
+  }).partial().passthrough(),
+  name: z.string().min(1),
+  description: editedText(),
+}).strict();
+const confirmTicketUpdateSchema = z.object({
+  draft_id: z.string().min(1),
+  preview: z.object({
+    event: z.string(), ticket: z.string(), name: z.string(), description: z.string(), type: z.string(), price: z.string(),
+    quantity: z.string(), sales_start: z.string(), sales_end: z.string(), minimum_quantity: z.string(),
+    maximum_quantity: z.string(), visibility: z.string(), sold: z.string(),
+  }).partial().passthrough(),
 }).strict();
 
 async function requireMatchingEvent(eventId: string, eventName: string) {
@@ -1123,12 +1140,19 @@ type EventDraft =
   | { kind: "cancel"; event_id: string; event_name: string }
   | { kind: "create"; organizationId: string; start: EventTime; end: EventTime; online_event: boolean; currency: string; listed: boolean }
   | { kind: "update"; event_id: string; event_name: string; changes: EventChanges; timeFields: string[];
-      preservedTimes: PreservedTimes; request: UpdateRequest };
+      preservedTimes: PreservedTimes; request: UpdateRequest }
+  | { kind: "ticket_create"; event_id: string; fields: Record<string, unknown>; summary: string; details: string }
+  | { kind: "ticket_update"; event_id: string; ticket_class_id: string; ticket_name: string; fields: Record<string, unknown>;
+      details: string[]; buyersNote: string };
 type StoredDraft = EventDraft & { preview: Record<string, string>; created: number; expires: number };
 
 const eventDrafts = new Map<string, StoredDraft>();
+const draftTools: Record<EventDraft["kind"], string> = {
+  cancel: "cancel_event", create: "create_event", update: "update_event",
+  ticket_create: "create_ticket_class", ticket_update: "update_ticket_class",
+};
 function eventDraftError(kind: EventDraft["kind"]) {
-  return new Error(`The event preview changed, expired, or was already used. Call ${kind}_event again.`);
+  return new Error(`The ${kind.startsWith("ticket") ? "ticket" : "event"} preview changed, expired, or was already used. Call ${draftTools[kind]} again.`);
 }
 
 function saveEventDraft(draft: EventDraft, preview: Record<string, string>) {
@@ -1449,7 +1473,15 @@ function validateTicketSales(start: string | undefined, end: string | undefined,
   if (endTime > eventEndTime) throw new Error("Sales end can't be after the event ends.");
 }
 
-async function createTicketClass(input: z.infer<typeof createTicketClassSchema>): Promise<ToolOutput> {
+function salesPreview(utc: string | undefined, timezone: string | undefined) {
+  return utc && timezone ? timePreview(utc, utc, timezone) : undefined;
+}
+
+function withoutBlanks(rows: Record<string, string | undefined>) {
+  return Object.fromEntries(Object.entries(rows).filter(([, value]) => value !== undefined)) as Record<string, string>;
+}
+
+async function prepareCreateTicketClass(input: z.infer<typeof createTicketClassSchema>) {
   const { event_id, event_name, name, description, type, price, quantity_total, minimum_quantity, maximum_quantity } = input;
   const event = await requireTicketEvent(event_id, event_name);
   const pricing = ticketPricing(type, price, event.currency);
@@ -1459,18 +1491,37 @@ async function createTicketClass(input: z.infer<typeof createTicketClassSchema>)
   const sales_end = ticketSalesTime(input.sales_end, timezone) ?? event.start?.utc;
   validateTicketSales(sales_start, sales_end, event.end?.utc);
 
-  const ticket_class = await executeTicketRequest(event_id, {
-    ...pricing.fields, name, description, quantity_total, sales_start, sales_end, minimum_quantity, maximum_quantity,
-  });
+  const eventName = event.name?.text || event_name;
   const summary = [type.toLowerCase(), pricing.price, `${quantity_total} ${quantity_total === 1 ? "spot" : "spots"}`].filter(Boolean).join(", ");
-  const message = `Created the ${name} ticket class (${summary}) for ${event.name?.text || event_name}.`;
   const details = [type, pricing.price, `${quantity_total} ${quantity_total === 1 ? "ticket" : "tickets"}`].filter(Boolean).join(" · ");
-  const named = `${cardText(name)} ticket created: ${details}`;
-  const status = named.length <= statusLimit ? named : `Ticket created: ${details}`;
-  return { data: { event_id, ticket_class, message }, blocks: statusGlance(cardTitle(name), status) };
+  const preview = withoutBlanks({
+    event: eventName, type, quantity: String(quantity_total), price: pricing.price,
+    sales_start: salesPreview(sales_start, timezone),
+    sales_end: input.sales_end === undefined ? undefined : salesPreview(sales_end, timezone),
+    minimum_quantity: minimum_quantity?.toString(), maximum_quantity: maximum_quantity?.toString(),
+  });
+  const draft = saveEventDraft({
+    kind: "ticket_create", event_id, summary, details,
+    fields: { ...pricing.fields, quantity_total, sales_start, sales_end, minimum_quantity, maximum_quantity },
+  }, preview);
+  return { confirm_ticket_create_arguments: { ...draft, name, ...(description === undefined ? {} : { description }) } };
 }
 
-async function updateTicketClass(input: z.infer<typeof updateTicketClassSchema>): Promise<ToolOutput> {
+async function createTicketClass(input: z.infer<typeof confirmTicketCreateSchema>): Promise<ToolOutput> {
+  const draft = takeEventDraft(input.draft_id, "ticket_create", input.preview);
+  const { name, description } = input;
+  const ticket_class = await executeTicketRequest(draft.event_id, { ...draft.fields, name, description });
+  const message = `Created the ${name} ticket class (${draft.summary}) for ${draft.preview.event}.`;
+  const named = `${cardText(name)} ticket created: ${draft.details}`;
+  const status = named.length <= statusLimit ? named : `Ticket created: ${draft.details}`;
+  return { data: { event_id: draft.event_id, ticket_class, message }, blocks: statusGlance(cardTitle(name), status) };
+}
+
+function ticketPrice(ticket: { cost?: { display?: string | null } | null }, type: string) {
+  return type === "Paid" ? ticket.cost?.display ?? undefined : type;
+}
+
+async function prepareUpdateTicketClass(input: z.infer<typeof updateTicketClassSchema>) {
   const { event_id, event_name, ticket_class_id, ticket_class_name, visibility } = input;
   const event = await requireTicketEvent(event_id, event_name);
   const ticket = (await fetchTicketClasses(event_id)).find(ticket => ticket.id === ticket_class_id);
@@ -1479,10 +1530,9 @@ async function updateTicketClass(input: z.infer<typeof updateTicketClassSchema>)
     throw new CardError("The Eventbrite ticket class no longer matches the confirmed name. Call list_ticket_classes again.", "Ticket name changed. Check the class again.");
   }
 
-  if (input.quantity_sold !== ticket.quantity_sold) throw new Error("Ticket sales changed. Run list_ticket_classes again and propose the change again with the current quantity_sold.");
-
   const fields: Record<string, unknown> = {};
   const details: string[] = [];
+  const preview: Record<string, string> = { event: event.name?.text || event_name, ticket: ticket.name };
   for (const [field, label] of [
     ["name", "name"], ["description", "description"], ["quantity_total", "quantity"],
     ["minimum_quantity", "min per order"], ["maximum_quantity", "max per order"],
@@ -1492,6 +1542,8 @@ async function updateTicketClass(input: z.infer<typeof updateTicketClassSchema>)
     if (value === undefined || value === current) continue;
     fields[field] = value;
     details.push(field === "description" ? "description changed" : `${label} ${value}`);
+    const key = field === "quantity_total" ? "quantity" : field;
+    preview[key] = field === "description" ? fit(String(value), 64) : `${current ?? "None"} → ${value}`;
   }
 
   const currentType = ticketType(ticket);
@@ -1514,8 +1566,15 @@ async function updateTicketClass(input: z.infer<typeof updateTicketClassSchema>)
         fields.donation = false;
         fields.quantity_total = quantity;
       }
-      if (typeChanged) details.push(`type ${type.toLowerCase()}`);
-      if (priceChanged) details.push(`price ${pricing.price}`);
+      if (typeChanged) {
+        details.push(`type ${type.toLowerCase()}`);
+        preview.type = `${currentType} → ${type}`;
+      }
+      if (priceChanged) {
+        details.push(`price ${pricing.price}`);
+        const before = currentType === "Paid" ? ticketPrice(ticket, currentType) : undefined;
+        preview.price = before ? `${before} → ${pricing.price}` : pricing.price!;
+      }
     }
   }
 
@@ -1527,14 +1586,17 @@ async function updateTicketClass(input: z.infer<typeof updateTicketClassSchema>)
   if (start !== undefined && Date.parse(start) !== Date.parse(currentStart ?? "")) {
     fields.sales_start = start;
     details.push(`sales start ${input.sales_start}`);
+    preview.sales_start = `${salesPreview(currentStart, timezone) ?? "Not set"} → ${salesPreview(start, timezone)}`;
   }
   if (end !== undefined && Date.parse(end) !== Date.parse(currentEnd ?? "")) {
     fields.sales_end = end;
     details.push(`sales end ${input.sales_end}`);
+    preview.sales_end = `${salesPreview(currentEnd, timezone) ?? "Not set"} → ${salesPreview(end, timezone)}`;
   }
   if (visibility !== undefined && (visibility === "Hidden") !== ticket.hidden) {
     fields.hidden = visibility === "Hidden";
     details.push(visibility.toLowerCase());
+    preview.visibility = `${ticket.hidden ? "Hidden" : "Visible"} → ${visibility}`;
   }
   if (!details.length) throw new Error("Nothing to change.");
 
@@ -1544,12 +1606,23 @@ async function updateTicketClass(input: z.infer<typeof updateTicketClassSchema>)
     validateTicketSales(start ?? currentStart, end ?? currentEnd ?? event.start?.utc, event.end?.utc);
   }
 
-  const ticket_class = await executeTicketRequest(event_id, fields, ticket_class_id);
+  if (ticket.quantity_sold > 0) preview.sold = String(ticket.quantity_sold);
   const buyersNote = ticket.quantity_sold > 0 && pricingChanged ? " Existing buyers keep what they paid." : "";
-  const message = `Updated ${ticket.name}: ${details.join(", ")}.${buyersNote}`;
+  const draft = saveEventDraft({
+    kind: "ticket_update", event_id, ticket_class_id, ticket_name: ticket.name, fields, details, buyersNote,
+  }, preview);
+  return { confirm_ticket_update_arguments: draft };
+}
+
+async function updateTicketClass(input: z.infer<typeof confirmTicketUpdateSchema>): Promise<ToolOutput> {
+  const draft = takeEventDraft(input.draft_id, "ticket_update", input.preview);
+  const { details } = draft;
+  const ticket_class = await executeTicketRequest(draft.event_id, draft.fields, draft.ticket_class_id);
+  const message = `Updated ${draft.ticket_name}: ${details.join(", ")}.${draft.buyersNote}`;
   const summary = `Updated: ${details.join(", ")}.`;
   const status = summary.length <= statusLimit ? summary : `Updated ${details.length} ticket ${details.length === 1 ? "setting" : "settings"}.`;
-  return { data: { event_id, ticket_class, message }, blocks: statusGlance(cardTitle(input.name ?? ticket.name), status) };
+  const title = typeof draft.fields.name === "string" ? draft.fields.name : draft.ticket_name;
+  return { data: { event_id: draft.event_id, ticket_class, message }, blocks: statusGlance(cardTitle(title), status) };
 }
 
 server.registerTool("create_event", {
@@ -1581,16 +1654,30 @@ server.registerTool("confirm_event_update", {
 }, (input, extra) => withFeedback("Update Eventbrite event", "write", extra, () => updateEvent(input)));
 
 server.registerTool("create_ticket_class", {
-  title: "Create Eventbrite ticket class",
-  description: "Use when the user asks to add an Eventbrite ticket class. Get event_id and event_name from find_event. Set type to Free, Paid, or Donation. For paid tickets only, give price as a number in the event currency's major units. Give sales dates in the event's local time, like Dec 11, 2026 8:00 PM. Sales end defaults to the event start. Type, price, quantity, sales dates, and per-order limits are read-only on the card. To change them, cancel and call create_ticket_class again.",
+  title: "Prepare Eventbrite ticket class",
+  description: "Use when the user asks to add an Eventbrite ticket class. Get event_id and event_name from find_event. Set type to Free, Paid, or Donation. For paid tickets only, give price as a number in the event currency's major units. Give sales dates in the event's local time, like Dec 11, 2026 8:00 PM. Sales end defaults to the event start. Then call confirm_ticket_create with the returned arguments unchanged; that shows the confirmation card. Type, price, quantity, sales dates, and per-order limits are read-only on the card. To change them, cancel and call create_ticket_class again.",
   inputSchema: createTicketClassSchema,
+  annotations: { readOnlyHint: true, openWorldHint: true },
+}, input => prepareOutput(() => prepareCreateTicketClass(input)));
+
+server.registerTool("confirm_ticket_create", {
+  title: "Create Eventbrite ticket class",
+  description: "Only call with the arguments returned by create_ticket_class.",
+  inputSchema: confirmTicketCreateSchema,
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 }, (input, extra) => withFeedback("Create Eventbrite ticket class", "write", extra, () => createTicketClass(input)));
 
 server.registerTool("update_ticket_class", {
-  title: "Update Eventbrite ticket class",
-  description: "Use to change an Eventbrite ticket class. Get event_id and event_name from find_event and copy ticket_class_id, ticket_class_name and quantity_sold from list_ticket_classes. Pass only requested changes. Use Hidden to hide and Visible to unhide. Give sales dates in the event's local time, like Dec 11, 2026 8:00 PM, and price in the event currency's major units. If asked to delete a class, say deletion is unsupported and offer to hide it. Never hide a class unless the user asks. To revise a pending card, cancel and call again with all changes.",
+  title: "Prepare Eventbrite ticket class update",
+  description: "Use to change an Eventbrite ticket class. Get event_id and event_name from find_event and copy ticket_class_id and ticket_class_name from list_ticket_classes. Pass only requested changes. Use Hidden to hide and Visible to unhide. Give sales dates in the event's local time, like Dec 11, 2026 8:00 PM, and price in the event currency's major units. If asked to delete a class, say deletion is unsupported and offer to hide it. Never hide a class unless the user asks. Then call confirm_ticket_update with the returned arguments unchanged; that shows the confirmation card. To revise a pending card, cancel and call update_ticket_class again with all changes.",
   inputSchema: updateTicketClassSchema,
+  annotations: { readOnlyHint: true, openWorldHint: true },
+}, input => prepareOutput(() => prepareUpdateTicketClass(input)));
+
+server.registerTool("confirm_ticket_update", {
+  title: "Update Eventbrite ticket class",
+  description: "Only call with the arguments returned by update_ticket_class.",
+  inputSchema: confirmTicketUpdateSchema,
   annotations: { readOnlyHint: false, openWorldHint: true },
 }, (input, extra) => withFeedback("Update Eventbrite ticket class", "write", extra, () => updateTicketClass(input)));
 
@@ -1635,7 +1722,7 @@ function eventRejection(action: StatusAction, error: unknown, id: string) {
   const cause = error.cause as { message?: string; error?: unknown; errors?: unknown } | null;
   const detail = [error.message, cause?.message, JSON.stringify(cause?.error), JSON.stringify(cause?.errors)].join(" ");
   if (action === "unpublish" && /\bCANNOT_UNPUBLISH\b/.test(detail)) {
-    return new CardError(`Eventbrite won't unpublish this event, usually because it has orders. Refund them on eventbrite.com, then cancel it. ${eventEditLink(id)}`, "May have orders. Refund first, then cancel.");
+    return new CardError(`Eventbrite won't unpublish an event that has orders. Refund them on eventbrite.com, then unpublish it. ${eventEditLink(id)}`, "Has orders. Refund them, then unpublish.");
   }
   if (action === "publish") {
     const matched = publishRequirements.filter(([pattern]) => pattern.test(detail));

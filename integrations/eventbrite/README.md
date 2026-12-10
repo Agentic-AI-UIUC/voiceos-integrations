@@ -10,7 +10,7 @@ Enter your Composio project’s `COMPOSIO_API_KEY` in VoiceOS’s Eventbrite int
 
 ## Tools
 
-VoiceOS exposes 19 tools: 15 user-facing tools and four lookup or confirmation helpers.
+VoiceOS exposes 21 tools: 15 user-facing tools and six lookup or confirmation helpers.
 
 | VoiceOS tool | Composio action | Purpose |
 | --- | --- | --- |
@@ -27,8 +27,10 @@ VoiceOS exposes 19 tools: 15 user-facing tools and four lookup or confirmation h
 | `update_event` | `EVENTBRITE_GET_EVENT` | Validate the target and prepare the update card |
 | `confirm_event_update` | `EVENTBRITE_UPDATE_EVENT` | Change selected event fields |
 | `list_ticket_classes` | `EVENTBRITE_LIST_TICKET_CLASSES` | Read ticket types, availability, and sales |
-| `create_ticket_class` | Composio proxy | Add a Free, Paid, or Donation ticket class |
-| `update_ticket_class` | Composio proxy | Edit a class, switch its type, or change visibility |
+| `create_ticket_class` | `EVENTBRITE_GET_EVENT` | Validate and prepare the ticket card with a formatted price |
+| `confirm_ticket_create` | Composio proxy | Add a Free, Paid, or Donation ticket class |
+| `update_ticket_class` | `EVENTBRITE_GET_EVENT`, `EVENTBRITE_LIST_TICKET_CLASSES` | Validate and prepare the update card with each change as before → after |
+| `confirm_ticket_update` | Composio proxy | Edit a class, switch its type, or change visibility |
 | `publish_event` | `EVENTBRITE_PUBLISH_EVENT` | Publish an event for ticket sales |
 | `unpublish_event` | `EVENTBRITE_UNPUBLISH_EVENT` | Return an event without orders to draft |
 | `cancel_event` | `EVENTBRITE_LIST_EVENT_ORDERS` | Check for orders before opening the cancel card |
