@@ -1,0 +1,14 @@
+{
+  "name": "voiceos-goodnotes",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@foliojs-fork/fontkit": "1.9.2",
+    "@modelcontextprotocol/sdk": "^1.28.0",
+    "pdfmake": "0.2.20",
+    "tsx": "^4.20.2",
+    "unpdf": "^2.1.0",
+    "zod": "^3.24.0"
+  }
+}
