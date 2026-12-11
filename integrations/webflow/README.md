@@ -1,41 +1,39 @@
 # VoiceOS Webflow integration
 
-This integration exposes exactly ten Webflow actions through Composio's `webflow` OAuth2 toolkit. The Webflow app needs `sites:read`, `sites:write`, `cms:read`, `cms:write`, `pages:read`, and `pages:write` scopes. The OAuth auth config used during development is `ac_zV4rC7Q0tOMo`; set `COMPOSIO_AUTH_CONFIG_ID` in VoiceOS Setup to use another project config.
+This integration exposes exactly ten approved Webflow actions through Composio OAuth2. The Webflow app needs `sites:read`, `sites:write`, `cms:read`, `cms:write`, `pages:read`, and `pages:write` scopes. Page updates cover title, slug, SEO, and Open Graph metadata. Webflow's primary-locale canvas DOM cannot be edited through this approved Composio action.
 
 ## Connect
 
-1. Save a Composio **project API key** in the VoiceOS `COMPOSIO_API_KEY` password preference. Never put it in the manifest or chat.
-2. Run `npm run setup` from this folder. Enter the same project key in the local password field and click **Connect**. Authorize Webflow in the new browser tab, then click **Check status** until connected.
-3. Reload this integration in VoiceOS. The connection state is stored per local install under the user's home directory, not in the repository. The `pg-test-...` Composio dashboard user is for Playground testing and is not reused.
+1. In Composio **Platform** mode, create a project API key and an enabled Webflow OAuth2 auth config in the same project. Save the API key in VoiceOS Setup. Keep it out of chat, source files, and the manifest.
+2. From the installed Webflow integration folder, run `npm run setup`. The local Connect page asks for that project API key and your Webflow OAuth auth config ID (`ac_...`). Click **Connect**, complete Webflow authorization, then click **Check status**. It also has a **Disconnect** button.
+3. Reload Webflow in VoiceOS. The OAuth connection ID and per-install Composio user ID are kept under `~/.voiceos/webflow-composio/connection.json`. Composio stores and refreshes the Webflow OAuth tokens. VoiceOS never sends the API key or OAuth tokens to the model.
 
-The setup page can also disconnect. It binds to `127.0.0.1` and checks origin and a per-launch request token. The key remains in the page's memory and is never persisted by the setup server. Composio holds Webflow OAuth tokens and refreshes them.
+If an active Webflow connected account already exists in your own Composio project, you can enter its `ca_...` ID in the optional VoiceOS Setup field. No development connected account ID is bundled in the published app. Clear this field before using a new local connection.
+
+The Connect page binds to `127.0.0.1` and checks the request origin and a per-launch token. Its API key input stays in memory and is not saved by the setup server. The API key also needs to be saved in VoiceOS Setup for tool execution. The auth config ID can be saved in VoiceOS Setup or entered on the Connect page.
+
+## Action behavior
+
+All ten actions use Composio. The five write actions execute in the foreground so VoiceOS can show a native review card and continue multi-step requests. Every write has a Cancel and Confirm action. Publish site and Delete collection item display their exact targets. VoiceOS shows a loading state while a call runs and a success or failure glance card when it finishes. VoiceOS does not expose a separate toast API to local MCP integrations.
+
+Expired or revoked authorization produces a reconnect message. Composio handles refreshable OAuth tokens. A sent write that times out reports an unknown outcome so the user can inspect Webflow before retrying.
 
 ## Verification
 
-Run `npm test`. The checks cover MCP discovery, manifest parity, native confirmations, and key setup. Live execution requires the user's project key and account; it has not been verified by offline tests. Each provider call validates input against the pinned Composio tool schema and sends a write only once. If a sent write times out, inspect Webflow before retrying.
+Run `npm run build` and `npm test`. The tests check ten-tool discovery, manifest parity, version parity, native confirmations, foreground execution, network scope, and the saved account preference. Live action evidence and selected screenshots are in [qa-screenshots](qa-screenshots/README.md). The live OAuth connection was already active during that QA run, so fresh authorization and token refresh still require a published-install QA pass.
 
-The approved page update action edits page title, slug, SEO, and Open Graph metadata through Composio. The integration rejects a schema mismatch before execution.
-
-For a quick local test, save the active connected account ID in the optional VoiceOS WEBFLOW_CONNECTED_ACCOUNT_ID field. The integration retrieves the account, checks its owner, Webflow toolkit, OAuth2 scheme, and ACTIVE status before use. Use the same Composio project for the API key and account ID. The local Connect page is preferred for each end user's own connection.
-
-## Composio project key
-
-In Composio, choose **Platform**, select the same project that owns the Webflow auth config and account, then open **Settings > API Keys > Create API Key**. For a scoped key, give **Auth configs: Read**, **Connected accounts: Read and write** (needed by the local Connect/Disconnect page), **Tools: Read**, and **Tool execution (Legacy): Write**. Save the new secret directly in VoiceOS Setup. Do not use a For You consumer key.
-
-
-## Local .env
-
-The ignored .env file has empty COMPOSIO_API_KEY and the current Webflow auth config and connected account IDs. Fill only the key, then run npm run setup:env for the local Connect page. VoiceOS does not read this repository .env file; also enter the key and account ID in the installed integration's VoiceOS Setup fields. Never copy .env into the Studio installation or a shared package.
-
-
-## Studio reopening and published install check
-
-VoiceOS Studio may regenerate a temporary Webflow folder with `@composio/core: latest` and package version `1.0.0`. That conflicts with Zod 3 and does not reflect the pinned project package. Before publishing, confirm the project `package.json` and `voiceos.integration.json` both say version `1.0.1`, and that `@composio/core` is exactly `0.28.0` and `ajv` is exactly `8.17.1`. Do not rely on a repaired temporary Studio folder persisting after reopen.
-
-After publishing and installing from the share link, run:
+After installing from the VoiceOS share link, run:
 
 ```powershell
-npm run verify:installed -- 'C:\path\to\installed\webflow-folder'
+npm run verify:installed -- 'C:\path\to\shared-integrations\<share-id>'
 ```
 
-The checker starts the installed MCP server without a Composio key, checks the ten tool names and MCP version, verifies the installed dependency versions, and checks the missing-key response. It does not execute a Webflow API call. The existing local install `webflow-manager-793b6010` passed this check. A future share-link install has not yet been checked.
+The checker starts the installed MCP server without a Composio key, compares its ten tools and version with the manifest, checks installed Composio `0.28.0` and Ajv `8.17.1`, and verifies the missing-key response. It does not make a Webflow API call.
+
+## Studio dependency issue
+
+VoiceOS Studio has generated temporary Preview packages with `@composio/core: latest` and Zod 3, which fail to install. The project package pins Composio `0.28.0`. The installed and published share-link package must be checked separately from Studio Preview. Do not treat a repaired temporary Studio folder as the published build.
+
+## Local development
+
+The ignored `.env` file may hold your own API key, auth config ID, and connected account ID for local tests. VoiceOS does not read this repository `.env` file. Never copy it into a shared package. To launch the local Connect page with values from `.env`, use `npm run setup:env`.

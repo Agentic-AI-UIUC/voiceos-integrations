@@ -17,7 +17,6 @@ var id = z.string().min(1);
 var object = z.record(z.unknown());
 var pagination = { limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).optional() };
 var VERSION = "20260826_00";
-var AUTH_CONFIG = "ac_zV4rC7Q0tOMo";
 var tools = [
   { name: "list_sites", title: "List sites", slug: "WEBFLOW_LIST_WEBFLOW_SITES", description: "Use when the user asks which Webflow sites they can access.", schema: {}, write: false, list: "sites" },
   { name: "publish_site", title: "Publish site", slug: "WEBFLOW_PUBLISH_SITE", description: "Use when the user asks to publish a specific Webflow site after reviewing the target and destination.", schema: { site_id: id, custom_domains: z.array(id).optional(), publish_to_webflow_subdomain: z.boolean().optional() }, write: true },
@@ -123,7 +122,7 @@ async function execute(tool, input, c = client()) {
   }
 }
 function createMcpServer(run = execute) {
-  const server = new McpServer({ name: "webflow", version: "1.0.1" });
+  const server = new McpServer({ name: "webflow", version: "1.0.2" });
   for (const tool of tools) server.registerTool(tool.name, {
     title: tool.title,
     description: `${tool.description} Via Composio OAuth2.`,
@@ -145,9 +144,10 @@ function createMcpServer(run = execute) {
   });
   return server;
 }
-async function connect(c = client()) {
+async function connect(authConfigInput, c = client()) {
   const state = await loadState();
-  const authConfig = process.env.COMPOSIO_AUTH_CONFIG_ID?.trim() || AUTH_CONFIG;
+  const authConfig = authConfigInput?.trim() || process.env.COMPOSIO_AUTH_CONFIG_ID?.trim();
+  if (!authConfig) throw new Error("Enter a Webflow OAuth auth config ID from your Composio project.");
   const config = await c.authConfigs.get(authConfig, requestOptions());
   if (config?.toolkit?.slug !== "webflow" || config?.authScheme !== "OAUTH2") throw new Error("Auth config is not Webflow OAuth2.");
   if (!state.user) state.user = `voiceos-webflow-${randomUUID()}`;
@@ -196,7 +196,7 @@ async function setup() {
   const { createServer } = await import("node:http");
   const { execFile } = await import("node:child_process");
   const csrf = randomUUID();
-  const page = `<!doctype html><html><meta charset="utf-8"><title>Connect Webflow</title><style>body{font:16px system-ui;max-width:560px;margin:8vh auto;padding:24px;color:#17203c}input{display:block;width:100%;padding:10px;margin:8px 0 20px}button{padding:12px;margin:6px;cursor:pointer}#status{padding:16px;background:#eef4ff}.ok{border-left:4px solid #168344}.error{border-left:4px solid #b52525}progress{width:100%}</style><h1>Connect Webflow</h1><p>Authorize Webflow through Composio. The project key stays in this page's memory and is never saved here. Also save it in VoiceOS Setup for tool calls.</p><label>Composio project API key<input id="key" type="password" autocomplete="off"></label><button id="connect">Connect</button><button id="check">Check status</button><button id="disconnect">Disconnect</button><p><a id="authorize" target="_blank" rel="noopener noreferrer" hidden>Continue to Webflow authorization</a></p><progress hidden></progress><p id="status" role="status">Ready</p><script>const csrf='${csrf}'; for(const action of ['connect','check','disconnect']) document.getElementById(action).onclick=async()=>{if(action==='disconnect'&&!confirm('Disconnect Webflow?'))return;const p=document.querySelector('progress'),s=document.getElementById('status');p.hidden=false;s.textContent='Working\u2026';try{const r=await fetch('/'+action,{method:'POST',headers:{'X-CSRF':csrf,'Content-Type':'application/json'},body:JSON.stringify({key:document.getElementById('key').value})});const data=await r.json();if(!r.ok)throw Error(data.error);s.className='ok';s.textContent=data.status||'Open the Webflow authorization link, then check status.';if(data.url){const a=document.getElementById('authorize');a.href=data.url;a.hidden=false;}}catch(e){s.className='error';s.textContent='Error: '+e.message}finally{p.hidden=true}};</script></html>`;
+  const page = `<!doctype html><html><meta charset="utf-8"><title>Connect Webflow</title><style>body{font:16px system-ui;max-width:560px;margin:8vh auto;padding:24px;color:#17203c}input{display:block;width:100%;padding:10px;margin:8px 0 20px}button{padding:12px;margin:6px;cursor:pointer}#status{padding:16px;background:#eef4ff}.ok{border-left:4px solid #168344}.error{border-left:4px solid #b52525}progress{width:100%}</style><h1>Connect Webflow</h1><p>Authorize Webflow through Composio. The project key stays in this page's memory and is never saved here. Also save it in VoiceOS Setup for tool calls.</p><label>Composio project API key<input id="key" type="password" autocomplete="off"></label><label>Webflow OAuth auth config ID<input id="authConfig" type="text" autocomplete="off" placeholder="ac_..."></label><button id="connect">Connect</button><button id="check">Check status</button><button id="disconnect">Disconnect</button><p><a id="authorize" target="_blank" rel="noopener noreferrer" hidden>Continue to Webflow authorization</a></p><progress hidden></progress><p id="status" role="status">Ready</p><script>const csrf='${csrf}'; for(const action of ['connect','check','disconnect']) document.getElementById(action).onclick=async()=>{if(action==='disconnect'&&!confirm('Disconnect Webflow?'))return;const p=document.querySelector('progress'),s=document.getElementById('status');p.hidden=false;s.textContent='Working\u2026';try{const r=await fetch('/'+action,{method:'POST',headers:{'X-CSRF':csrf,'Content-Type':'application/json'},body:JSON.stringify({key:document.getElementById('key').value,authConfig:document.getElementById('authConfig').value})});const data=await r.json();if(!r.ok)throw Error(data.error);s.className='ok';s.textContent=data.status||'Open the Webflow authorization link, then check status.';if(data.url){const a=document.getElementById('authorize');a.href=data.url;a.hidden=false;}}catch(e){s.className='error';s.textContent='Error: '+e.message}finally{p.hidden=true}};</script></html>`;
   const web = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Type", "application/json");
@@ -217,10 +217,11 @@ async function setup() {
         body += part;
         if (body.length > 4096) throw new Error("Request too large.");
       }
-      const key = JSON.parse(body).key;
+      const input = JSON.parse(body);
+      const key = input.key;
       if ((typeof key !== "string" || !key.trim()) && !process.env.COMPOSIO_API_KEY?.trim()) throw new Error("Enter your Composio project API key or set it in .env.");
       const c = client(key);
-      const data = req.url === "/connect" ? { url: await connect(c) } : req.url === "/check" ? await check(c) : await disconnect(c);
+      const data = req.url === "/connect" ? { url: await connect(input.authConfig, c) } : req.url === "/check" ? await check(c) : await disconnect(c);
       res.end(JSON.stringify(data));
     } catch (e) {
       res.writeHead(400);

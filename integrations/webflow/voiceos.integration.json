@@ -1,7 +1,7 @@
 {
     "schemaVersion":  1,
-    "id":  "com.voiceos.generated.webflow",
-    "version":  "1.0.1",
+    "id":  "com.voiceos.generated.webflow-manager",
+    "version":  "1.0.2",
     "name":  "Webflow",
     "summary":  "Manage Webflow sites, CMS items, page metadata, and publishing through Composio OAuth2.",
     "icon":  "icon.png",
@@ -26,30 +26,27 @@
                             "domains":  [
                                             "backend.composio.dev"
                                         ]
-                        },
-                        {
-                            "kind":  "background"
                         }
                     ],
     "preferences":  [
                         {
                             "name":  "COMPOSIO_API_KEY",
                             "title":  "Composio project API key",
-                            "description":  "Save your project key here. It is never sent to the model.",
+                            "description":  "Create a project API key at platform.composio.dev in Platform mode, then save it here. It is never sent to the model.",
                             "type":  "password",
                             "required":  true
                         },
                         {
                             "name":  "COMPOSIO_AUTH_CONFIG_ID",
                             "title":  "Webflow OAuth auth config ID",
-                            "description":  "Enabled Webflow OAuth2 auth config in Composio. Defaults to the verified config associated with this project.",
+                            "description":  "Your enabled Webflow OAuth2 auth config ID from the same Composio project. Required when connecting a new account.",
                             "type":  "text",
                             "required":  false
                         },
                         {
                             "name":  "WEBFLOW_CONNECTED_ACCOUNT_ID",
                             "title":  "Webflow connected account ID",
-                            "description":  "Optional active Webflow OAuth2 account ID (ca_...). The current connected account is ca_XfrgS1gl4aHi. Leave blank to use the local Connect page.",
+                            "description":  "Optional active Webflow OAuth2 connected account ID (ca_...). Leave blank to use the local Connect page.",
                             "type":  "text",
                             "required":  false
                         }
@@ -97,9 +94,6 @@
                                                        ],
                                           "additionalProperties":  false
                                       },
-                      "execution":  {
-                                        "mode":  "background"
-                                    },
                       "confirmation":  {
                                            "schemaVersion":  1,
                                            "root":  {
@@ -213,9 +207,6 @@
                                                        ],
                                           "additionalProperties":  false
                                       },
-                      "execution":  {
-                                        "mode":  "background"
-                                    },
                       "confirmation":  {
                                            "schemaVersion":  1,
                                            "root":  {
@@ -293,9 +284,6 @@
                                                        ],
                                           "additionalProperties":  false
                                       },
-                      "execution":  {
-                                        "mode":  "background"
-                                    },
                       "confirmation":  {
                                            "schemaVersion":  1,
                                            "root":  {
@@ -371,9 +359,6 @@
                                                        ],
                                           "additionalProperties":  false
                                       },
-                      "execution":  {
-                                        "mode":  "background"
-                                    },
                       "confirmation":  {
                                            "schemaVersion":  1,
                                            "root":  {
@@ -540,9 +525,6 @@
                                                        ],
                                           "additionalProperties":  false
                                       },
-                      "execution":  {
-                                        "mode":  "background"
-                                    },
                       "confirmation":  {
                                            "schemaVersion":  1,
                                            "root":  {
@@ -607,7 +589,7 @@
                        "blocks":  [
                                       {
                                           "type":  "text",
-                                          "text":  "Save your Composio project API key and active Webflow connected account ID in VoiceOS Setup, then reload the integration. For a new OAuth2 connection or disconnect, run npm run setup in this folder."
+                                          "text":  "Save your Composio project API key in VoiceOS Setup. To connect or disconnect, run npm run setup from the installed integration folder and enter your own Webflow OAuth auth config ID. Then reload VoiceOS. You can also enter an already active connected account ID in Setup."
                                       }
                                   ]
                    },

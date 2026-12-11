@@ -5,7 +5,6 @@ const object = z.record(z.unknown());
 const pagination = { limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).optional() };
 
 export const VERSION = "20260826_00";
-export const AUTH_CONFIG = "ac_zV4rC7Q0tOMo";
 export const tools = [
   { name: "list_sites", title: "List sites", slug: "WEBFLOW_LIST_WEBFLOW_SITES", description: "Use when the user asks which Webflow sites they can access.", schema: {}, write: false, list: "sites" },
   { name: "publish_site", title: "Publish site", slug: "WEBFLOW_PUBLISH_SITE", description: "Use when the user asks to publish a specific Webflow site after reviewing the target and destination.", schema: { site_id: id, custom_domains: z.array(id).optional(), publish_to_webflow_subdomain: z.boolean().optional() }, write: true },

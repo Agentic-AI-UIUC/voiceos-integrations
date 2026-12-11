@@ -13,6 +13,7 @@ test("only the ten approved Webflow actions are registered", () => {
   const server: any = createMcpServer();
   const expected = tools.map(tool => tool.name).sort();
   assert.equal(expected.length, 10);
+  assert.equal(manifest.id, "com.voiceos.generated.webflow-manager");
   assert.deepEqual(Object.keys(server._registeredTools).sort(), expected);
   assert.deepEqual(manifest.tools.map((tool: any) => tool.name).sort(), expected);
   assert.equal(approved.size, 10);
@@ -26,6 +27,7 @@ test("MCP tools/list exposes exactly the manifest tools", async () => {
   try {
     const listed = await sdk.listTools();
     assert.deepEqual(listed.tools.map(tool => tool.name).sort(), manifest.tools.map((tool: any) => tool.name).sort());
+    assert.equal(sdk.getServerVersion()?.version, manifest.version);
   } finally { await sdk.close(); await server.close(); }
 });
 
@@ -33,6 +35,7 @@ test("every write has a confirmation and no read has one", () => {
   for (const tool of tools) {
     const entry = manifest.tools.find((item: any) => item.name === tool.name);
     assert.equal(Boolean(entry.confirmation), tool.write, tool.name);
+    assert.equal(entry.execution, undefined, `${tool.name} must execute in the foreground`);
     assert.match(entry.description, /Use when the user/i);
     assert.ok(entry.description.length <= 100, `${tool.name} description exceeds VoiceOS Actions panel limit`);
     if (tool.write) {
@@ -44,6 +47,8 @@ test("every write has a confirmation and no read has one", () => {
 
 test("network scope and secret setup stay narrow", () => {
   assert.deepEqual(manifest.permissions.find((item: any) => item.kind === "network").domains, ["backend.composio.dev"]);
+  assert.equal(manifest.permissions.some((item: any) => item.kind === "background"), false);
+  assert.equal(manifest.preferences.some((item: any) => item.description.includes("ca_Xfrg")), false);
   assert.equal(manifest.preferences.find((item: any) => item.name === "COMPOSIO_API_KEY").type, "password");
 });
 
