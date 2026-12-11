@@ -1,0 +1,263 @@
+{
+  "schemaVersion": 1,
+  "id": "com.voiceos.generated.granola-composio",
+  "version": "1.0.8",
+  "name": "Granola",
+  "summary": "Ask about your Granola meetings: recent meetings, notes, transcripts and search, via Composio.",
+  "description": "Read your Granola meeting notes and transcripts by voice, list recent meetings, and ask questions across them. Runs through Composio, so the integration never handles your Granola sign-in.",
+  "supportedPlatforms": [
+    "darwin",
+    "win32"
+  ],
+  "publisher": {
+    "id": "pub_user",
+    "name": "Made in VoiceOS"
+  },
+  "runtime": {
+    "kind": "local-mcp",
+    "command": "/bin/zsh",
+    "args": [
+      "run.sh"
+    ]
+  },
+  "permissions": [
+    {
+      "kind": "network",
+      "domains": [
+        "backend.composio.dev"
+      ]
+    },
+    {
+      "kind": "notify"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "COMPOSIO_API_KEY",
+      "title": "Composio API key",
+      "description": "Composio API key (Settings, API Keys). It needs Session management (read and write), Session tool execution (write), read access to Tools, Toolkits and Auth configs, and read and write access to Connected accounts.",
+      "type": "password",
+      "required": true
+    },
+    {
+      "name": "COMPOSIO_AUTH_CONFIG_ID",
+      "title": "Auth config ID",
+      "description": "ID (ac_...) of your Granola MCP auth config in the Composio dashboard, set to Dynamic Client Registration.",
+      "type": "text",
+      "required": true
+    }
+  ],
+  "tools": [
+    {
+      "name": "list_recent_meetings",
+      "title": "List recent meetings",
+      "description": "List your recent Granola meetings with their dates and participants (last 30 days by default).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "time_range": {
+            "type": "string",
+            "enum": [
+              "this_week",
+              "last_week",
+              "last_30_days",
+              "custom"
+            ],
+            "description": "this_week, last_week, last_30_days (default) or custom. Custom needs start_date and end_date."
+          },
+          "start_date": {
+            "type": "string",
+            "description": "First day of a custom range, as YYYY-MM-DD"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day of a custom range, as YYYY-MM-DD"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "Most meetings to return, 1-20 (default 10)"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_meeting_notes",
+      "title": "Get meeting notes",
+      "description": "Read a Granola meeting's AI summary, your own notes and who attended.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "meeting_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 10,
+            "description": "Granola meeting IDs (UUIDs) from list_recent_meetings or search_meetings, up to 10"
+          }
+        },
+        "required": [
+          "meeting_ids"
+        ]
+      }
+    },
+    {
+      "name": "get_transcript",
+      "title": "Get transcript",
+      "description": "Get the word-for-word transcript of a Granola meeting.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "meeting_id": {
+            "type": "string",
+            "description": "Granola meeting ID (UUID) from list_recent_meetings or search_meetings"
+          }
+        },
+        "required": [
+          "meeting_id"
+        ]
+      }
+    },
+    {
+      "name": "search_meetings",
+      "title": "Search meetings",
+      "description": "Search your Granola meetings by topic, person or keyword and see the best matches.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "What the meetings were about, in the user's words"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "connect_account",
+      "title": "Connect Granola",
+      "description": "Sign in to Granola in your browser to connect it to VoiceOS.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Connect your Granola account?",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Granola's sign-in opens in your browser. If you're already connected, this only checks the connection.",
+                  "color": "muted"
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Connect",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "uiCallable": true
+    },
+    {
+      "name": "connection_status",
+      "title": "Granola account",
+      "description": "Show whether Granola is connected, with Connect, Disconnect and Refresh buttons.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "uiCallable": true
+    },
+    {
+      "name": "disconnect_account",
+      "title": "Disconnect Granola",
+      "description": "Disconnect your Granola account from VoiceOS. Nothing in Granola changes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "uiCallable": true,
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Disconnect Granola?",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "VoiceOS will lose access to your Granola meetings until you connect again.",
+                  "color": "muted"
+                },
+                {
+                  "type": "text",
+                  "text": "Your notes and transcripts in Granola stay as they are.",
+                  "color": "muted"
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Disconnect",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "icon": "icon.png",
+  "setupGuide": {
+    "title": "Granola account",
+    "blocks": [
+      {
+        "type": "text",
+        "text": "Save your setup fields. Say \u201cconnect Granola\u201d to sign in from your browser, \u201cshow my Granola connection\u201d for Connect and Disconnect controls, or \u201cdisconnect Granola\u201d to unlink your account."
+      }
+    ]
+  }
+}
