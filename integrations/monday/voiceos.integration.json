@@ -1,0 +1,1707 @@
+{
+  "schemaVersion": 1,
+  "id": "com.voiceos.generated.composio-monday",
+  "version": "1.0.2",
+  "name": "Monday.com",
+  "summary": "Connect Monday.com and read or create boards, items, and comments through Composio OAuth.",
+  "description": "Link Monday.com, browse boards/items, create items/boards/comments, and update item columns through Composio. Board and item actions show progress and result cards. Desktop notifications are used for Monday.com connection results.",
+  "icon": "icon.svg",
+  "categories": ["Productivity"],
+  "supportedPlatforms": ["darwin", "win32"],
+  "publisher": { "id": "pub_user", "name": "Made in VoiceOS" },
+  "runtime": { "kind": "local-mcp", "command": "/bin/zsh", "args": ["run.sh"] },
+  "permissions": [
+    { "kind": "network", "domains": ["backend.composio.dev"] },
+    { "kind": "background" },
+    { "kind": "notify" }
+  ],
+  "preferences": [
+    {
+      "name": "COMPOSIO_API_KEY",
+      "visibility": "agent",
+      "title": "Composio API key (temporary, for testing)",
+      "description": "Temporary field for testing; it will be removed before release.",
+      "type": "password",
+      "required": true
+    },
+    {
+      "name": "MONDAY_AUTH_CONFIG_ID",
+      "visibility": "agent",
+      "title": "Your own Monday app (advanced, optional)",
+      "description": "Advanced: only works with an auth config from the same Composio project as the API key above. Leave blank to use Composio's Monday app.",
+      "type": "text",
+      "required": false
+    }
+  ],
+  "setupGuide": {
+    "title": "Connect Monday.com",
+    "blocks": [
+      { "type": "text", "text": "Save your Composio API key, then say ‘connect me to Monday.com’ to authorize in your browser. Say ‘disconnect Monday.com’ to unlink this installation. Connecting again verifies an existing active connection." },
+      { "type": "text", "text": "The first Connect shows the one-time admin install step for your Monday account. Once connected, ask to list your Monday boards or read items from a board." }
+    ]
+  },
+  "tools": [
+    {
+      "name": "connect_account",
+      "visibility": "agent",
+      "title": "Connect Monday.com",
+      "description": "Connect your Monday.com account in the browser, or verify the saved connection.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "execution": { "mode": "sync", "estimatedDurationMs": 5000 },
+      "uiCallable": true,
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Connect Monday.com",
+          "children": [
+            { "type": "text", "text": "Continue in your browser to link Monday.com through Composio. I'll let you know when it's connected.", "color": "muted" },
+            { "type": "text", "text": "First time connecting this Monday.com account? An admin needs to install the app once. The next step shows how.", "variant": "subtitle", "color": "default" }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Continue", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "connection_status",
+      "visibility": "agent",
+      "title": "Monday.com account",
+      "description": "Show whether your Monday.com account is connected.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "before_connect": { "type": "boolean", "description": "True only for the check right before connect_account." }
+        },
+        "additionalProperties": false
+      },
+      "uiCallable": true
+    },
+    {
+      "name": "disconnect_account",
+      "visibility": "agent",
+      "title": "Disconnect Monday.com",
+      "description": "Unlink Monday.com from VoiceOS. Boards, items, and users are not deleted.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "execution": { "mode": "sync", "estimatedDurationMs": 5000 },
+      "uiCallable": true,
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Disconnect Monday.com",
+          "children": [
+            { "type": "text", "text": "Disconnect this installation's saved Monday.com account. You can reconnect later.", "color": "muted" },
+            { "type": "text", "text": "Your boards, items, comments, and board memberships will remain.", "color": "muted" }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Disconnect Monday.com", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "get_boards",
+      "title": "Get Monday.com boards",
+      "description": "Find your Monday.com boards by ID, workspace, state, or visibility.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": { "type": "array", "items": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 }, "minItems": 1, "maxItems": 100 },
+          "page": { "type": "integer", "exclusiveMinimum": 0 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+          "state": { "type": "string", "enum": ["active", "archived", "deleted", "all"] },
+          "board_kind": { "type": "string", "enum": ["private", "public", "share"] },
+          "workspace_ids": { "type": "array", "items": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 }, "minItems": 1, "maxItems": 100 }
+        },
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": { "mode": "sync", "estimatedDurationMs": 5000 }
+    },
+    {
+      "name": "get_items",
+      "title": "Get Monday.com items",
+      "description": "List the items on a Monday.com board.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": { "type": "array", "items": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 }, "minItems": 1, "maxItems": 100 },
+          "board_id": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 },
+          "board_name": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Board name supplied by the user. Use it by itself to find the board, or alongside a verified board ID or cursor for display." },
+          "cursor": { "type": "string", "minLength": 1 },
+          "group_id": { "type": "string", "minLength": 1 },
+          "page": { "type": "integer", "exclusiveMinimum": 0 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+          "newest_first": { "type": "boolean" },
+          "exclude_nonactive": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": { "mode": "sync", "estimatedDurationMs": 5000 }
+    },
+    {
+      "name": "prepare_create_item",
+      "visibility": "agent",
+      "title": "Prepare item creation (internal)",
+      "description": "Prepare a new Monday.com item for review before it is created.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "board_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "board_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "item_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "group_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "column_values": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            ]
+          },
+          "replaces_draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revises_item_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      }
+    },
+    {
+      "name": "create_item",
+      "title": "Create Monday.com item",
+      "description": "Create a Monday.com item after you approve the card.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "group_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "board": {
+                "type": "string",
+                "minLength": 1
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1
+              },
+              "column_summary": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "board",
+              "group"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "draft_id",
+          "item_name",
+          "group_id",
+          "preview"
+        ],
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Create item",
+          "children": [
+            {
+              "type": "textField",
+              "bind": "{{item_name}}",
+              "label": "Item name",
+              "required": true
+            },
+            {
+              "type": "keyValue",
+              "rows": [
+                {
+                  "label": "Board",
+                  "value": "{{preview.board}}"
+                },
+                {
+                  "label": "Group",
+                  "value": "{{preview.group}}"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "{{preview.column_summary}}",
+              "visibleIf": "{{preview.column_summary}}"
+            },
+            {
+              "type": "text",
+              "text": "To change the destination, say or type “change the board to …” or “use the … group.”",
+              "color": "muted"
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Create item",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "prepare_update_item",
+      "visibility": "agent",
+      "title": "Prepare item update (internal)",
+      "description": "Prepare changes to a Monday.com item, or a move to another group, for review.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "board_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "item_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "board_name": { "type": "string", "minLength": 1 },
+          "item_name": { "type": "string", "minLength": 1 },
+          "column_values": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            ]
+          },
+          "destination_group": {
+            "anyOf": [
+              { "type": "string", "minLength": 1 },
+              { "type": "null" }
+            ]
+          },
+          "replaces_draft_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      }
+    },
+    {
+      "name": "update_item_values",
+      "title": "Update Monday.com item values",
+      "description": "Update a Monday.com item's values or group after you approve the card.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "board": {
+                "type": "string"
+              },
+              "item": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "before": {
+                      "type": "string"
+                    },
+                    "after": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "before",
+                    "after"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "change_summary": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "board",
+              "item",
+              "changes",
+              "change_summary"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "draft_id",
+          "preview"
+        ],
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "background",
+        "estimatedDurationMs": 5000
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Update item",
+          "children": [
+            {
+              "type": "keyValue",
+              "rows": [
+                {
+                  "label": "Item",
+                  "value": "{{preview.item}}"
+                },
+                {
+                  "label": "Board",
+                  "value": "{{preview.board}}"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "{{preview.change_summary}}"
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Save changes",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "get_comments",
+      "title": "Get Monday.com updates",
+      "description": "Read updates, comments, and replies on Monday.com items.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "item_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "group_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "board_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "board_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "item_choices_offset": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "page": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      },
+      "visibility": "agent"
+    },
+    {
+      "name": "prepare_comment",
+      "title": "Prepare update or comment (internal)",
+      "description": "Prepare a Monday.com update to post, reply to, edit, or delete.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "item_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "group_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "board_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "board_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "create",
+              "edit",
+              "delete"
+            ]
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 46000,
+            "pattern": "\\S"
+          },
+          "comment_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "comment_text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "latest": {
+            "type": "boolean",
+            "const": true
+          },
+          "replaces_draft_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      },
+      "visibility": "agent"
+    },
+    {
+      "name": "create_comment",
+      "title": "Post Monday.com update",
+      "description": "Post a Monday.com update or reply after you approve the card.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item": {
+            "type": "string",
+            "minLength": 1
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 46000,
+            "pattern": "\\S"
+          },
+          "parent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft_id",
+          "item",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Post update",
+          "children": [
+            {
+              "type": "keyValue",
+              "rows": [
+                {
+                  "label": "Item",
+                  "value": "{{item}}"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "Replying to\n{{parent}}",
+              "visibleIf": "{{parent}}"
+            },
+            {
+              "type": "textField",
+              "bind": "{{body}}",
+              "label": "Update text",
+              "multiline": true,
+              "required": true
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Post update",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "edit_comment",
+      "title": "Edit Monday.com update",
+      "description": "Edit one of your Monday.com updates after you approve the card.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item": {
+            "type": "string",
+            "minLength": 1
+          },
+          "old_body": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 46000,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "draft_id",
+          "item",
+          "old_body",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Edit update",
+          "children": [
+            {
+              "type": "keyValue",
+              "rows": [
+                {
+                  "label": "Item",
+                  "value": "{{item}}"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "Original\n{{old_body}}"
+            },
+            {
+              "type": "textField",
+              "bind": "{{body}}",
+              "label": "Revised update",
+              "multiline": true,
+              "required": true
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Edit update",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "delete_comment",
+      "title": "Delete Monday.com update",
+      "description": "Delete one of your Monday.com updates after you approve the card.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item": {
+            "type": "string",
+            "minLength": 1
+          },
+          "old_body": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reply_warning": {
+            "type": "string"
+          },
+          "posted_date": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "draft_id",
+          "item",
+          "old_body",
+          "author"
+        ],
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Delete update",
+          "children": [
+            {
+              "type": "keyValue",
+              "rows": [
+                {
+                  "label": "Item",
+                  "value": "{{item}}"
+                },
+                {
+                  "label": "Author",
+                  "value": "{{author}}"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "Posted {{posted_date}}",
+              "visibleIf": "{{posted_date}}",
+              "color": "muted"
+            },
+            {
+              "type": "text",
+              "text": "{{old_body}}"
+            },
+            {
+              "type": "text",
+              "text": "This permanently deletes the update from Monday.com.",
+              "color": "danger"
+            },
+            {
+              "type": "text",
+              "text": "{{reply_warning}}",
+              "visibleIf": "{{reply_warning}}",
+              "color": "danger"
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Delete update",
+                  "role": "confirm",
+                  "color": "danger"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "prepare_create_board",
+      "visibility": "agent",
+      "title": "Prepare board creation (internal)",
+      "description": "Prepare a new Monday.com board for review before it is created.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "board_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "board_kind": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private",
+              "share"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replaces_draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item_follow_up": {
+            "type": "string",
+            "enum": [
+              "prepare_confirmation",
+              "ask_name",
+              "none"
+            ]
+          },
+          "follow_up_item_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      }
+    },
+    {
+      "name": "create_board",
+      "title": "Create Monday.com board",
+      "description": "Create a Monday.com board after you approve the card.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "board_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "board_kind": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private",
+              "share"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workspace_notice": {
+            "type": "string"
+          },
+          "submission_error": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "board_name",
+          "draft_id",
+          "workspace"
+        ],
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Create board",
+          "children": [
+            {
+              "type": "text",
+              "text": "{{submission_error}}",
+              "visibleIf": "{{submission_error}}",
+              "color": "danger"
+            },
+            {
+              "type": "textField",
+              "bind": "{{board_name}}",
+              "label": "Board name",
+              "required": true
+            },
+            {
+              "type": "textField",
+              "bind": "{{description}}",
+              "label": "Description",
+              "multiline": true
+            },
+            {
+              "type": "select",
+              "bind": "{{board_kind}}",
+              "label": "Visibility",
+              "options": [
+                {
+                  "value": "public",
+                  "label": "Public"
+                },
+                {
+                  "value": "private",
+                  "label": "Private"
+                },
+                {
+                  "value": "share",
+                  "label": "Shareable"
+                }
+              ]
+            },
+            {
+              "type": "keyValue",
+              "rows": [
+                {
+                  "label": "Workspace",
+                  "value": "{{workspace}}"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "{{workspace_notice}}",
+              "visibleIf": "{{workspace_notice}}",
+              "color": "muted"
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Create board",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "prepare_create_group",
+      "visibility": "agent",
+      "title": "Prepare group creation (internal)",
+      "description": "Prepare a new group on a Monday.com board for review.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "board_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "board_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "group_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "position": {
+            "type": "object",
+            "properties": {
+              "placement": {
+                "type": "string",
+                "enum": [
+                  "top",
+                  "bottom",
+                  "before",
+                  "after"
+                ]
+              },
+              "reference_group": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "placement"
+            ],
+            "additionalProperties": false
+          },
+          "replaces_draft_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      }
+    },
+    {
+      "name": "create_group",
+      "title": "Create Monday.com group",
+      "description": "Create a group on a Monday.com board after you approve the card.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "group_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "position": {
+            "type": "string",
+            "minLength": 1
+          },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "board": {
+                "type": "string",
+                "minLength": 1
+              },
+              "position_label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "edit_position": {
+                "type": "boolean",
+                "const": true
+              },
+              "notice": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "board"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "draft_id",
+          "group_name",
+          "position",
+          "preview"
+        ],
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Create group",
+          "children": [
+            {
+              "type": "textField",
+              "bind": "{{group_name}}",
+              "label": "Name",
+              "required": true
+            },
+            {
+              "type": "keyValue",
+              "rows": [
+                {
+                  "label": "Board",
+                  "value": "{{preview.board}}"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "bind": "{{position}}",
+              "label": "Position",
+              "options": [
+                {
+                  "value": "bottom",
+                  "label": "Bottom of board"
+                },
+                {
+                  "value": "top",
+                  "label": "Top of board"
+                }
+              ],
+              "visibleIf": "{{preview.edit_position}}"
+            },
+            {
+              "type": "text",
+              "text": "{{preview.position_label}}",
+              "visibleIf": "{{preview.position_label}}"
+            },
+            {
+              "type": "text",
+              "text": "{{preview.notice}}",
+              "visibleIf": "{{preview.notice}}",
+              "color": "warning"
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Create group",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "prepare_archive_board",
+      "visibility": "agent",
+      "title": "Prepare board archive (internal)",
+      "description": "Find the Monday.com board to archive and prepare it for review.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "board_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "board_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "replaces_draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revises_board_name": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      }
+    },
+    {
+      "name": "archive_board",
+      "title": "Archive Monday.com board",
+      "description": "Archive a Monday.com board after you approve the card.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "board_choice": {
+            "type": "string",
+            "minLength": 1
+          },
+          "board_label": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "draft_id",
+          "board_choice",
+          "board_label"
+        ],
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Archive board",
+          "children": [
+            {
+              "type": "keyValue",
+              "rows": [
+                {
+                  "label": "Board",
+                  "value": "{{board_label}}"
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Archive board",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "prepare_delete_board",
+      "visibility": "agent",
+      "title": "Prepare board deletion (internal)",
+      "description": "Find the Monday.com board to delete and prepare it for review.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "board_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "board_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "replaces_draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revises_board_name": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      }
+    },
+    {
+      "name": "delete_board",
+      "title": "Delete Monday.com board",
+      "description": "Move a Monday.com board to Trash after you approve the card. It can be restored for 30 days.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "board_choice": {
+            "type": "string",
+            "minLength": 1
+          },
+          "board_label": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "draft_id",
+          "board_choice",
+          "board_label"
+        ],
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Delete board",
+          "children": [
+            {
+              "type": "keyValue",
+              "rows": [
+                {
+                  "label": "Board",
+                  "value": "{{board_label}}"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "Move {{board_label}} to Monday.com Trash. It can be recovered for 30 days.",
+              "color": "muted"
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Delete board",
+                  "role": "confirm",
+                  "color": "danger"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "list_board_members",
+      "title": "List Monday.com board members",
+      "description": "List the owners and subscribers of a Monday.com board.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "board_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "workspace_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "board_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "board_name"
+        ],
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      }
+    },
+    {
+      "name": "prepare_manage_users",
+      "title": "Prepare board membership change (internal)",
+      "description": "Prepare adding or removing people on a Monday.com board for review.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "board_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "workspace_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "board_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "add",
+              "remove"
+            ]
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "person": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 320
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "subscriber",
+                    "owner"
+                  ]
+                }
+              },
+              "required": [
+                "person"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "replaces_draft_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "board_name",
+          "operation",
+          "people"
+        ],
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      },
+      "visibility": "agent"
+    },
+    {
+      "name": "manage_users",
+      "title": "Manage Monday.com board members",
+      "description": "Add or remove people on a Monday.com board after you approve the card.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "add",
+              "remove"
+            ]
+          },
+          "board": {
+            "type": "string",
+            "minLength": 1
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "email": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "subscriber",
+                    "owner"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "email",
+                "role"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "maxItems": 2
+          },
+          "people_summary": {
+            "type": "string",
+            "minLength": 1
+          },
+          "warnings_summary": {
+            "type": "string"
+          },
+          "self_removal_warning": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "draft_id",
+          "operation",
+          "board",
+          "people",
+          "warnings",
+          "people_summary",
+          "warnings_summary"
+        ],
+        "additionalProperties": false
+      },
+      "uiCallable": true,
+      "execution": {
+        "mode": "sync",
+        "estimatedDurationMs": 5000
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Manage board members",
+          "children": [
+            {
+              "type": "keyValue",
+              "rows": [
+                {
+                  "label": "Board",
+                  "value": "{{board}}"
+                },
+                {
+                  "label": "Action",
+                  "value": "{{operation}}"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "{{people_summary}}"
+            },
+            {
+              "type": "text",
+              "text": "{{warnings_summary}}",
+              "visibleIf": "{{warnings_summary}}",
+              "color": "warning"
+            },
+            {
+              "type": "text",
+              "text": "{{self_removal_warning}}",
+              "visibleIf": "{{self_removal_warning}}",
+              "color": "danger"
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Apply change",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
