@@ -17,4 +17,4 @@ I requested an upload of the existing local file `~/Documents/VoiceOS Dropbox ov
 
 ## Release verification
 
-VoiceOS displayed Published for v2.0.29 at https://api.voiceos.com/integration-share/sP1smIT5hsor/page. The shared installation on this computer still contains v2.0.28. Pending: update or reinstall from the share link, then run `node scripts/verify-installed.mjs C:\Users\prera\AppData\Roaming\VoiceOS\shared-integrations\sP1smIT5hsor`. Studio Preview dependency output is not evidence of the published package.
+VoiceOS displayed Published for v2.0.29 at https://api.voiceos.com/integration-share/sP1smIT5hsor/page. After updating from the share link, the installed shared package and manifest both reported v2.0.29. `node scripts/verify-installed.mjs C:\Users\prera\AppData\Roaming\VoiceOS\shared-integrations\sP1smIT5hsor` passed: exact dependency pins (`@composio/core`, `ajv`, `mammoth`, `yauzl`), portable startup, 14 Dropbox actions plus three account tools, fallback setup, and missing-key handling. Studio Preview dependency output was not used as publication evidence.
