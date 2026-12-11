@@ -15,7 +15,7 @@ Tested on December 8, 2026 with the disposable **VoiceOS Webflow QA Test** site 
 | Get page content | Returned the Home page DOM response with an empty nodes array, as expected for the blank test site |
 | Update page content | Updated the Home page SEO title and description |
 
-VoiceOS Studio discovered ten tools. A live publish request displayed its confirmation card with the correct site ID and staging destination. Cancel displayed �Okay, I've cancelled that.� A later VoiceOS publish displayed a success card and its completion was checked through a fresh Composio site read.
+VoiceOS Studio discovered ten tools. A live publish request displayed its confirmation card with the correct site ID and staging destination. Cancel displayed ï¿½Okay, I've cancelled that.ï¿½ A later VoiceOS publish displayed a success card and its completion was checked through a fresh Composio site read.
 
 - [Integration card](webflow-integration-card.png)
 - [Publish confirmation](publish-confirmation.png)
@@ -29,7 +29,7 @@ Remaining limits of this QA run: OAuth connection was already active, so token e
 
 ## VoiceOS Preview continuation
 
-In the VoiceOS Preview on December 8, 2026, `list_collections`, `get_collection`, `list_pages`, `get_page_content`, `create_collection_item`, `update_collection_item`, and `delete_collection_item` produced successful cards. The draft item created for Preview was updated and then deleted. The delete review card displayed the exact collection and item IDs. Cancel displayed �Okay, I've cancelled that.� A second delete request was confirmed and returned `deleted: true` in Builder logs.
+In the VoiceOS Preview on December 8, 2026, `list_collections`, `get_collection`, `list_pages`, `get_page_content`, `create_collection_item`, `update_collection_item`, and `delete_collection_item` produced successful cards. The draft item created for Preview was updated and then deleted. The delete review card displayed the exact collection and item IDs. Cancel displayed ï¿½Okay, I've cancelled that.ï¿½ A second delete request was confirmed and returned `deleted: true` in Builder logs.
 
 `update_page_content` initially had a VoiceOS agent routing issue. Two Preview prompts to change the Home page SEO description led the agent to say it had no page SEO tool, and Builder logs showed no action call. I clarified the tool descriptions in the MCP server and manifest, refreshed the stale cached VoiceOS manifest, and opened a fresh Studio Preview session. The same SEO request then displayed a review card with the page ID and `seo.description`. Confirming it completed with a success card. All ten approved tools have now run successfully through VoiceOS Preview or the prior direct Composio live tests.
 
@@ -37,4 +37,10 @@ Studio generated a fresh runtime copy with `@composio/core: latest` and Zod 3, w
 
 ## Version 1.0.2 publication changes
 
-The live action screenshots above were captured on 1.0.1. Version 1.0.2 retains the same ten Composio actions and confirmation cards. It removes background execution from all write actions, removes the test connected account ID and project-specific auth config fallback from shared setup, and adds an auth config field to the local OAuth Connect page. These changes require a fresh shared-install smoke test after publishing. VoiceOS provides success and failure cards rather than a separate toast API.
+The live action screenshots above were captured on 1.0.1. Version 1.0.2 retains the same ten Composio actions and confirmation cards. It removes background execution from all write actions, removes the test connected account ID and project-specific auth config fallback from shared setup, and adds an auth config field to the local OAuth Connect page. VoiceOS provides success and failure cards rather than a separate toast API.
+
+## Published 1.0.2 verification
+
+Share link: https://api.voiceos.com/integration-share/2fB-M7Lzgwzh/page
+
+A fresh VoiceOS share-link install on December 10, 2026 showed Webflow 1.0.2 with ten actions. The installed package resolved @composio/core 0.28.0 and Ajv 8.17.1. The verify-installed.mjs check passed, including MCP discovery of only the ten approved tools and the missing-key response. The published package included no .env file or project-specific connected account ID. This install check did not repeat live OAuth authorization or write calls.
