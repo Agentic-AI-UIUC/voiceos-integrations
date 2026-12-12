@@ -38,6 +38,7 @@ export const IDS = {
   // Only GET_MEETINGS and word-match searches return these, so other results stay the same.
   manualNote: "not_3manualnote33a",
   blankNote: "not_3blanknote333a",
+  linkedNote: "not_3linkednote33a",
 };
 const NOTE_URL = (id: string) => `https://notes.granola.ai/d/${id}?utm_source=mcp`;
 
@@ -96,6 +97,15 @@ const notesOnly: Fixture[] = [
     notes: "",
     summary: "No summary",
   },
+  // Granola writes summaries in Markdown and links domain names it sees.
+  {
+    id: IDS.linkedNote,
+    title: "Tooling review",
+    at: "2026-12-03T11:00:00.000-06:00",
+    people: "Shah, Priya (note creator) from Acme (priya@example.com)",
+    notes: "",
+    summary: "# Decisions\n\n- **Owner:** Priya\n- Move the board to [monday.com](<http://monday.com>)",
+  },
 ];
 
 // search_meetings, the December 2026 format: the link once as url_template on <meetings_data>, no
@@ -149,9 +159,13 @@ function searchMeetings(args: Record<string, any>): Response {
     // Ranked by relevance, not date: here, the fixtures' order. Matches whole words of 4+ letters.
     const words = String(args.query).toLowerCase().match(/[a-z]{4,}/g) ?? [];
     found = [...meetings, ...notesOnly].flatMap((m) => {
-      const lines = [m.title, ...m.summary.split("\n"), ...m.notes.split("\n")];
-      const line = lines.find((l) => words.some((w) => new RegExp(`\\b${w}\\b`, "i").test(l)));
-      return line ? [{ ...m, match: line.replace(/^[-#\s]+/, "") }] : [];
+      // Like Granola's, an excerpt is a raw slice of the Markdown ending at the hit: a heading and a
+      // bullet above it come along.
+      for (const lines of [[m.title], m.summary.split("\n"), m.notes.split("\n")]) {
+        const i = lines.findIndex((l) => words.some((w) => new RegExp(`\\b${w}\\b`, "i").test(l)));
+        if (i >= 0) return [{ ...m, match: lines.slice(Math.max(0, i - 2), i + 1).join("\n") }];
+      }
+      return [];
     });
     // Semantic hits come without an excerpt: here, action-item questions match meetings with next steps.
     if (/action|to-?do|task/i.test(args.query)) {
