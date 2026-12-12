@@ -364,6 +364,17 @@ describe("connected account", () => {
     expect(r.html).toContain("The search bug is fixed.");
   });
 
+  // QA's Dec 10 report (#80): the label and the meeting title sat on top of each other.
+  test("the Meeting notes and Transcript headers space the label, title and first row apart", async () => {
+    const notes = await run(server, "get_meeting_notes", { meeting_ids: [IDS.planning] });
+    const transcript = await run(server, "get_transcript", { meeting_id: IDS.standup });
+    for (const r of [notes, transcript]) {
+      expect(r.html).toContain(".k-wrap{padding:16px 15px 14px;");
+      expect(r.html).toMatch(/\.k-hd-sub\{[^}]*margin-top:4px;margin-bottom:4px;/);
+      expect(r.html).not.toContain("margin-top:-4px");
+    }
+  });
+
   test("get_transcript cuts a very long transcript short and says so", async () => {
     const r = await run(server, "get_transcript", { meeting_id: IDS.longTalk });
     expect(r.body.transcript.length).toBe(30_000);
