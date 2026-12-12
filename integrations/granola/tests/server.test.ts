@@ -332,6 +332,18 @@ describe("connected account", () => {
     expect(r.html).not.toContain("With ");
   });
 
+  test("get_meeting_notes shows a manual note's text while Granola is still recording it", async () => {
+    const r = await run(server, "get_meeting_notes", { meeting_ids: [IDS.recordingNote] });
+    expect(r.isError).toBe(false);
+    expect(r.body.meetings[0]).toMatchObject({ summary: "", private_notes: "- testing for QA\n- typed text no AI summary" });
+    expect(r.html).toContain("testing for QA");
+    expect(r.html).toContain("typed text no AI summary");
+    for (const placeholder of ["No summary", "still being recorded", "get_meetings"]) {
+      expect(r.html).not.toContain(placeholder);
+      expect(r.text).not.toContain(placeholder);
+    }
+  });
+
   test("search_meetings gives the agent no placeholder summary for a manual note", async () => {
     const r = await run(server, "search_meetings", { query: "venue badges" });
     expect(r.isError).toBe(false);
