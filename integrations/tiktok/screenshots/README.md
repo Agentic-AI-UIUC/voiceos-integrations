@@ -1,8 +1,18 @@
 # TikTok integration: screenshots
 
-Real screenshots of the TikTok integration (1.2.1) running inside VoiceOS 0.1.40 on macOS. Other apps were hidden at the moment of capture, so the desktop wallpaper shows behind the notch. Each PNG is a macOS `screencapture` of the main display, cropped only: the wallpaper margin is the same on the left, right and bottom. Nothing is drawn on or composited. The GIFs are real screen recordings of the same crop at full Retina size, for the cards that move (video loops and photo stacks).
+Real screenshots of the TikTok integration (1.2.1) running inside VoiceOS 0.1.40 on macOS; the three under "After QA" are 1.4.1 on VoiceOS 0.1.45. Other apps were hidden at the moment of capture, so the desktop wallpaper shows behind the notch. Each PNG is a macOS `screencapture` of the main display, cropped only: the wallpaper margin is the same on the left, right and bottom. Nothing is drawn on or composited. The GIFs are real screen recordings of the same crop at full Retina size, for the cards that move (video loops and photo stacks).
 
 Every turn was a real prompt typed to the VoiceOS agent. Every write was approved by clicking the card's own button. The account is a fresh TikTok account, **Juicy Drama 🍓 (@rabs.cats)**, connected through Composio with the VoiceOS TikTok developer app (sandbox). Direct-post and draft captures were made while the account was private, since this developer app is unaudited. Afterwards the owner approved switching the account and all three existing posts to public; screenshots 12, 13 and 21 show the live public reads. The API still cannot publish publicly before the audit. The videos are AI-made fruit soap operas, generated with Higgsfield (Seedance 2.0) and labeled AI-generated on TikTok.
+
+## After QA (1.4.1)
+
+Taken on December 11, 2026 for the review of that day. Each prompt was put in the agent's own text box by script and sent with the box's Enter handler, since synthetic key presses didn't reach the notch; the agent turn, the tool calls and the cards that follow are VoiceOS's own. The "Seat 38A" pill next to the notch is a flight Live Activity that was on screen, left as it was. The account was switched to private for 25 and 26 and back to public afterwards. A first run of 25 without the prompt's last sentence opened the card on Friends: the agent filled in an audience the user hadn't named (see `handoff.md`).
+
+| # | Title | Caption |
+|---|---|---|
+| 24 | **Public account: a message, not a Post card** ([png](24-public-account-message.png)) | "Post my 5-second clip from the TikTok QA folder in Movies to TikTok." while @rabs.cats is public. `find_recent_videos` finds the clip, then `query_creator_info` returns "Private account needed" with no `post_token`, so no Post card opens. |
+| 25 | **Post card: audience not chosen yet** ([png](25-post-card-choose-audience.png)) | With @rabs.cats switched to private: “Post my 5-second clip from the TikTok QA folder in Movies to TikTok with the caption "QA check". I'll pick who can see it on the card.” `publish_video` opens its card with "Who can see it" on "Choose who can see it". |
+| 26 | **Post stays off, and the card says why** ([png](26-post-card-post-off.png)) | The same card scrolled down: the note "Post turns on once you choose who can see it", the interaction switches, and Post dimmed next to Cancel. Cancel was clicked; nothing was posted. |
 
 ## Videos
 
