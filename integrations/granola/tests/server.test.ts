@@ -301,6 +301,34 @@ describe("connected account", () => {
     expect(r.html).toContain("Ship the beta on Dec 1");
   });
 
+  // QA's Dec 10 bug (#79): a "New note" with text but no AI summary showed only "No summary".
+  test("get_meeting_notes shows a manual note's own text and attendees when Granola has no summary", async () => {
+    const r = await run(server, "get_meeting_notes", { meeting_ids: [IDS.manualNote] });
+    expect(r.isError).toBe(false);
+    expect(r.body.meetings[0]).toMatchObject({ summary: "", private_notes: "Pick up the venue badges\n- Book the caterer" });
+    expect(r.html).toContain("Pick up the venue badges");
+    expect(r.html).toContain("Book the caterer");
+    expect(r.html).toContain("With Alex Kim");
+    expect(r.html).not.toContain("No summary");
+    expect(r.html).not.toContain("Priya");
+  });
+
+  test("get_meeting_notes says a manual note with no text has no notes yet", async () => {
+    const r = await run(server, "get_meeting_notes", { meeting_ids: [IDS.blankNote] });
+    expect(r.isError).toBe(false);
+    expect(r.body.meetings[0]).toMatchObject({ summary: "", private_notes: "" });
+    expect(r.html).toContain("This meeting has no notes yet.");
+    expect(r.html).not.toContain("No summary");
+    expect(r.html).not.toContain("With ");
+  });
+
+  test("search_meetings gives the agent no placeholder summary for a manual note", async () => {
+    const r = await run(server, "search_meetings", { query: "venue badges" });
+    expect(r.isError).toBe(false);
+    expect(r.body.meetings[0]).toMatchObject({ id: IDS.manualNote, summary: "", private_notes: "Pick up the venue badges\n- Book the caterer" });
+    expect(r.text).not.toContain("No summary");
+  });
+
   test("get_meeting_notes lists the IDs Granola didn't find alongside the ones it did", async () => {
     const r = await run(server, "get_meeting_notes", { meeting_ids: [IDS.standup, IDS.unknown] });
     expect(r.isError).toBe(false);

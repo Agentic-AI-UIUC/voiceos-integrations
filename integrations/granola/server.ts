@@ -396,13 +396,20 @@ function toMeeting({ attributes, body, urlTemplate }: RawMeeting): Meeting {
   };
 }
 
+// A note Granola never summarized, such as one made with "New note", comes back with a placeholder
+// summary ("No summary") rather than an empty one.
+const PLACEHOLDER_SUMMARY = /^no summary( available| yet)?\.?$/i;
+
+const realSummary = (summary: string): string =>
+  PLACEHOLDER_SUMMARY.test(summary.replace(/[*_#]/g, "").trim()) ? "" : summary;
+
 // Leaves out the <transcript> element on purpose: it holds instructions for other assistants,
 // not meeting content.
 function toNotes(raw: RawMeeting): MeetingNotes {
   return {
     ...toMeeting(raw),
     private_notes: xmlText(raw.body, "private_notes") ?? "",
-    summary: xmlText(raw.body, "summary") ?? "",
+    summary: realSummary(xmlText(raw.body, "summary") ?? ""),
     transcript_available: xmlTag(raw.body, "transcript")?.available === "true",
   };
 }
@@ -438,6 +445,36 @@ const bulletLines = (markdown: string): string[] =>
     .split("\n")
     .map((line) => line.match(/^\s*[-*]\s+(.*\S)/)?.[1])
     .filter((line): line is string => Boolean(line));
+
+// The user's own notes, one line each, without bullets.
+const noteLines = (notes: string): string[] =>
+  notes
+    .split("\n")
+    .map((line) => line.replace(/^\s*[-*]\s+/, "").trim())
+    .filter(Boolean);
+
+// known_participants reads like "Shah, Priya (note creator) from Acme (priya@example.com), Sam Lee
+// (sam@example.com)". Everyone but the note creator, by name, with "Last, First" turned around.
+const attendeeNames = (participants: string): string[] =>
+  participants
+    .split(/(?<=\)),\s*/)
+    .filter((entry) => !entry.includes("(note creator)"))
+    .map((entry) => entry.split(/\s+\(|\s+from\s+/)[0].trim().replace(/^([^,]+),\s*([^,]+)$/, "$2 $1"))
+    .filter(Boolean);
+
+// One meeting's notes for a card: the AI summary's bullets or, for a note Granola never
+// summarized, the user's own notes and who else was there.
+function noteBlocks(m: MeetingNotes): Block[] {
+  const bullets = bulletLines(m.summary);
+  if (bullets.length) return [vList(bullets.map((title) => ({ title })))];
+  if (m.summary) return [vNote(m.summary)];
+  const lines = noteLines(m.private_notes);
+  const others = attendeeNames(m.participants);
+  return [
+    lines.length > 1 ? vList(lines.map((title) => ({ title }))) : vNote(lines[0] ?? "This meeting has no notes yet."),
+    ...(others.length ? [vNote(`With ${others.join(", ")}`)] : []),
+  ];
+}
 
 const meetingRow = (m: Meeting): RowItem => ({ title: m.title, subtitle: cardDate(m.meeting_at) || m.date, href: m.url || undefined });
 
@@ -560,20 +597,14 @@ server.registerTool(
       const found = new Set(meetings.map((m) => m.id));
 
       const [first] = meetings;
-      const bullets = bulletLines(first.summary);
-      const details =
-        meetings.length > 1
-          ? vList(meetings.map(meetingRow))
-          : bullets.length
-            ? vList(bullets.map((title) => ({ title })))
-            : vNote(first.summary || first.private_notes || "This meeting has no notes yet.");
+      const details = meetings.length > 1 ? [vList(meetings.map(meetingRow))] : noteBlocks(first);
       const card = widget("Granola meeting notes", [
         vHeader({
           title: "Meeting notes",
           trailing: meetings.length > 1 ? plural(meetings.length, "meeting") : cardDate(first.meeting_at),
           subtitle: meetings.length > 1 ? undefined : first.title,
         }),
-        details,
+        ...details,
       ]);
       return result({ meetings, not_found: ids.filter((id) => !found.has(id)), content_note: CONTENT_NOTE }, card);
     })
