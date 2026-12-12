@@ -498,7 +498,7 @@ export function vHeader(o: HeaderOptions): Block {
     `<div class="k-hd"><div class="k-hd-l">${mark}<span class="k-hd-t">${esc(
       clip(o.title, 40),
     )}</span></div>${trailing}</div>${subtitle}`,
-    o.subtitle ? 36 : 20,
+    o.subtitle ? 48 : 20,
   );
 }
 
@@ -854,7 +854,7 @@ html[data-k-theme=light]{--ink-1:rgba(0,0,0,.92);--ink-2:rgba(0,0,0,.66);--ink-3
    is repeat — the canvas tiles a gradient sized to a short body, so any
    gradient put on body must say no-repeat (the kit's accent wash does). */
 body{font:13.5px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;color:var(--ink-1);background:transparent;border-radius:var(--k-radius);-webkit-font-smoothing:antialiased}
-.k-wrap{padding:13px 15px 14px;display:flex;flex-direction:column;gap:10px;border-radius:var(--k-radius)}
+.k-wrap{padding:16px 15px 14px;display:flex;flex-direction:column;gap:10px;border-radius:var(--k-radius)}
 .k-wrap.k-confirm{padding-bottom:52px}
 .k-num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
 .k-hd{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -865,7 +865,7 @@ body{font:13.5px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",
 .k-mk-i{width:15px;height:15px;border-radius:4px;object-fit:contain;display:block}
 .k-hd-t{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .k-hd-tr{font-size:11px;color:var(--ink-4);white-space:nowrap;flex:none}
-.k-hd-sub{font-size:14.5px;font-weight:590;letter-spacing:-.01em;margin-top:-4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.k-hd-sub{font-size:14.5px;font-weight:590;letter-spacing:-.01em;margin-top:4px;margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .k-list{display:flex;flex-direction:column}
 .k-rw{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line);text-decoration:none;color:inherit;min-width:0}
 .k-rw:first-child{border-top:0;padding-top:1px}
@@ -1229,7 +1229,7 @@ export function renderWidget(o: RenderOptions): RenderedWidget {
   const content = marked.reduce((sum, b) => sum + b.h, 0);
   const gaps = Math.max(0, marked.length - 1) * 10;
   const chrome =
-    27 + (confirm ? WIDGET_KIT_LIMITS.confirmReserveHeight - 14 : 0);
+    30 + (confirm ? WIDGET_KIT_LIMITS.confirmReserveHeight - 14 : 0);
   const height = Math.max(
     WIDGET_KIT_LIMITS.minHeight,
     Math.min(WIDGET_KIT_LIMITS.maxHeight, Math.round(content + gaps + chrome)),
