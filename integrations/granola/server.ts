@@ -396,12 +396,17 @@ function toMeeting({ attributes, body, urlTemplate }: RawMeeting): Meeting {
   };
 }
 
-// A note Granola never summarized, such as one made with "New note", comes back with a placeholder
-// summary ("No summary") rather than an empty one.
-const PLACEHOLDER_SUMMARY = /^no summary( available| yet)?\.?$/i;
+// A note Granola hasn't summarized, such as one made with "New note", comes back with a placeholder
+// summary rather than an empty one: <summary status="none">No summary</summary>, or while it's still
+// recording, <summary status="pending">No summary yet. This meeting is still being recorded, …</summary>.
+const PLACEHOLDER_SUMMARY = /^no summary\b/i;
+const UNFINISHED_SUMMARY = new Set(["none", "pending", "empty"]);
 
-const realSummary = (summary: string): string =>
-  PLACEHOLDER_SUMMARY.test(summary.replace(/[*_#]/g, "").trim()) ? "" : summary;
+function realSummary(body: string): string {
+  const summary = xmlText(body, "summary") ?? "";
+  const unfinished = UNFINISHED_SUMMARY.has(xmlTag(body, "summary")?.status ?? "");
+  return unfinished || PLACEHOLDER_SUMMARY.test(summary.replace(/[*_#]/g, "").trim()) ? "" : summary;
+}
 
 // Leaves out the <transcript> element on purpose: it holds instructions for other assistants,
 // not meeting content.
@@ -409,7 +414,7 @@ function toNotes(raw: RawMeeting): MeetingNotes {
   return {
     ...toMeeting(raw),
     private_notes: xmlText(raw.body, "private_notes") ?? "",
-    summary: realSummary(xmlText(raw.body, "summary") ?? ""),
+    summary: realSummary(raw.body),
     transcript_available: xmlTag(raw.body, "transcript")?.available === "true",
   };
 }
