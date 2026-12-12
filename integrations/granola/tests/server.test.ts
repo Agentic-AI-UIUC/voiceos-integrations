@@ -323,6 +323,21 @@ describe("connected account", () => {
     for (const raw of ["](", "&lt;http", "**", "# Decisions"]) expect(r.html).not.toContain(raw);
   });
 
+  test("get_meeting_notes shows a formatted manual note as plain text, and names attendees added without an email", async () => {
+    const r = await run(server, "get_meeting_notes", { meeting_ids: [IDS.formattedNote] });
+    expect(r.isError).toBe(false);
+    expect(r.body.meetings[0].private_notes).toContain("- [ ] Book the *caterer*");
+    for (const row of ["Agenda", "Book the caterer", "Send the agenda", "Lanyards at the front desk", "Room is 5*3 metres [draft]"]) {
+      expect(r.html).toContain(row);
+    }
+    expect(r.html).toContain("With Alex Kim, Sam Lee");
+    // The card's own markup, without the kit's CSS and script.
+    const card = r.html.slice(r.html.indexOf("<body>"), r.html.indexOf("<script>"));
+    for (const raw of ["[ ]", "[x]", "~~", "_agenda_", "&gt; Lanyards", "---", "\\*", "\\[", "](", "Sam Lee Alex Kim"]) {
+      expect(card).not.toContain(raw);
+    }
+  });
+
   test("get_meeting_notes says a manual note with no text has no notes yet", async () => {
     const r = await run(server, "get_meeting_notes", { meeting_ids: [IDS.blankNote] });
     expect(r.isError).toBe(false);

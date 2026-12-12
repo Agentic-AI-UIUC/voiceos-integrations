@@ -444,25 +444,46 @@ function checkMeetingIds(ids: string[]): string[] {
   return unique;
 }
 
+// A divider line: "---", "***", "- - -".
+const RULE = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
+
 // Markdown bullet lines, without the bullet, for a card.
 const bulletLines = (markdown: string): string[] =>
   markdown
     .split("\n")
+    .filter((line) => !RULE.test(line))
     .map((line) => line.match(/^\s*[-*]\s+(.*\S)/)?.[1])
     .filter((line): line is string => Boolean(line));
+
+// Backslash escapes, such as the "5\*3" Granola's editor writes for a typed "5*3", are set aside
+// while the Markdown is stripped, then put back as the plain character.
+const hideEscaped = (c: string): string => String.fromCharCode(0xe000 + c.charCodeAt(0));
+const showEscaped = (c: string): string => String.fromCharCode(c.charCodeAt(0) - 0xe000);
 
 // Granola writes summaries and notes in Markdown, and links domain names it sees:
 // "[monday.com](<http://monday.com>)". Cards show plain text; the agent still gets the Markdown.
 const plainText = (markdown: string): string =>
   markdown
-    .replace(/!?\[([^\]]*)\]\(\s*<?[^)\s>]*>?\s*\)/g, "$1")
+    .replace(/\\([!-/:-@[-`{-~])/g, (_, c: string) => hideEscaped(c))
+    // Links and images, including a "title" and parentheses inside the URL.
+    .replace(/!?\[([^\]]*)\]\(\s*<?(?:[^()\s<>]|\([^()\s]*\))*>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g, "$1")
     .replace(/<(https?:\/\/[^>\s]+)>/g, "$1")
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<\/?(?:b|i|u|s|em|strong|del|ins|mark|sub|sup|span|code|p)\b[^<>]*>/gi, "")
+    .split("\n")
+    .filter((line) => !RULE.test(line))
+    .join("\n")
+    .replace(/^\s*>\s?/gm, "")
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
     .replace(/^\s*[-*+]\s+/gm, "")
-    // Excerpts are cut off, so a ** can lose its partner.
-    .replace(/\*\*/g, "")
+    .replace(/^\[[ xX]\]\s+/gm, "")
+    // Excerpts are cut off, so a ** or ~~ can lose its partner.
+    .replace(/\*\*|~~/g, "")
     .replace(/__(.+?)__/g, "$1")
+    .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g, "$1$2")
+    .replace(/(^|\W)_(?=\S)([^_\n]*?\S)_(?!\w)/g, "$1$2")
     .replace(/`([^`]+)`/g, "$1")
+    .replace(/[-]/g, showEscaped)
     .trim();
 
 // Granola's <match> is a cut-off slice of the Markdown, often across a heading:
@@ -480,11 +501,16 @@ const noteLines = (notes: string): string[] => notes.split("\n").map(plainText).
 
 // known_participants reads like "Shah, Priya (note creator) from Acme (priya@example.com), Sam Lee
 // (sam@example.com)". Everyone but the note creator, by name, with "Last, First" turned around.
+// Someone added without an email has no "(…)" after their name, so "Alex Kim, Sam Lee (…)" is two
+// people; only a pair of single words, "Kim, Alex", is read as last name first.
 const attendeeNames = (participants: string): string[] =>
   participants
     .split(/(?<=\)),\s*/)
     .filter((entry) => !entry.includes("(note creator)"))
-    .map((entry) => entry.split(/\s+\(|\s+from\s+/)[0].trim().replace(/^([^,]+),\s*([^,]+)$/, "$2 $1"))
+    .flatMap((entry) => {
+      const names = entry.split(/\s+\(|\s+from\s+/)[0].split(/,\s*/).map((name) => name.trim());
+      return names.length === 2 && names.every((name) => /^\S+$/.test(name)) ? [`${names[1]} ${names[0]}`] : names;
+    })
     .filter(Boolean);
 
 // One meeting's notes for a card: the AI summary's bullets or, for a note Granola never
@@ -710,6 +736,7 @@ function sectionBullet(summary: string, query: string): string | undefined {
   const wantsActions = ACTION_QUERY.test(query);
   let inSection = false;
   for (const line of summary.split("\n")) {
+    if (RULE.test(line)) continue;
     const heading = line.match(/^#+\s*(.*)/)?.[1]?.toLowerCase();
     if (heading !== undefined) {
       inSection = (wantsActions && /next step|action|to-?do|follow/.test(heading)) || words.some((w) => heading.includes(w));
