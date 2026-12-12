@@ -33,7 +33,7 @@ Until TikTok approves the app, you test it in a Sandbox, and a Sandbox only auth
    These fields are temporary, for testing.
 2. Keep **Ask before every action** on. With it off, VoiceOS skips the confirmation cards, so every upload is refused and nothing is sent.
 3. Approve by clicking the card's button (**Send to drafts** or **Post**). Saying "yes" doesn't send a TikTok post yet: VoiceOS doesn't pass the card's approval along when you answer by voice.
-4. For direct posts, set your TikTok account to **Private** first. Until TikTok audits the app, direct posts only work from a private account and stay **Only me**. Drafts work either way.
+4. For direct posts, set your TikTok account to **Private** first. Until TikTok audits the app, direct posts only work from a private account and stay **Only me**. On a public account VoiceOS says so instead of showing a Post card. Drafts work either way.
 5. Drafts finish on your phone: tap the TikTok inbox notification.
 
 On macOS, folder access is controlled in System Settings → Privacy & Security → Files and Folders. On Windows, allow VoiceOS through any folder-access controls you enabled.
@@ -46,7 +46,7 @@ On macOS, folder access is controlled in System Settings → Privacy & Security 
 - "What were my last 5 TikToks?" or "How did the cooking one do?"
 - "Send my latest export to my TikTok drafts."
 - "Send the one called demo to my drafts, caption 'day 3 of building VoiceOS'." TikTok drafts don't take captions, so switch on **Copy caption** on the card and paste it in TikTok.
-- "Post my latest export to TikTok." You pick who can see it on the card.
+- "Post my latest export to TikTok." You pick who can see it on the card; Post turns on once you do.
 - "Post it with the caption 'day 3 of the build', add #ai and #buildinpublic, and tag @maya." The card adds the tags to the end of the caption once each and highlights them; you can still edit it before you click.
 - "Just for my friends", "only my followers" or "only me". Until TikTok audits the app, direct posts are Only me.
 - "Use the frame at 0:05 as the cover", "allow comments and duets", "label it AI-generated", "it's a paid partnership."

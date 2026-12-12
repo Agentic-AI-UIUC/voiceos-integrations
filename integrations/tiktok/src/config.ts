@@ -14,7 +14,7 @@ import { join, posix, win32 } from "node:path";
 
 /** IMMUTABLE once installed: VoiceOS keys settings and secrets off it. */
 export const INTEGRATION_ID = "com.voiceos.generated.tiktok";
-export const INTEGRATION_VERSION = "1.4.0";
+export const INTEGRATION_VERSION = "1.4.1";
 
 /** The Composio TikTok toolkit version every execute call pins. Bump only after re-checking Composio's tool schemas at the new version and re-testing every tool. */
 export const TIKTOK_TOOLKIT_VERSION = "20261101_00";
@@ -23,6 +23,13 @@ export const COMPOSIO_BASE = "https://backend.composio.dev/api/v3.1";
 
 /** Team-owned, TikTok-verified HTTPS relay. Empty keeps the four photo tools disabled. */
 export const MEDIA_RELAY_BASE = "";
+
+/**
+ * Whether TikTok has audited this app. Until it has, TikTok takes direct posts only from private accounts, and only
+ * as Only me (`unaudited_client_can_only_post_to_private_accounts`), so query_creator_info answers a public account
+ * with the private-account message instead of a Post card. Set it to true and rebuild once TikTok approves the audit.
+ */
+export const TIKTOK_APP_AUDITED = false;
 
 /** TikTok's brand red: the cards' single accent colour (a colour, not a logo). */
 export const ACCENT = "#fe2c55";

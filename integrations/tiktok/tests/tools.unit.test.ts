@@ -22,6 +22,7 @@ import { parseResult } from "../src/results.ts";
 import { CAPABILITY_GUIDANCE } from "../src/mcpServer.ts";
 import { pollScheduleFrom } from "../src/main.ts";
 import { TOOL_META, photoToolsEnabled } from "../src/tools.ts";
+import { needsPrivateAccount } from "../src/tools/common.ts";
 import type { BundleImage, BundleRef, FileRef, FoundImage, FoundVideo, ImageRef, PostRef, WriteTool } from "../src/types.ts";
 import { encodeMicroFrame, encodePhotoFrame, joinMicroPreview, joinPhotoStack, splitPhotoStack } from "../src/microPreview.ts";
 
@@ -798,6 +799,51 @@ describe("agent-only helpers", () => {
     expect(r.isError).toBe(true);
     expect(j).toMatchObject({ error: { code: "FILE_TOO_LONG", max: 600, dur: 700 }, duration_ok: false, can_post: false });
     expect(j.post_token).toBeUndefined();
+  });
+
+  test("query_creator_info: a public account gets PRIVATE_ACCOUNT_REQUIRED and no post_token, so no Post card (QA, PR 47, 12-11)", async () => {
+    // creator_info offers a public account PUBLIC_TO_EVERYONE. Until TikTok audits the app it refuses that account's
+    // direct posts, so the agent gets the private-account message, not a card whose Post can't work.
+    const h = await harness();
+    const ft = await h.fileToken();
+    h.client.creator.privacy_level_options = ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"];
+    const ready = cardSpy("creatorCard");
+    const shown = cardSpy("errorCard");
+    const { r, j } = await h.call("query_creator_info", { file_token: ft });
+    expect(r.isError).toBe(true);
+    expect(j).toMatchObject({ error: { code: "PRIVATE_ACCOUNT_REQUIRED" }, can_post: false, drafts_ok: true });
+    expect(j.post_token).toBeUndefined();
+    expect(shown.mock.calls.map((c) => c[0].code)).toEqual(["PRIVATE_ACCOUNT_REQUIRED"]);
+    expect(ready.mock.calls).toHaveLength(0);
+    expect(h.client.slugs()).toEqual(["TIKTOK_QUERY_CREATOR_INFO"]);
+  });
+
+  test("query_creator_info: a private account still gets a post_token", async () => {
+    const h = await harness();
+    const ft = await h.fileToken();
+    h.client.creator.privacy_level_options = ["FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"];
+    const { r, j } = await h.call("query_creator_info", { file_token: ft });
+    expect(r.isError).toBeFalsy();
+    expect(j).toMatchObject({ can_post: true, privacy_options: ["FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"] });
+    expect(h.tokens.post(j.post_token)).toMatchObject({ privacy_options: ["FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"] });
+  });
+
+  test("a direct post needs a private account only while TikTok hasn't audited the app, and only on a public account's options", () => {
+    // TikTok's creator_info: a public account gets PUBLIC_TO_EVERYONE, MUTUAL_FOLLOW_FRIENDS, SELF_ONLY; a private one
+    // gets FOLLOWER_OF_CREATOR in place of PUBLIC_TO_EVERYONE. Without that sign of a public account, TikTok decides.
+    const PUBLIC = ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"];
+    const PRIVATE = ["FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"];
+    const cases: Array<[string[], boolean, boolean]> = [
+      [PUBLIC, false, true],
+      [PRIVATE, false, false],
+      [["SELF_ONLY"], false, false],
+      [[], false, false],
+      [PUBLIC, true, false],
+      [PRIVATE, true, false],
+    ];
+    for (const [options, audited, needs] of cases) {
+      expect({ options, audited, needs: needsPrivateAccount(options, audited) }).toEqual({ options, audited, needs });
+    }
   });
 
   test("query_creator_info: an empty creator-info bucket is RATE_LIMITED before TikTok is asked", async () => {

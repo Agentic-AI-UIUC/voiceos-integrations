@@ -432,7 +432,12 @@ describe("confirmations, background writes and the photo switch", () => {
       if (name === "publish_video") {
         const select = blocks(root).find((b) => b.type === "select");
         expect(select).toMatchObject({ bind: "{{privacy_level}}", required: true });
-        expect(select.options.map((o: any) => o.value).sort()).toEqual(["FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "PUBLIC_TO_EVERYONE", "SELF_ONLY"]);
+        // privacy_level starts empty (TikTok wants no audience preselected). VoiceOS 0.1.45 draws a plain <select>: with
+        // no option for "", it shows its first option ("Only me") while the value stays empty and Post stays off, with
+        // nothing saying why (QA, PR 47, 12-11). So the empty value is an option of its own, first, naming what's missing.
+        expect(select.options[0].value).toBe("");
+        expect(select.options[0].label).toMatch(/\S/);
+        expect(select.options.slice(1).map((o: any) => o.value).sort()).toEqual(["FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "PUBLIC_TO_EVERYONE", "SELF_ONLY"]);
         for (const key of ["allow_comment", "allow_duet", "allow_stitch", "is_aigc", "commercial_disclosure", "brand_organic", "brand_content"]) expect(binds).toContain(`toggle:{{${key}}}`);
       } else {
         expect(binds).toContain("toggle:{{copy_caption}}");
