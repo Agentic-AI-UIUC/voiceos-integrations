@@ -15,7 +15,7 @@ Tested on December 8, 2026 with the disposable **VoiceOS Webflow QA Test** site 
 | Get page content | Returned the Home page DOM response with an empty nodes array, as expected for the blank test site |
 | Update page content | Updated the Home page SEO title and description |
 
-VoiceOS Studio discovered ten tools. A live publish request displayed its confirmation card with the correct site ID and staging destination. Cancel displayed ï¿½Okay, I've cancelled that.ï¿½ A later VoiceOS publish displayed a success card and its completion was checked through a fresh Composio site read.
+VoiceOS Studio discovered ten tools. A live publish request displayed its confirmation card with the correct site ID and staging destination. Cancel displayed "Okay, I've cancelled that." A later VoiceOS publish displayed a success card and its completion was checked through a fresh Composio site read.
 
 - [Integration card](webflow-integration-card.png)
 - [Publish confirmation](publish-confirmation.png)
@@ -29,7 +29,7 @@ Remaining limits of this QA run: OAuth connection was already active, so token e
 
 ## VoiceOS Preview continuation
 
-In the VoiceOS Preview on December 8, 2026, `list_collections`, `get_collection`, `list_pages`, `get_page_content`, `create_collection_item`, `update_collection_item`, and `delete_collection_item` produced successful cards. The draft item created for Preview was updated and then deleted. The delete review card displayed the exact collection and item IDs. Cancel displayed ï¿½Okay, I've cancelled that.ï¿½ A second delete request was confirmed and returned `deleted: true` in Builder logs.
+In the VoiceOS Preview on December 8, 2026, `list_collections`, `get_collection`, `list_pages`, `get_page_content`, `create_collection_item`, `update_collection_item`, and `delete_collection_item` produced successful cards. The draft item created for Preview was updated and then deleted. The delete review card displayed the exact collection and item IDs. Cancel displayed "Okay, I've cancelled that." A second delete request was confirmed and returned `deleted: true` in Builder logs.
 
 `update_page_content` initially had a VoiceOS agent routing issue. Two Preview prompts to change the Home page SEO description led the agent to say it had no page SEO tool, and Builder logs showed no action call. I clarified the tool descriptions in the MCP server and manifest, refreshed the stale cached VoiceOS manifest, and opened a fresh Studio Preview session. The same SEO request then displayed a review card with the page ID and `seo.description`. Confirming it completed with a success card. All ten approved tools have now run successfully through VoiceOS Preview or the prior direct Composio live tests.
 
@@ -44,3 +44,18 @@ The live action screenshots above were captured on 1.0.1. Version 1.0.2 retains 
 Share link: https://api.voiceos.com/integration-share/2fB-M7Lzgwzh/page
 
 A fresh VoiceOS share-link install on December 10, 2026 showed Webflow 1.0.2 with ten actions. The installed package resolved @composio/core 0.28.0 and Ajv 8.17.1. The verify-installed.mjs check passed, including MCP discovery of only the ten approved tools and the missing-key response. The published package included no .env file or project-specific connected account ID. This install check did not repeat live OAuth authorization or write calls.
+
+## Version 1.0.3 review fixes
+
+On December 11, 2026, VoiceOS Preview discovered 13 actions: the ten approved Webflow actions and three account controls. The Connect, Disconnect, Delete, Page update and Publish cards below are from 1.0.3. The live Publish request displayed the site name and staging URL, and Cancel returned "Okay, I've cancelled that." The Delete card displayed the collection and item names as read-only text. A deliberately invalid collection ID produced the error result shown below.
+
+- [Version 1.0.3 app card](webflow-103-integration-card.png)
+- [Connect confirmation](webflow-103-connect-card.png)
+- [Disconnect confirmation](webflow-103-disconnect-card.png)
+- [Delete confirmation with Cancel](webflow-103-delete-card.png)
+- [Update page content confirmation](webflow-103-page-update-card.png)
+- [Publish confirmation with site name and URL](webflow-103-publish-card.png)
+- [Publish Cancel result](webflow-103-publish-cancel.png)
+- [Error result](webflow-103-error-result.png)
+
+The Connect card was confirmed while the existing OAuth account was active, and VoiceOS returned "Webflow is connected and ready to use." A fresh OAuth authorization link was covered by a mocked Composio flow test. It was not reauthorized in VoiceOS during this run. The disposable site's Home page SEO title was changed, read back, restored and read back through the 1.0.3 MCP server. A draft CMS item was created, updated, read and deleted through the same server. `npm test` passed 13 checks. Studio Preview still generated the known incompatible `@composio/core: latest` and Zod 3 package, so its temporary draft package was replaced with the pinned project package before capturing these screenshots. This Preview issue does not affect the 1.0.3 source package.

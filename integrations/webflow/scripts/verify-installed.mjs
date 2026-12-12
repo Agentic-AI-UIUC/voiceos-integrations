@@ -29,13 +29,16 @@ try {
   const { tools } = await client.listTools();
   const names = tools.map(tool => tool.name).sort();
   const manifestNames = manifest.tools.map(tool => tool.name).sort();
-  assert.equal(names.length, 10);
+  const approvedProvider = ["list_sites", "publish_site", "list_collections", "get_collection", "create_collection_item", "update_collection_item", "delete_collection_item", "list_pages", "get_page_content", "update_page_content"].sort();
+  const accountActions = ["connect_account", "connection_status", "disconnect_account"].sort();
+  assert.equal(names.length, 13);
+  assert.deepEqual(names, [...approvedProvider, ...accountActions].sort());
   assert.deepEqual(names, manifestNames);
   assert.equal(client.getServerVersion()?.version, pkg.version);
   const result = await client.callTool({ name: "list_sites", arguments: {} });
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /Composio project API key/);
-  console.log(`${target}: version ${pkg.version}, ten approved tools, pinned Composio and ajv, and missing-key handling verified`);
+  console.log(`${target}: version ${pkg.version}, ten approved provider tools plus three account actions, pinned Composio and ajv, and missing-key handling verified`);
 } catch (error) {
   throw new Error(`${error.message}\nServer stderr: ${stderr}`, { cause: error });
 } finally {
