@@ -71,3 +71,5 @@ VoiceOS Preview discovered the same 13 actions on December 11, 2026. The Page up
 - [Update item with readable fields](webflow-104-update-item-card.png)
 
 The root README's added install-link section was removed from this PR. Composio returns a validation error for malformed collection IDs and a "not found" error for a well-formed missing ID. The latter now becomes "No collection with that ID." The fresh OAuth browser flow remains for QA to verify.
+
+Webflow 1.0.4 was published to the existing [VoiceOS share link](https://api.voiceos.com/integration-share/2fB-M7Lzgwzh/page) on December 11, 2026. The published package contains the five intended runtime files and no local credentials.
