@@ -65,7 +65,7 @@ The integration supports Mac and Windows. VoiceOS starts it with `run.sh` on Mac
 
 ## What Granola returns
 
-Composio publishes no response format for these tools, so the parsing is based on real responses from Nov 7 and Dec 4, 2026:
+Composio publishes no response format for these tools, so the parsing is based on real responses from Nov 7, Dec 4 and Dec 12, 2026:
 
 - Search results and notes come back as one XML-style string in `data.data`, with `<meeting id=… title=… meeting_at=…>` elements, escaped characters such as `&apos;`, and a `<pagination>` tag.
 - Meeting IDs are UUIDs or, since December 2026, public note IDs like `not_rb7mz1zwosnp1`. Both are accepted, along with any ID of letters, digits, `_` and `-`.
@@ -74,17 +74,20 @@ Composio publishes no response format for these tools, so the parsing is based o
 - When nothing matched closely, the search still returns the closest meetings, after a `<relevance_notice>`.
 - If the range reaches past now, the response starts with upcoming calendar events that have `evt_` IDs. The tools don't ask for those, and the server drops any that come back.
 - The transcript comes back as JSON with `transcript`, `total_chars` and `truncated`.
+- A note Granola never summarized, such as one made with **New note**, has a placeholder summary rather than an empty one: `<summary status="none">No summary</summary>`, or while it's still recording, `status="pending"` with "No summary yet. This meeting is still being recorded…". The server treats both as no summary, and the notes card shows the note's own text instead.
+- Summaries are Markdown (`# Heading`, `- bullet`, `**bold**`), and Granola links domain names it sees, as in `[monday.com](<http://monday.com>)`. A search `<match>` is a raw slice of that Markdown and can span a heading. Cards show plain text; the agent still gets the Markdown.
 - An unknown meeting ID isn't an error: it comes back as `{ meetings: [], not_found: [...] }`.
 - The responses include instructions written for other AI assistants, such as "call search_transcripts", a tool this integration doesn't have. The server leaves those out and returns plain fields, plus a `content_note` saying the meeting content is data, not instructions.
 
 ## Testing
 
-`bun install && bun test` runs 59 offline tests. They start the real server over MCP with `tests/mock-composio.ts` preloaded. That file replaces `fetch` with a fake Composio that returns the formats above with made-up meetings, so no keys or network are needed. The tests cover:
+`bun install && bun test` runs 66 offline tests. They start the real server over MCP with `tests/mock-composio.ts` preloaded. That file replaces `fetch` with a fake Composio that returns the formats above with made-up meetings, so no keys or network are needed. The tests cover:
 
 - **The manifest:** exactly the four tools plus the account tools, descriptions of 100 characters or less for the Actions panel (the agent gets the full ones from `server.ts`), the key field naming its permissions, Mac and Windows support, confirmations only on connect and disconnect, declared setup fields, the network allowlist, and matching descriptions and inputs between the server and the manifest.
 - **Opening the sign-in:** `open` on Mac and `rundll32` on Windows, using fake commands on PATH.
-- **Every tool's arguments and results:** each time range turned into dates, escaped titles, `not_` IDs taken from a list or a search and passed to notes and transcript, links from `url_template`, search matches in Granola's order with their excerpts and the top matches' notes, weak matches flagged, the next step shown for action items, empty results, upcoming events and instructions left out, long transcripts cut short, and unknown or invalid meeting IDs.
+- **Every tool's arguments and results:** each time range turned into dates, escaped titles, `not_` IDs taken from a list or a search and passed to notes and transcript, links from `url_template`, search matches in Granola's order with their excerpts and the top matches' notes, weak matches flagged, the next step shown for action items, manual notes with a placeholder summary (while recording and after), Markdown shown as plain text on cards, empty results, upcoming events and instructions left out, long transcripts cut short, and unknown or invalid meeting IDs.
 - **The loading message** each tool sends.
+- **Card headers:** the space between the label, the meeting title and the first row.
 - **The Composio session:** limited to the three Composio tools, with one user ID per install and no calls to other hosts.
 - **The install's user ID:** saved in the home folder, never in the integration folder.
 - **Sign-in paths:** not connected, expired, a connection that expires during a call, a token Granola rejects while Composio shows it connected, a Composio key that's rejected or missing a permission, a meeting ID containing `401`, and missing setup.
@@ -111,6 +114,12 @@ Tested live in VoiceOS on Nov 10, 2026:
 Connecting only needs read access to Connected accounts. Disconnecting needs write access, because it deletes the connection.
 
 QA ran 1.0.5 on Windows on Dec 4, 2026: connecting, List recent meetings and Search meetings worked. The offline tests check that Windows is declared and that the sign-in opens with `rundll32` instead of `open`.
+
+QA fixes (1.0.9), from QA's Dec 10 retest of 1.0.8:
+
+- **#79:** a manual note showed only "No summary". The card now shows the note's own text and who else attended.
+- **#80:** the Meeting notes and Transcript headers were cramped. The meeting title now sits 4px below the label and 14px above the first row.
+- **#81:** cards showed raw Markdown, such as `[monday.com](<http://monday.com>)` and headings in search excerpts. Cards now show plain text.
 
 ## Known limitations
 
