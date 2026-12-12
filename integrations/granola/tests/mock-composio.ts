@@ -39,6 +39,7 @@ export const IDS = {
   manualNote: "not_3manualnote33a",
   blankNote: "not_3blanknote333a",
   recordingNote: "not_3recordnote33a",
+  formattedNote: "not_3formatnote33a",
   linkedNote: "not_3linkednote33a",
 };
 const NOTE_URL = (id: string) => `https://notes.granola.ai/d/${id}?utm_source=mcp`;
@@ -110,6 +111,18 @@ const notesOnly: Fixture[] = [
     summary:
       "No summary yet. This meeting is still being recorded, or its transcript and summary are still being processed or synced. Read it again with get_meetings in a few minutes.",
     summaryStatus: "pending",
+  },
+  // Typed with the editor's formatting: a heading, checkboxes, italics, strikethrough, a quote, a
+  // divider, escaped symbols and a titled link. One attendee was added without an email.
+  {
+    id: IDS.formattedNote,
+    title: "Formatted note",
+    at: "2026-12-04T18:00:00.000-06:00",
+    people: "Shah, Priya (note creator) from Acme (priya@example.com), Alex Kim, Sam Lee (sam@example.com)",
+    notes:
+      "# Agenda\n- [ ] Book the *caterer*\n- [x] ~~Send~~ the _agenda_\n> Lanyards at the front desk\n---\nRoom is 5\\*3 metres \\[draft\\]\nSee [the spec](https://example.com/spec_(v2) \"Spec\")",
+    summary: "No summary",
+    summaryStatus: "none",
   },
   // Granola writes summaries in Markdown and links domain names it sees.
   {
