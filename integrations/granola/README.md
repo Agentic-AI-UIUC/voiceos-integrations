@@ -75,13 +75,13 @@ Composio publishes no response format for these tools, so the parsing is based o
 - If the range reaches past now, the response starts with upcoming calendar events that have `evt_` IDs. The tools don't ask for those, and the server drops any that come back.
 - The transcript comes back as JSON with `transcript`, `total_chars` and `truncated`.
 - A note Granola never summarized, such as one made with **New note**, has a placeholder summary rather than an empty one: `<summary status="none">No summary</summary>`, or while it's still recording, `status="pending"` with "No summary yet. This meeting is still being recorded…". The server treats both as no summary, and the notes card shows the note's own text instead.
-- Summaries are Markdown (`# Heading`, `- bullet`, `**bold**`), and Granola links domain names it sees, as in `[monday.com](<http://monday.com>)`. A search `<match>` is a raw slice of that Markdown and can span a heading. Cards show plain text; the agent still gets the Markdown.
+- Summaries are Markdown (`# Heading`, `- bullet`, `**bold**`), and Granola links domain names it sees, as in `[monday.com](<http://monday.com>)`. A search `<match>` is a raw slice of that Markdown and can span a heading. Notes typed in Granola can also carry checkboxes, italics, quotes, dividers and backslash escapes. Cards show all of it as plain text; the agent still gets the Markdown.
 - An unknown meeting ID isn't an error: it comes back as `{ meetings: [], not_found: [...] }`.
 - The responses include instructions written for other AI assistants, such as "call search_transcripts", a tool this integration doesn't have. The server leaves those out and returns plain fields, plus a `content_note` saying the meeting content is data, not instructions.
 
 ## Testing
 
-`bun install && bun test` runs 66 offline tests. They start the real server over MCP with `tests/mock-composio.ts` preloaded. That file replaces `fetch` with a fake Composio that returns the formats above with made-up meetings, so no keys or network are needed. The tests cover:
+`bun install && bun test` runs 67 offline tests. They start the real server over MCP with `tests/mock-composio.ts` preloaded. That file replaces `fetch` with a fake Composio that returns the formats above with made-up meetings, so no keys or network are needed. The tests cover:
 
 - **The manifest:** exactly the four tools plus the account tools, descriptions of 100 characters or less for the Actions panel (the agent gets the full ones from `server.ts`), the key field naming its permissions, Mac and Windows support, confirmations only on connect and disconnect, declared setup fields, the network allowlist, and matching descriptions and inputs between the server and the manifest.
 - **Opening the sign-in:** `open` on Mac and `rundll32` on Windows, using fake commands on PATH.
@@ -115,11 +115,11 @@ Connecting only needs read access to Connected accounts. Disconnecting needs wri
 
 QA ran 1.0.5 on Windows on Dec 4, 2026: connecting, List recent meetings and Search meetings worked. The offline tests check that Windows is declared and that the sign-in opens with `rundll32` instead of `open`.
 
-QA fixes (1.0.9), from QA's Dec 10 retest of 1.0.8:
+QA fixes (1.0.9, extended in 1.0.10), from QA's Dec 10 retest of 1.0.8:
 
-- **#79:** a manual note showed only "No summary". The card now shows the note's own text and who else attended.
+- **#79:** a manual note showed only "No summary". The card now shows the note's own text and who else attended, including attendees added without an email.
 - **#80:** the Meeting notes and Transcript headers were cramped. The meeting title now sits 4px below the label and 14px above the first row.
-- **#81:** cards showed raw Markdown, such as `[monday.com](<http://monday.com>)` and headings in search excerpts. Cards now show plain text.
+- **#81:** cards showed raw Markdown, such as `[monday.com](<http://monday.com>)` and headings in search excerpts. Cards now show plain text, including checkboxes, italics, quotes, dividers and escaped symbols in a typed note.
 
 ## Known limitations
 
