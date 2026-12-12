@@ -110,7 +110,7 @@ const META: ToolMeta[] = [
     panel: "Gets your TikTok posting options (who can see it, comments, Duet, Stitch) for a post.",
     visibility: "agent",
     description:
-      "Agent-only. Use when preparing a direct post: call it immediately before proposing publish_video or post_photos, including when the user switches a drafts card to a post ('make it a post', 'actually post it'): pass the same video's file_token. Pass exactly one of file_token (video) or bundle_token (photos). Returns creator_nickname, privacy_options, comment_disabled, duet_disabled, stitch_disabled, max_duration_sec and a short-lived post_token, named exactly as the write tools' inputs: pass them through unchanged.",
+      "Agent-only. Use when preparing a direct post: call it immediately before proposing publish_video or post_photos, including when the user switches a drafts card to a post ('make it a post', 'actually post it'): pass the same video's file_token. Pass exactly one of file_token (video) or bundle_token (photos). Returns creator_nickname, privacy_options, comment_disabled, duet_disabled, stitch_disabled, max_duration_sec and a short-lived post_token, named exactly as the write tools' inputs: pass them through unchanged. With can_post false there's no post_token or post card; its summary says why.",
     annotations: read("TikTok creator posting options"),
   },
   {

@@ -209,6 +209,16 @@ describe("publish_video end to end", () => {
     expect(j).toMatchObject({ error: { code: "FILE_TOO_LONG", max: 1, dur: 2 }, can_post: false, drafts_ok: true });
     expect(j.post_token).toBeUndefined();
   });
+
+  test("a public account gets PRIVATE_ACCOUNT_REQUIRED and no post_token", async () => {
+    const h = await harness();
+    const [clip] = await h.videos();
+    mock.creator.privacy_level_options = ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"];
+    const { r, j } = await h.call("query_creator_info", { file_token: clip.file_token });
+    expect(r.isError).toBe(true);
+    expect(j).toMatchObject({ error: { code: "PRIVATE_ACCOUNT_REQUIRED" }, can_post: false, drafts_ok: true });
+    expect(j.post_token).toBeUndefined();
+  });
 });
 
 describe("photo writes without the media relay token", () => {

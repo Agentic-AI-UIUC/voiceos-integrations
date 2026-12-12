@@ -6,6 +6,7 @@
  */
 import { UNTRUSTED_NOTE } from "../captions.ts";
 import { bundleCard, creatorCard, errorCard, galleryCell, imageCandidatesCard, videoCandidatesCard } from "../cards.ts";
+import { TIKTOK_APP_AUDITED } from "../config.ts";
 import { TikTokError, privacyLabel } from "../errors.ts";
 import { ago, bytes, duration, durationSpoken } from "../format.ts";
 import { revealInFinder } from "../finderApps.ts";
@@ -19,7 +20,7 @@ import { restat } from "../tokens.ts";
 import type { ToolExtra } from "../tools.ts";
 import { PHOTO_THUMBS_BUDGET, stackThumbWidth, type VideoPreview } from "../preview.ts";
 import type { BundleImage, CredentialsResult, FileRef, ImageRef, MediaKind } from "../types.ts";
-import { compactObject, creatorOf, field, folderLabel, guarded, httpsUrl, iso, listOf, num, readExec, signalOf, str } from "./common.ts";
+import { compactObject, creatorOf, field, folderLabel, guarded, httpsUrl, iso, listOf, needsPrivateAccount, num, readExec, signalOf, str } from "./common.ts";
 import { API_MAX_DURATION_SEC } from "./writes.ts";
 
 type Args = Record<string, unknown>;
@@ -90,6 +91,22 @@ export function queryCreatorInfo(args: Args, deps: Deps, extra: ToolExtra): Prom
       max_duration_label: max !== undefined ? durationSpoken(max) : undefined,
       duration_sec: durationSec,
     });
+    if (needsPrivateAccount(creator.privacy_options, TIKTOK_APP_AUDITED)) {
+      // TikTok would refuse the post, so no post_token and so no Post card, whose button could only fail (QA, PR 47, 12-11).
+      const err = new TikTokError("PRIVATE_ACCOUNT_REQUIRED");
+      const draftsOk = kind === "photos" || durationSec === undefined || durationSec <= API_MAX_DURATION_SEC;
+      return fail(err, errorCard(err), {
+        ...facts,
+        can_post: false,
+        drafts_ok: draftsOk,
+        summary:
+          "This TikTok account is public. Until TikTok audits this app, direct posts need a private account and stay Only me, " +
+          "so there's no post_token and no Post card." +
+          (draftsOk ? ` ${kind === "video" ? "upload_video" : "upload_photos"} (drafts) works from a public account.` : "") +
+          " Once it's set to private in the TikTok app, the account can post directly.",
+        note: UNTRUSTED_NOTE,
+      });
+    }
     if (durationOk === false) {
       const err = new TikTokError("FILE_TOO_LONG", { max, dur: Math.ceil(durationSec!) });
       const draftsOk = durationSec! <= API_MAX_DURATION_SEC;

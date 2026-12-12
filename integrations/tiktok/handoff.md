@@ -1,6 +1,6 @@
 # TikTok for VoiceOS: handoff
 
-Version 1.4.0 of a VoiceOS integration that reads a creator's TikTok stats and posts, and sends videos and photo carousels from the computer to TikTok. Every TikTok call goes through Composio's REST API v3.1, using a TikTok developer app the team owns. It supports macOS and Windows, and so far it has run inside VoiceOS on macOS only.
+Version 1.4.1 of a VoiceOS integration that reads a creator's TikTok stats and posts, and sends videos and photo carousels from the computer to TikTok. Every TikTok call goes through Composio's REST API v3.1, using a TikTok developer app the team owns. It supports macOS and Windows, and so far it has run inside VoiceOS on macOS only.
 
 The code lives in `src/` and `confirm-card/`. `bun run build` turns them into `server.ts` and `voiceos.integration.json`, so edit the sources, not those two files. `README.md` is the user-facing page.
 
@@ -87,20 +87,20 @@ On 2026-11-11, Composio's connected-account records showed that the TikTok auth 
 
 ## TikTok audit
 
-Until TikTok audits the app, it takes direct posts only from private accounts, and only as Only me. A public account gets `unaudited_client_can_only_post_to_private_accounts`, which the server reports as `PRIVATE_ACCOUNT_REQUIRED` (`src/errors.ts`). TikTok also caps how many people can post through the app each day (`reached_active_user_cap`, reported as `CREATOR_CANNOT_POST`). Drafts work from any account.
+Until TikTok audits the app, it takes direct posts only from private accounts, and only as Only me. A public account gets `unaudited_client_can_only_post_to_private_accounts`, which the server reports as `PRIVATE_ACCOUNT_REQUIRED` (`src/errors.ts`). Since 1.4.1, `query_creator_info` catches a public account first and returns that error with no `post_token`, so the agent never shows a Post card for it. TikTok also caps how many people can post through the app each day (`reached_active_user_cap`, reported as `CREATOR_CANNOT_POST`). Drafts work from any account.
 
 What the audit needs, all on VoiceOS's side:
 
 - A production TikTok app owned by VoiceOS's organization, with the same products and six scopes, and a Composio auth config for it. Users then reconnect once, through the new app.
 - TikTok's review of the Content Posting API with Direct Post: the app's website, Terms of Service and Privacy Policy, and a demo video of the posting flow, checked against TikTok's Content Sharing Guidelines.
-- After approval, creator info returns the wider audiences, and the cards list them with no code change. Update the "Only me until TikTok audits the app" wording in `src/tools.ts`, `src/mcpServer.ts`, `scripts/build.ts`, `src/tools/helpers.ts`, `src/errors.ts`, `confirm-card/card-logic.js` and the README.
+- After approval, set `TIKTOK_APP_AUDITED` to `true` in `src/config.ts` and rebuild; until then a public account gets "Private account needed" instead of a Post card. Creator info then returns the wider audiences: the photo cards list them, and the video card's dropdown already has all four. Update the "Only me until TikTok audits the app" wording in `src/tools.ts`, `src/mcpServer.ts`, `scripts/build.ts`, `src/tools/helpers.ts`, `src/errors.ts`, `confirm-card/card-logic.js`, the Post card's note in `confirm-card/native.ts` and the README.
 
 How the direct-post cards (`confirm-card/`) and the server's `directRules` (`src/tools/writes.ts`) meet those guidelines:
 
 | Guideline | What the code does |
 |---|---|
 | Show who's posting | The card shows `creator_nickname` from creator info. The server refuses a card whose nickname or audience list differs from its `post_token` (`TOKEN_STALE`). |
-| The user picks the audience; nothing is preselected | The card lists only the account's `privacy_options`, none selected, with a "Pick who can see this post" prompt. It preselects an audience only when the user named that audience by voice and the account allows it. When the user asks for a wider audience than the account allows, privacy stays empty and the user picks. The server refuses an empty or unlisted choice (`PRIVACY_MISMATCH`). |
+| The user picks the audience; nothing is preselected | The photo cards list only the account's `privacy_options`, none selected, with a "Pick who can see this post" prompt. The native video card's dropdown lists TikTok's four levels (its options can't be bound) and starts on "Choose who can see it", with Post off and a note saying Post turns on once an audience is chosen. An audience is preselected only when the user named it by voice (the photo cards also check the account allows it). When the user asks for a wider audience than the account allows, privacy stays empty and the user picks. The server refuses an empty choice, or one TikTok didn't offer this account (`PRIVACY_MISMATCH`). |
 | Interaction settings | Comments, Duet and Stitch start off unless the user asked (photos have comments only). Any the account turned off are greyed out and sent as off. |
 | Commercial content disclosure | A "Commercial content" toggle opens "Your brand" and "Branded content", with TikTok's label lines ("Promotional content", "Paid partnership"). The server refuses disclosure with neither picked (`DISCLOSURE_INCOMPLETE`), and branded content as Only me (`BRANDED_PRIVATE_BLOCKED`). |
 | Consent line | Always shown beside the Post button: "By posting, you agree to TikTok's Music Usage Confirmation", plus the Branded Content Policy when branded content is on, both linked. |
@@ -178,3 +178,14 @@ Version 1.4.0, for syafino's review of 1.3.2 (issue #71).
 - **Hashtags and mentions on the native cards** are one string with commas (`#ai, #tech`), because VoiceOS 0.1.45 shows a list in a card's text field as JSON and hands an edit back as plain text. The server still takes a list.
 - **Actions panel text.** Each tool has a `panel` line of 100 characters or less in `TOOL_META` (`src/tools.ts`). The build writes it to the manifest and stops on a longer one. `tools/list` still sends the full descriptions the agent reads.
 - **Build.** On a Mac whose VoiceOS no longer bundles Bun, point `TIKTOK_PINNED_BUN` at a Bun 1.3.14 binary before `bun run build`.
+
+## Changes after QA (2026-12-11)
+
+Version 1.4.1, for syafino's review of 1.4.0 on PR 47. On a public account QA pressed Post and got no message, no error and no upload.
+
+- **A public account gets the message, not a Post card.** Until the audit TikTok refuses every direct post from a public account, and the message only came back after TikTok refused the request, which the click never sent. `query_creator_info` now checks first: creator info offers a public account `PUBLIC_TO_EVERYONE`, and a private one `FOLLOWER_OF_CREATOR` in its place. For a public account it returns `PRIVATE_ACCOUNT_REQUIRED` ("Private account needed") with no `post_token`, so the agent has no Post card to show; `drafts_ok` says whether the video can still go to drafts (`needsPrivateAccount` in `src/tools/common.ts`, `src/tools/helpers.ts`). `TIKTOK_APP_AUDITED` in `src/config.ts` turns the check off once TikTok approves the app. Creator info without that sign still gets a card, and TikTok decides.
+- **Post no longer stays off without a word.** VoiceOS 0.1.45 keeps a native card's confirm button disabled while a required field is empty, and says nothing. Its select has no placeholder: with no option for the bound value it shows the first one. So the empty audience read "Only me" while Post did nothing. Both come from VoiceOS 0.1.45's renderer code (`canConfirm`, the card select), not from a log. The dropdown now starts on its own "Choose who can see it" option, and a note under it says Post turns on once an audience is chosen (`confirm-card/native.ts`).
+- **The Windows dropdown stays a dropdown.** TikTok's guidelines require the audience to be picked from a dropdown with no default. VoiceOS 0.1.45 draws the card's select with near-white text (`rgba(255,255,255,0.88)`) on an almost transparent background (`rgba(255,255,255,0.022)`), and its options get no colors of their own. A card is JSON with no style field, so the integration can't change that. On macOS the list opens as a native menu, which ignores those colors. On Windows, Chromium draws the list itself, which would explain the blank white rows QA saw in other integrations. 1.4.1 hasn't run on Windows, so a Windows screenshot of the open list is still owed.
+- **Tests.** `needsPrivateAccount` cases, `query_creator_info` on a public account (unit, and end to end through the mock Composio) and the dropdown's first option (manifest) all fail on 1.4.0. A private-account test keeps the existing path: it still gets a `post_token`.
+- **Checked live** on December 11 in VoiceOS 0.1.45 on macOS (screenshots 24 to 26). With @rabs.cats public, a post request got "Private account needed" and no Post card. With it private, the Post card opened on "Choose who can see it", with the note and Post off; Cancel sent nothing.
+- **Open risk: the agent can still pick the audience.** In one run where the user named none, the agent passed `MUTUAL_FOLLOW_FRIENDS` and the card opened on Friends. The `privacy_level` description asks for it empty unless the user named one, but the server can't tell whether they did, so nothing enforces it. TikTok wants no audience preselected; the user can still change it on the card before Post.

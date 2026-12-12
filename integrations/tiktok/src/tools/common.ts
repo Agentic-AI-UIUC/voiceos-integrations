@@ -104,6 +104,15 @@ export function creatorOf(data: unknown): Creator {
   };
 }
 
+/**
+ * Whether TikTok would refuse a direct post because the account is public and the app isn't audited yet. creator_info
+ * tells the accounts apart: a public account is offered PUBLIC_TO_EVERYONE, a private one FOLLOWER_OF_CREATOR in its
+ * place. Without that sign of a public account, the post goes ahead and TikTok decides.
+ */
+export function needsPrivateAccount(privacyOptions: readonly string[], audited: boolean): boolean {
+  return !audited && privacyOptions.includes("PUBLIC_TO_EVERYONE");
+}
+
 /** One stderr line per tool call. */
 export function logCall(tool: string, outcome: string, startedMs: number, deps: Deps, error?: TikTokError): void {
   const logId = typeof error?.detail.log_id === "string" ? ` log_id=${error.detail.log_id}` : "";

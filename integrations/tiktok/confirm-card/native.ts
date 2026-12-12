@@ -11,6 +11,10 @@
  *    folds what the user approved (src/tagFold.ts).
  *  - Its select takes static options only (a binding inside options isn't resolved), so privacy lists TikTok's four
  *    levels; the server refuses one TikTok didn't offer this account (directRules), with the ones it did.
+ *  - Its select has no placeholder: with no option for the bound value, it shows its first option. Privacy starts
+ *    empty (TikTok wants no audience preselected) and is required, which keeps Post off without a word, so the
+ *    empty value gets a first option of its own that asks for the choice, and a note says Post waits for it (QA, PR
+ *    47, 12-11).
  *  - It can't play the moving preview: an image's src has to be a URL when the manifest is read, so the card shows
  *    the file's name, length and size instead.
  * Block vocabulary and fields: VoiceOS 0.1.45's card schema (card, stack, text, keyValue, textField, chips, select,
@@ -71,8 +75,14 @@ const POST: NativeConfirmationView = {
       row("Cover frame", "cover_ms"),
       { type: "textField", bind: "{{caption}}", label: "Caption", multiline: true, placeholder: "Add a caption" },
       ...tags,
-      { type: "select", bind: "{{privacy_level}}", label: "Who can see it", required: true, options: PRIVACY_OPTIONS.map((o) => ({ ...o })) },
-      note("Until TikTok approves this app, posts are Only me and need a private account."),
+      {
+        type: "select",
+        bind: "{{privacy_level}}",
+        label: "Who can see it",
+        required: true,
+        options: [{ label: "Choose who can see it", value: "" }, ...PRIVACY_OPTIONS.map((o) => ({ ...o }))],
+      },
+      note("Post turns on once you choose who can see it. Until TikTok approves this app, posts are Only me and need a private account."),
       { type: "toggle", bind: "{{allow_comment}}", label: "Allow comments" },
       { type: "toggle", bind: "{{allow_duet}}", label: "Allow Duet" },
       { type: "toggle", bind: "{{allow_stitch}}", label: "Allow Stitch" },
