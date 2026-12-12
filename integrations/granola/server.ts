@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { renderCustom, renderWidget, vHeader, vList, vNote, vEmpty, markHtml, clip, type Block, type RowItem } from "./widgetKit.ts";
 
-const server = new McpServer({ name: "granola", version: "1.0.9" });
+const server = new McpServer({ name: "granola", version: "1.0.10" });
 const ACCENT = "#b2c248"; // Granola green, sampled from icon.png
 const TOOLKIT = "granola_mcp";
 
