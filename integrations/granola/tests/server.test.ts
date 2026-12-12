@@ -313,6 +313,16 @@ describe("connected account", () => {
     expect(r.html).not.toContain("Priya");
   });
 
+  // QA's Dec 10 report (#81): a summary row showed "[monday.com](<http://monday.com>)".
+  test("get_meeting_notes shows summary links and bold text as plain text, and gives the agent the Markdown", async () => {
+    const r = await run(server, "get_meeting_notes", { meeting_ids: [IDS.linkedNote] });
+    expect(r.isError).toBe(false);
+    expect(r.body.meetings[0].summary).toContain("[monday.com](<http://monday.com>)");
+    expect(r.html).toContain("Move the board to monday.com");
+    expect(r.html).toContain("Owner: Priya");
+    for (const raw of ["](", "&lt;http", "**", "# Decisions"]) expect(r.html).not.toContain(raw);
+  });
+
   test("get_meeting_notes says a manual note with no text has no notes yet", async () => {
     const r = await run(server, "get_meeting_notes", { meeting_ids: [IDS.blankNote] });
     expect(r.isError).toBe(false);
@@ -439,7 +449,8 @@ describe("connected account", () => {
       private_notes: "Budget due Friday",
     });
     expect(r.body.meetings[0].summary).toContain("Priya owns the budget draft");
-    expect(r.body.meetings[1]).toMatchObject({ match: "Deploy moved to Monday", summary: "- Search bug fixed\n- Deploy moved to Monday" });
+    // Excerpts come as plain text, with the line above the hit for context.
+    expect(r.body.meetings[1]).toMatchObject({ match: "Search bug fixed · Deploy moved to Monday", summary: "- Search bug fixed\n- Deploy moved to Monday" });
     // The top matches' notes are read in one call, right after the search.
     const calls = executed(server).slice(-2);
     expect(calls.map((c) => c.tool_slug)).toEqual(["GRANOLA_MCP_SEARCH_MEETINGS", "GRANOLA_MCP_GET_MEETINGS"]);
@@ -462,6 +473,14 @@ describe("connected account", () => {
     // The agent gets the whole summary; the card shows the first next step instead of the date.
     expect(r.body.meetings[0].summary).toContain("# Next steps");
     expect(r.html).toContain("Sam books the launch review");
+  });
+
+  // QA's Dec 10 report (#81): a search snippet started with "### …".
+  test("search_meetings shows Granola's Markdown excerpt as plain text", async () => {
+    const r = await run(server, "search_meetings", { query: "launch review" });
+    expect(r.body.meetings[0]).toMatchObject({ id: IDS.planning, match: "Next steps · Sam books the launch review" });
+    expect(r.html).toContain("Next steps · Sam books the launch review");
+    expect(r.html).not.toMatch(/#\s?Next/);
   });
 
   test("search_meetings says when nothing matched closely, while still giving Granola's closest meetings", async () => {

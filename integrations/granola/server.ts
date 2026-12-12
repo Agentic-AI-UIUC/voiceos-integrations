@@ -446,12 +446,32 @@ const bulletLines = (markdown: string): string[] =>
     .map((line) => line.match(/^\s*[-*]\s+(.*\S)/)?.[1])
     .filter((line): line is string => Boolean(line));
 
-// The user's own notes, one line each, without bullets.
-const noteLines = (notes: string): string[] =>
-  notes
+// Granola writes summaries and notes in Markdown, and links domain names it sees:
+// "[monday.com](<http://monday.com>)". Cards show plain text; the agent still gets the Markdown.
+const plainText = (markdown: string): string =>
+  markdown
+    .replace(/!?\[([^\]]*)\]\(\s*<?[^)\s>]*>?\s*\)/g, "$1")
+    .replace(/<(https?:\/\/[^>\s]+)>/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "")
+    // Excerpts are cut off, so a ** can lose its partner.
+    .replace(/\*\*/g, "")
+    .replace(/__(.+?)__/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .trim();
+
+// Granola's <match> is a cut-off slice of the Markdown, often across a heading:
+// "…scheduled\n\n# Next Steps\n\n- **Submit check-in 5" reads "…scheduled · Next Steps · Submit check-in 5".
+const excerpt = (match: string): string =>
+  match
     .split("\n")
-    .map((line) => line.replace(/^\s*[-*]\s+/, "").trim())
-    .filter(Boolean);
+    .map(plainText)
+    .filter(Boolean)
+    .join(" · ")
+    .replace(/\s+/g, " ");
+
+// The user's own notes, one plain line each.
+const noteLines = (notes: string): string[] => notes.split("\n").map(plainText).filter(Boolean);
 
 // known_participants reads like "Shah, Priya (note creator) from Acme (priya@example.com), Sam Lee
 // (sam@example.com)". Everyone but the note creator, by name, with "Last, First" turned around.
@@ -466,8 +486,8 @@ const attendeeNames = (participants: string): string[] =>
 // summarized, the user's own notes and who else was there.
 function noteBlocks(m: MeetingNotes): Block[] {
   const bullets = bulletLines(m.summary);
-  if (bullets.length) return [vList(bullets.map((title) => ({ title })))];
-  if (m.summary) return [vNote(m.summary)];
+  if (bullets.length) return [vList(bullets.map((bullet) => ({ title: plainText(bullet) })))];
+  if (m.summary) return [vNote(plainText(m.summary))];
   const lines = noteLines(m.private_notes);
   const others = attendeeNames(m.participants);
   return [
@@ -691,7 +711,7 @@ function sectionBullet(summary: string, query: string): string | undefined {
       continue;
     }
     const bullet = line.match(/^\s*[-*]\s+(.*\S)/)?.[1];
-    if (inSection && bullet) return bullet.replace(/\*\*/g, "");
+    if (inSection && bullet) return plainText(bullet);
   }
   return undefined;
 }
@@ -718,7 +738,7 @@ server.registerTool(
       // Granola ranks matches by relevance, so keep its order.
       const matches = meetingElements(xml).map((raw) => ({
         ...toMeeting(raw),
-        match: (xmlText(raw.body, "match") ?? "").replace(/\s+/g, " ").trim(),
+        match: excerpt(xmlText(raw.body, "match") ?? ""),
       }));
 
       // search_meetings returns no note content, and Granola says to read a meeting before
