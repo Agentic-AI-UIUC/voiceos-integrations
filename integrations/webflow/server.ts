@@ -13,6 +13,7 @@ import { z } from "zod";
 var id = z.string().min(1);
 var label = z.string().min(1);
 var object = z.record(z.unknown());
+var changeSummary = z.string().min(1).describe("One readable line per changed field in the form Field: value. No JSON or unchanged fields.");
 var pagination = { limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).optional() };
 var VERSION = "20260826_00";
 var tools = [
@@ -20,12 +21,12 @@ var tools = [
   { name: "publish_site", title: "Publish site", slug: "WEBFLOW_PUBLISH_SITE", description: "Use when the user asks to publish a site. First list sites to get its name and destination URLs.", schema: { site_id: id, site_name: label, destination_urls: label, custom_domains: z.array(id).optional(), publish_to_webflow_subdomain: z.boolean().optional() }, write: true },
   { name: "list_collections", title: "List collections", slug: "WEBFLOW_LIST_COLLECTIONS", description: "Use when the user asks to browse CMS collections in a Webflow site.", schema: { site_id: id }, write: false, list: "collections" },
   { name: "get_collection", title: "Get collection", slug: "WEBFLOW_GET_COLLECTION", description: "Use when the user asks for a collection or an item name before editing or deleting it.", schema: { collection_id: id, item_id: id.optional() }, write: false },
-  { name: "create_collection_item", title: "Create collection item", slug: "WEBFLOW_CREATE_COLLECTION_ITEM", description: "Use when the user asks to create a CMS item. Read its collection name before review.", schema: { collection_id: id, collection_name: label, item_name: label, field_data: object, is_draft: z.boolean().optional() }, write: true },
-  { name: "update_collection_item", title: "Update collection item", slug: "WEBFLOW_UPDATE_COLLECTION_ITEM_V2", description: "Use when the user asks to edit a CMS item. Get the item and collection names first.", schema: { collection_id: id, collection_name: label, item_id: id, item_name: label, field_data: object, is_draft: z.boolean().optional() }, write: true },
+  { name: "create_collection_item", title: "Create collection item", slug: "WEBFLOW_CREATE_COLLECTION_ITEM", description: "Use when the user asks to create a CMS item. Read its collection name before review.", schema: { collection_id: id, collection_name: label, item_name: label, field_data: object, is_draft: z.boolean().optional(), change_summary: changeSummary }, write: true },
+  { name: "update_collection_item", title: "Update collection item", slug: "WEBFLOW_UPDATE_COLLECTION_ITEM_V2", description: "Use when the user asks to edit a CMS item. Get the item and collection names first.", schema: { collection_id: id, collection_name: label, item_id: id, item_name: label, field_data: object, is_draft: z.boolean().optional(), change_summary: changeSummary }, write: true },
   { name: "delete_collection_item", title: "Delete collection item", slug: "WEBFLOW_DELETE_COLLECTION_ITEM", description: "Use when the user asks to delete a CMS item. Get its item and collection names first.", schema: { collection_id: id, collection_name: label, item_id: id, item_name: label }, write: true },
   { name: "list_pages", title: "List pages", slug: "WEBFLOW_LIST_PAGES", description: "Use when the user asks which pages a Webflow site has or needs a page name for review.", schema: { site_id: id, ...pagination }, write: false, list: "pages" },
   { name: "get_page_content", title: "Get page content", slug: "WEBFLOW_GET_PAGE_DOM", description: "Use when the user asks to read the content or DOM of a Webflow page.", schema: { page_id: id, locale_id: id.optional(), ...pagination }, write: false },
-  { name: "update_page_content", title: "Update page content", slug: "WEBFLOW_UPDATE_PAGE_METADATA", description: "Use when the user asks to update page metadata or SEO. List pages to get its current name first.", schema: { page_id: id, page_name: label, locale_id: id.optional(), title: id.optional(), slug: id.optional(), seo: z.object({ title: z.string().optional(), description: z.string().optional() }).optional(), open_graph: z.object({ title: z.string().optional(), description: z.string().optional(), title_copied: z.boolean().optional(), description_copied: z.boolean().optional() }).optional() }, write: true }
+  { name: "update_page_content", title: "Update page content", slug: "WEBFLOW_UPDATE_PAGE_METADATA", description: "Use when the user asks to update page metadata or SEO. List pages to get its current name first.", schema: { page_id: id, page_name: label, locale_id: id.optional(), title: id.optional(), slug: id.optional(), seo: z.object({ title: z.string().optional(), description: z.string().optional() }).optional(), open_graph: z.object({ title: z.string().optional(), description: z.string().optional(), title_copied: z.boolean().optional(), description_copied: z.boolean().optional() }).optional(), change_summary: changeSummary }, write: true }
 ];
 var approved = new Set(tools.map((t) => t.slug));
 var accountTools = [
@@ -114,10 +115,42 @@ async function disconnect(c, file = statePath) {
 }
 
 // source/review.ts
-var reviewOnlyFields = /* @__PURE__ */ new Set(["site_name", "destination_urls", "collection_name", "item_name", "page_name"]);
-var same = (given, actual, label2) => {
-  if (typeof given !== "string" || !given.trim()) throw new Error(`Provide the ${label2} from a fresh Webflow read before requesting this write.`);
-  if (given.trim() !== actual) throw new Error(`${label2} no longer matches Webflow. Read the target again before retrying. No write was sent.`);
+var reviewOnlyFields = /* @__PURE__ */ new Set(["site_name", "destination_urls", "collection_name", "item_name", "page_name", "change_summary"]);
+var label2 = (key) => key.split("_").map((word) => word[0]?.toUpperCase() + word.slice(1)).join(" ");
+var lines = (name, value) => {
+  if (value === void 0) return [];
+  if (value && typeof value === "object" && !Array.isArray(value)) return Object.entries(value).flatMap(([key, child]) => lines(name + " " + (name === "SEO" || name === "Open Graph" ? label2(key).toLowerCase() : label2(key)), child));
+  const display = Array.isArray(value) ? value.map((item) => String(item)).join(", ") : value === null ? "Empty" : typeof value === "boolean" ? value ? "Yes" : "No" : String(value);
+  return [name + ": " + display];
+};
+function changeSummary2(name, input) {
+  const result = [];
+  if (name === "create_collection_item" || name === "update_collection_item") {
+    const fields = input.field_data;
+    if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw new Error("Provide CMS fields before review. No write was sent.");
+    for (const [key, value] of Object.entries(fields)) result.push(...lines(label2(key), value));
+    if (input.is_draft !== void 0) result.push(...lines("Draft", input.is_draft));
+  }
+  if (name === "update_page_content") {
+    for (const key of ["title", "slug", "seo", "open_graph"]) {
+      const prefix = key === "seo" ? "SEO" : key === "open_graph" ? "Open Graph" : label2(key);
+      result.push(...lines(prefix, input[key]));
+    }
+    if (input.locale_id !== void 0) result.push(...lines("Locale", input.locale_id));
+  }
+  return result.join("\n");
+}
+function validateChangeSummary(name, input) {
+  const expected = changeSummary2(name, input);
+  if (!expected) throw new Error("No changes were provided for review. No write was sent.");
+  const normalized = (text) => text.replace(/\r\n/g, "\n").split("\n").map((line) => line.trim().toLowerCase()).filter(Boolean).sort().join("\n");
+  if (typeof input.change_summary !== "string" || normalized(input.change_summary) !== normalized(expected)) {
+    throw new Error("Review summary must match the requested fields. Use: " + expected + ". No write was sent.");
+  }
+}
+var same = (given, actual, label3) => {
+  if (typeof given !== "string" || !given.trim()) throw new Error(`Provide the ${label3} from a fresh Webflow read before requesting this write.`);
+  if (given.trim() !== actual) throw new Error(`${label3} no longer matches Webflow. Read the target again before retrying. No write was sent.`);
 };
 var siteName = (site) => site?.displayName || site?.name;
 var collectionName = (collection) => collection?.displayName || collection?.name;
@@ -142,6 +175,7 @@ function destinationUrls(site, input) {
   return urls.join(", ");
 }
 async function validateWriteLabels(name, input, read) {
+  if (["create_collection_item", "update_collection_item", "update_page_content"].includes(name)) validateChangeSummary(name, input);
   if (name === "publish_site") {
     const site = unwrapped(await read("WEBFLOW_GET_SITE_INFO", { site_id: input.site_id }), "site");
     if (site?.id !== input.site_id) throw new Error("Webflow returned a different site. No publish was sent.");
@@ -176,19 +210,24 @@ var client = (providedKey) => {
 function unwrap(value, depth = 0) {
   if (depth > 8 || value == null) throw new Error("Malformed Composio response.");
   if (typeof value === "object") {
-    if (value.success === false || value.successful === false || value.error || Array.isArray(value.errors) && value.errors.length) throw new Error("Webflow or Composio reported an error.");
+    if (value.success === false || value.successful === false || value.error || Array.isArray(value.errors) && value.errors.length) {
+      const detail = JSON.stringify({ status: value.status, statusCode: value.statusCode, code: value.code, error: value.error, errors: value.errors });
+      if (/\b404\b|not.?found/i.test(detail)) throw new Error("Webflow returned 404.");
+      throw new Error("Webflow or Composio reported an error.");
+    }
     if (value.data !== void 0 && value.response_data !== void 0 && JSON.stringify(value.data) !== JSON.stringify(value.response_data)) throw new Error("Conflicting Composio response fields.");
     if (value.data !== void 0) return unwrap(value.data, depth + 1);
     if (value.response_data !== void 0) return unwrap(value.response_data, depth + 1);
   }
   return value;
 }
-function message(e, write, sent) {
+function message(e, write, sent, toolName) {
   const raw = String(e?.message || e);
   if (write && sent && /abort|timeout|timed out|ETIMEDOUT/i.test(raw)) return "The request timed out after being sent. Outcome unknown: inspect Webflow before retrying.";
   if (/APIKey_InvalidAPIKey|invalid API key/i.test(raw)) return "Composio rejected the project API key. Update it in VoiceOS Setup and reload.";
   if (/401|expired|revoked|invalid.*token|unauthorized/i.test(raw)) return "Webflow authorization expired or was revoked. Reconnect Webflow in VoiceOS.";
   if (/403|forbidden/i.test(raw)) return "Webflow denied this action. Check the granted Sites, CMS, and Pages scopes.";
+  if (toolName === "get_collection" && /\b404\b|not.?found/i.test(raw)) return "No collection with that ID.";
   return raw.replace(/Bearer\s+\S+|(?:api[_-]?key|access_token|refresh_token|client_secret)\s*[:=]\s*\S+/gi, "[redacted]").slice(0, 400);
 }
 function verifyAccount(account, state) {
@@ -245,14 +284,14 @@ async function execute(tool, input, c = client()) {
     if ("list" in tool && !Array.isArray(data) && !Array.isArray(data?.[tool.list])) throw new Error("Webflow returned an unrecognized list shape; no items were inferred.");
     return data;
   } catch (e) {
-    throw new Error(message(e, tool.write, sent));
+    throw new Error(message(e, tool.write, sent, tool.name));
   }
 }
 function accountCard(title, status, detail) {
   return { blocks: [{ type: "header", title, trailing: status }, { type: "badges", items: [{ text: detail.slice(0, 100), tone: status === "Connected" ? "good" : status === "Failed" ? "bad" : "neutral" }] }] };
 }
 function createMcpServer(run = execute) {
-  const server = new McpServer({ name: "webflow", version: "1.0.3" });
+  const server = new McpServer({ name: "webflow", version: "1.0.4" });
   let accountMutation = false;
   for (const tool of tools) server.registerTool(tool.name, {
     title: tool.title,
@@ -356,5 +395,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 export {
   createMcpServer,
   execute,
-  message
+  message,
+  unwrap
 };

@@ -61,3 +61,13 @@ On December 11, 2026, VoiceOS Preview discovered 13 actions: the ten approved We
 The Connect card was confirmed while the existing OAuth account was active, and VoiceOS returned "Webflow is connected and ready to use." A fresh OAuth authorization link was covered by a mocked Composio flow test. It was not reauthorized in VoiceOS during this run. The disposable site's Home page SEO title was changed, read back, restored and read back through the 1.0.3 MCP server. A draft CMS item was created, updated, read and deleted through the same server. `npm test` passed 13 checks. Studio Preview still generated the known incompatible `@composio/core: latest` and Zod 3 package, so its temporary draft package was replaced with the pinned project package before capturing these screenshots. This Preview issue does not affect the 1.0.3 source package.
 
 Webflow 1.0.3 was published in VoiceOS on December 11, 2026. VoiceOS confirmed that the existing [share link](https://api.voiceos.com/integration-share/2fB-M7Lzgwzh/page) now serves 1.0.3. The publication included only `icon.png`, `package.json`, `server.ts`, `voiceos.integration.json` and `widgetKit.ts`.
+
+## Version 1.0.4 card formatting
+
+VoiceOS Preview discovered the same 13 actions on December 11, 2026. The Page update card displayed only the changed title and SEO description as separate readable lines. The Create and Update collection item cards displayed field names and values instead of raw JSON. The Create request was confirmed on the disposable QA site, and the Update request was cancelled. The resulting draft item was deleted after the test.
+
+- [Page update with only changed fields](webflow-104-page-update-card.png)
+- [Create item with readable fields](webflow-104-create-card.png)
+- [Update item with readable fields](webflow-104-update-item-card.png)
+
+The root README's added install-link section was removed from this PR. Composio returns a validation error for malformed collection IDs and a "not found" error for a well-formed missing ID. The latter now becomes "No collection with that ID." The fresh OAuth browser flow remains for QA to verify.

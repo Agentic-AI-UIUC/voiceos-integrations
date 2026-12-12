@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,9 +8,9 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { tools, approved, accountTools } from "./catalog.ts";
-import { createMcpServer, execute, message } from "./server.ts";
+import { createMcpServer, execute, message, unwrap } from "./server.ts";
 import { connect, check, disconnect, loadState, selectedAccount } from "./source/account.ts";
-import { destinationUrls, validateWriteLabels } from "./source/review.ts";
+import { changeSummary, destinationUrls, validateWriteLabels } from "./source/review.ts";
 
 const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("./voiceos.integration.json", import.meta.url)), "utf8"));
 const providerNames = tools.map(tool => tool.name).sort();
@@ -53,6 +53,11 @@ for (const tool of tools.filter(tool => tool.write)) test(`${tool.name} has read
   assert.match(text, /{{(?:site_name|collection_name|page_name)}}/);
   if (tool.name === "publish_site") assert.match(text, /{{destination_urls}}/);
   if (["create_collection_item", "update_collection_item", "delete_collection_item"].includes(tool.name)) assert.match(text, /{{item_name}}/);
+  if (["create_collection_item", "update_collection_item", "update_page_content"].includes(tool.name)) {
+    assert.match(text, /{{change_summary}}/);
+    assert.equal(entry.inputSchema.required.includes("change_summary"), true);
+    assert.doesNotMatch(text, /{{(?:field_data|seo|open_graph|slug|locale_id)}}/);
+  }
 });
 
 test("connect and disconnect have Cancel, status is read-only", () => {
@@ -90,10 +95,10 @@ test("all five write labels are checked against Composio reads", async () => {
   const read = async (slug: string) => ({ WEBFLOW_GET_SITE_INFO: site, WEBFLOW_GET_COLLECTION: collection, WEBFLOW_GET_COLLECTION_ITEM: item, WEBFLOW_GET_PAGE: page } as any)[slug];
   const cases: [string, Record<string, unknown>][] = [
     ["publish_site", { site_id: "s1", site_name: "QA site", publish_to_webflow_subdomain: true, destination_urls: "https://qa-site.webflow.io" }],
-    ["create_collection_item", { collection_id: "c1", collection_name: "QA items", item_name: "New", field_data: { name: "New" } }],
-    ["update_collection_item", { collection_id: "c1", collection_name: "QA items", item_id: "i1", item_name: "Example" }],
+    ["create_collection_item", { collection_id: "c1", collection_name: "QA items", item_name: "New", field_data: { name: "New" }, change_summary: "Name: New" }],
+    ["update_collection_item", { collection_id: "c1", collection_name: "QA items", item_id: "i1", item_name: "Example", field_data: { name: "Updated" }, change_summary: "Name: Updated" }],
     ["delete_collection_item", { collection_id: "c1", collection_name: "QA items", item_id: "i1", item_name: "Example" }],
-    ["update_page_content", { page_id: "p1", page_name: "Home", title: "New title" }]
+    ["update_page_content", { page_id: "p1", page_name: "Home", title: "New title", change_summary: "Title: New title" }]
   ];
   for (const [name, input] of cases) {
     await validateWriteLabels(name, input, read);
@@ -101,6 +106,17 @@ test("all five write labels are checked against Composio reads", async () => {
     await assert.rejects(validateWriteLabels(name, { ...input, [label]: "Wrong target" }, read), /no write was sent/i, name);
   }
   assert.equal(destinationUrls(site, { publish_to_webflow_subdomain: true }), "https://qa-site.webflow.io");
+});
+
+test("change summaries list only supplied fields and reject misleading review text", async () => {
+  const page = { page_id: "p1", page_name: "Home", seo: { description: "QA preview description" }, change_summary: "SEO description: QA preview description" };
+  assert.equal(changeSummary("update_page_content", page), "SEO description: QA preview description");
+  await validateWriteLabels("update_page_content", page, async () => ({ id: "p1", title: "Home" }));
+  await assert.rejects(validateWriteLabels("update_page_content", { ...page, change_summary: "SEO description: Something else" }, async () => ({ id: "p1", title: "Home" })), /No write was sent/i);
+  const fields = { name: "Draft example", summary: "Short text", is_draft: true };
+  assert.equal(changeSummary("create_collection_item", { field_data: { name: fields.name, summary: fields.summary }, is_draft: true }), "Name: Draft example\nSummary: Short text\nDraft: Yes");
+  assert.equal(message(new Error("Webflow returned 404."), false, false, "get_collection"), "No collection with that ID.");
+  assert.throws(() => unwrap({ successful: false, error: "Collection with ID 000000000000000000000000 not found" }), /Webflow returned 404/);
 });
 
 test("in-app OAuth connect, pending status, completion, and disconnect suppress manual fallback", async () => {

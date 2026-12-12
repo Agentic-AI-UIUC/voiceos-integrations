@@ -14,22 +14,27 @@ const client = (providedKey?: string) => {
   if (!key) throw new Error("Save your Composio project API key in VoiceOS Setup, then reload Webflow.");
   return new Composio({ apiKey: key, baseUrl: "https://backend.composio.dev", disableVersionCheck: true, logLevel: "error" });
 };
-function unwrap(value: any, depth = 0): any {
+export function unwrap(value: any, depth = 0): any {
   if (depth > 8 || value == null) throw new Error("Malformed Composio response.");
   if (typeof value === "object") {
-    if (value.success === false || value.successful === false || value.error || (Array.isArray(value.errors) && value.errors.length)) throw new Error("Webflow or Composio reported an error.");
+    if (value.success === false || value.successful === false || value.error || (Array.isArray(value.errors) && value.errors.length)) {
+      const detail = JSON.stringify({ status: value.status, statusCode: value.statusCode, code: value.code, error: value.error, errors: value.errors });
+      if (/\b404\b|not.?found/i.test(detail)) throw new Error("Webflow returned 404.");
+      throw new Error("Webflow or Composio reported an error.");
+    }
     if (value.data !== undefined && value.response_data !== undefined && JSON.stringify(value.data) !== JSON.stringify(value.response_data)) throw new Error("Conflicting Composio response fields.");
     if (value.data !== undefined) return unwrap(value.data, depth + 1);
     if (value.response_data !== undefined) return unwrap(value.response_data, depth + 1);
   }
   return value;
 }
-export function message(e: unknown, write: boolean, sent: boolean) {
+export function message(e: unknown, write: boolean, sent: boolean, toolName?: string) {
   const raw = String((e as any)?.message || e);
   if (write && sent && /abort|timeout|timed out|ETIMEDOUT/i.test(raw)) return "The request timed out after being sent. Outcome unknown: inspect Webflow before retrying.";
   if (/APIKey_InvalidAPIKey|invalid API key/i.test(raw)) return "Composio rejected the project API key. Update it in VoiceOS Setup and reload.";
   if (/401|expired|revoked|invalid.*token|unauthorized/i.test(raw)) return "Webflow authorization expired or was revoked. Reconnect Webflow in VoiceOS.";
   if (/403|forbidden/i.test(raw)) return "Webflow denied this action. Check the granted Sites, CMS, and Pages scopes.";
+  if (toolName === "get_collection" && /\b404\b|not.?found/i.test(raw)) return "No collection with that ID.";
   return raw.replace(/Bearer\s+\S+|(?:api[_-]?key|access_token|refresh_token|client_secret)\s*[:=]\s*\S+/gi, "[redacted]").slice(0, 400);
 }
 function verifyAccount(account: any, state: { account?: string; user?: string }) {
@@ -85,13 +90,13 @@ export async function execute(tool: (typeof tools)[number], input: Record<string
     if (tool.name === "get_collection" && input.item_id) data = { ...data, item: await read("WEBFLOW_GET_COLLECTION_ITEM", { collection_id: input.collection_id, item_id: input.item_id }) };
     if ("list" in tool && !Array.isArray(data) && !Array.isArray(data?.[tool.list])) throw new Error("Webflow returned an unrecognized list shape; no items were inferred.");
     return data;
-  } catch (e) { throw new Error(message(e, tool.write, sent)); }
+  } catch (e) { throw new Error(message(e, tool.write, sent, tool.name)); }
 }
 function accountCard(title: string, status: string, detail: string) {
   return { blocks: [{ type: "header", title, trailing: status }, { type: "badges", items: [{ text: detail.slice(0, 100), tone: status === "Connected" ? "good" : status === "Failed" ? "bad" : "neutral" }] }] };
 }
 export function createMcpServer(run = execute) {
-  const server = new McpServer({ name: "webflow", version: "1.0.3" });
+  const server = new McpServer({ name: "webflow", version: "1.0.4" });
   let accountMutation = false;
   for (const tool of tools) server.registerTool(tool.name, {
     title: tool.title, description: `${tool.description} Via Composio OAuth2.`, inputSchema: tool.schema,

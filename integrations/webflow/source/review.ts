@@ -1,4 +1,39 @@
-﻿export const reviewOnlyFields = new Set(["site_name", "destination_urls", "collection_name", "item_name", "page_name"]);
+export const reviewOnlyFields = new Set(["site_name", "destination_urls", "collection_name", "item_name", "page_name", "change_summary"]);
+
+const label = (key: string) => key.split("_").map(word => word[0]?.toUpperCase() + word.slice(1)).join(" ");
+const lines = (name: string, value: unknown): string[] => {
+  if (value === undefined) return [];
+  if (value && typeof value === "object" && !Array.isArray(value)) return Object.entries(value).flatMap(([key, child]) => lines(name + " " + (name === "SEO" || name === "Open Graph" ? label(key).toLowerCase() : label(key)), child));
+  const display = Array.isArray(value) ? value.map(item => String(item)).join(", ") : value === null ? "Empty" : typeof value === "boolean" ? value ? "Yes" : "No" : String(value);
+  return [name + ": " + display];
+};
+
+export function changeSummary(name: string, input: Record<string, unknown>) {
+  const result: string[] = [];
+  if (name === "create_collection_item" || name === "update_collection_item") {
+    const fields = input.field_data;
+    if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw new Error("Provide CMS fields before review. No write was sent.");
+    for (const [key, value] of Object.entries(fields)) result.push(...lines(label(key), value));
+    if (input.is_draft !== undefined) result.push(...lines("Draft", input.is_draft));
+  }
+  if (name === "update_page_content") {
+    for (const key of ["title", "slug", "seo", "open_graph"] as const) {
+      const prefix = key === "seo" ? "SEO" : key === "open_graph" ? "Open Graph" : label(key);
+      result.push(...lines(prefix, input[key]));
+    }
+    if (input.locale_id !== undefined) result.push(...lines("Locale", input.locale_id));
+  }
+  return result.join("\n");
+}
+
+function validateChangeSummary(name: string, input: Record<string, unknown>) {
+  const expected = changeSummary(name, input);
+  if (!expected) throw new Error("No changes were provided for review. No write was sent.");
+  const normalized = (text: string) => text.replace(/\r\n/g, "\n").split("\n").map(line => line.trim().toLowerCase()).filter(Boolean).sort().join("\n");
+  if (typeof input.change_summary !== "string" || normalized(input.change_summary) !== normalized(expected)) {
+    throw new Error("Review summary must match the requested fields. Use: " + expected + ". No write was sent.");
+  }
+}
 
 type Read = (slug: string, args: Record<string, unknown>) => Promise<any>;
 const same = (given: unknown, actual: unknown, label: string) => {
@@ -29,6 +64,7 @@ export function destinationUrls(site: any, input: Record<string, unknown>) {
   return urls.join(", ");
 }
 export async function validateWriteLabels(name: string, input: Record<string, unknown>, read: Read) {
+  if (["create_collection_item", "update_collection_item", "update_page_content"].includes(name)) validateChangeSummary(name, input);
   if (name === "publish_site") {
     const site = unwrapped(await read("WEBFLOW_GET_SITE_INFO", { site_id: input.site_id }), "site");
     if (site?.id !== input.site_id) throw new Error("Webflow returned a different site. No publish was sent.");

@@ -4,10 +4,6 @@ voice os (yc p25) mcp integrations built by Agentic AI @ UIUC MTS. this is an in
 
 Each integration lives in its own folder under `integrations/`.
 
-## Published integrations
-
-- [Webflow 1.0.3 for VoiceOS](https://api.voiceos.com/integration-share/2fB-M7Lzgwzh/page)
-
 ```
 integrations/
   asana/

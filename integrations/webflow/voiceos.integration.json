@@ -1,7 +1,7 @@
 {
     "schemaVersion":  1,
     "id":  "com.voiceos.generated.webflow-manager",
-    "version":  "1.0.3",
+    "version":  "1.0.4",
     "name":  "Webflow",
     "summary":  "Manage Webflow sites, CMS items, page metadata, and publishing through Composio OAuth2.",
     "icon":  "icon.png",
@@ -214,13 +214,19 @@
                                                              "item_name":  {
                                                                                "type":  "string",
                                                                                "minLength":  1
-                                                                           }
+                                                                           },
+                                                             "change_summary":  {
+                                                                                    "type":  "string",
+                                                                                    "minLength":  1,
+                                                                                    "description":  "One readable line per changed field in the form Field: value. No JSON or unchanged fields."
+                                                                                }
                                                          },
                                           "required":  [
                                                            "collection_id",
                                                            "field_data",
                                                            "collection_name",
-                                                           "item_name"
+                                                           "item_name",
+                                                           "change_summary"
                                                        ],
                                           "additionalProperties":  false
                                       },
@@ -260,7 +266,7 @@
                                                                                                   "type":  "text"
                                                                                               },
                                                                                               {
-                                                                                                  "text":  "Fields: {{field_data}}",
+                                                                                                  "text":  "{{change_summary}}",
                                                                                                   "type":  "text"
                                                                                               }
                                                                                           ]
@@ -298,14 +304,20 @@
                                                              "item_name":  {
                                                                                "type":  "string",
                                                                                "minLength":  1
-                                                                           }
+                                                                           },
+                                                             "change_summary":  {
+                                                                                    "type":  "string",
+                                                                                    "minLength":  1,
+                                                                                    "description":  "One readable line per changed field in the form Field: value. No JSON or unchanged fields."
+                                                                                }
                                                          },
                                           "required":  [
                                                            "collection_id",
                                                            "item_id",
                                                            "field_data",
                                                            "collection_name",
-                                                           "item_name"
+                                                           "item_name",
+                                                           "change_summary"
                                                        ],
                                           "additionalProperties":  false
                                       },
@@ -345,7 +357,7 @@
                                                                                                   "type":  "text"
                                                                                               },
                                                                                               {
-                                                                                                  "text":  "Changes: {{field_data}}",
+                                                                                                  "text":  "{{change_summary}}",
                                                                                                   "type":  "text"
                                                                                               }
                                                                                           ]
@@ -545,11 +557,17 @@
                                                              "page_name":  {
                                                                                "type":  "string",
                                                                                "minLength":  1
-                                                                           }
+                                                                           },
+                                                             "change_summary":  {
+                                                                                    "type":  "string",
+                                                                                    "minLength":  1,
+                                                                                    "description":  "One readable line per changed field in the form Field: value. No JSON or unchanged fields."
+                                                                                }
                                                          },
                                           "required":  [
                                                            "page_id",
-                                                           "page_name"
+                                                           "page_name",
+                                                           "change_summary"
                                                        ],
                                           "additionalProperties":  false
                                       },
@@ -585,11 +603,7 @@
                                                                                                   "type":  "text"
                                                                                               },
                                                                                               {
-                                                                                                  "text":  "New title: {{title}}. New slug: {{slug}}.",
-                                                                                                  "type":  "text"
-                                                                                              },
-                                                                                              {
-                                                                                                  "text":  "SEO: {{seo}}. Open Graph: {{open_graph}}. Locale: {{locale_id}}.",
+                                                                                                  "text":  "{{change_summary}}",
                                                                                                   "type":  "text"
                                                                                               }
                                                                                           ]

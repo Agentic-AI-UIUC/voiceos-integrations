@@ -14,6 +14,8 @@ The optional connected account ID preference is a fallback for an existing accou
 
 All five provider writes run in the foreground and have native Cancel and Confirm cards. The cards show read-only site, collection, item, or page names. Publish also shows destination URLs. Before a write, the server fetches the target through Composio and checks those labels against Webflow. A missing or stale label stops the write. IDs remain fixed arguments and cannot be edited on the card.
 
+Create item, Update item, and Update page content also require a `change_summary` with one readable `Field: value` line per supplied change. The server checks that the lines match the write arguments before sending them to Composio. It removes this display-only summary from the provider request.
+
 The agent should first use **List sites** for a site name, staging URL, and custom domains, **Get collection** for a collection or item name, and **List pages** for a page name. `Get collection` accepts an optional item ID to return that item's name. These extra metadata reads are internal to the same ten provider actions. VoiceOS shows loading and success or failure cards. Local MCP integrations do not have a separate toast API.
 
 Expired or revoked Webflow authorization gives a reconnect message. An invalid Composio project key gives a different Setup message. A write that times out after being sent reports an unknown outcome, so the user can inspect Webflow before retrying.
