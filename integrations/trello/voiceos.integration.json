@@ -1,0 +1,615 @@
+{
+  "schemaVersion": 1,
+  "id": "com.voiceos.generated.trello-composio",
+  "version": "1.1.0",
+  "name": "Trello",
+  "summary": "Read and create Trello cards, comment on them, and add lists and boards by voice.",
+  "description": "VoiceOS integration for Trello, connected through Composio: connect or disconnect Trello by voice. List the cards in a list or on a board, and open a card's description, checklists and comments. Create cards, rename them or change their description and due date, comment on them, and create lists and boards. Every change shows a confirmation card first, with Cancel.",
+  "supportedPlatforms": [
+    "darwin",
+    "win32"
+  ],
+  "publisher": {
+    "id": "pub_user",
+    "name": "Made in VoiceOS"
+  },
+  "runtime": {
+    "kind": "local-mcp",
+    "command": "/bin/zsh",
+    "args": [
+      "run.sh"
+    ]
+  },
+  "permissions": [
+    {
+      "kind": "network",
+      "domains": [
+        "backend.composio.dev"
+      ]
+    }
+  ],
+  "preferences": [
+    {
+      "name": "COMPOSIO_API_KEY",
+      "title": "Composio API key",
+      "description": "API key from API Keys in your Composio dashboard at platform.composio.dev (Platform workspace, not For You).",
+      "type": "password",
+      "required": true
+    }
+  ],
+  "icon": "icon.png",
+  "tools": [
+    {
+      "name": "list_cards",
+      "title": "List cards",
+      "description": "See the cards on a Trello board, or in one of its lists",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "board": {
+            "type": "string",
+            "description": "The board's name (or part of it) or id"
+          },
+          "list": {
+            "type": "string",
+            "description": "A list on that board, by name or id (\"in progress\" and \"todo\" match Doing and To Do). Leave out for the whole board"
+          }
+        },
+        "required": [
+          "board"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_card",
+      "title": "Get card",
+      "description": "Open a Trello card: its description, due date, checklists and latest comments",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "card": {
+            "type": "string",
+            "description": "The card's id or short link, or a few distinctive words from its name (leave out filler like \"the\" or \"card\")"
+          }
+        },
+        "required": [
+          "card"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "create_card",
+      "title": "Create card",
+      "description": "Add a card to a list on one of your Trello boards",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "board_name": {
+            "type": "string",
+            "description": "The board's exact name (shown on the confirmation card)"
+          },
+          "list_name": {
+            "type": "string",
+            "description": "The list's exact name on that board (shown on the confirmation card)"
+          },
+          "list_id": {
+            "type": "string",
+            "description": "The list's id, when you have it from list_cards; it's checked against the names"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The card's name"
+          },
+          "description": {
+            "type": "string",
+            "description": "The card's description. Leave out unless the user gave one"
+          },
+          "due": {
+            "type": "string",
+            "description": "Due date in the user's local time: YYYY-MM-DD, or YYYY-MM-DDTHH:MM in 24-hour time (3 PM is T15:00). Work out \"Friday\" from `today` in a Trello result. Leave out for none"
+          },
+          "assign": {
+            "type": "string",
+            "enum": [
+              "me",
+              "nobody"
+            ],
+            "description": "\"me\" when the card is for the user (\"remind me\", \"my to-do\"), \"nobody\" when it's for someone else or the team"
+          }
+        },
+        "required": [
+          "board_name",
+          "list_name",
+          "name",
+          "assign"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "New card",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "stack",
+                  "direction": "vertical",
+                  "gap": "xs",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "In",
+                      "variant": "caption"
+                    },
+                    {
+                      "type": "text",
+                      "text": "{{list_name}} · {{board_name}}",
+                      "variant": "subtitle",
+                      "maxLines": 2
+                    }
+                  ]
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{name}}",
+                  "label": "Name",
+                  "placeholder": "Card name",
+                  "required": true
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{description}}",
+                  "label": "Description",
+                  "placeholder": "Optional",
+                  "multiline": true
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{due}}",
+                  "label": "Due (your local time)",
+                  "placeholder": "Optional, like 2026-11-20 or 2026-11-20T15:00"
+                },
+                {
+                  "type": "select",
+                  "bind": "{{assign}}",
+                  "label": "Assign to",
+                  "options": [
+                    {
+                      "label": "Me",
+                      "value": "me"
+                    },
+                    {
+                      "label": "No one",
+                      "value": "nobody"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Create card",
+                  "role": "confirm"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "update_card",
+      "title": "Update card",
+      "description": "Rename a Trello card, or change its description or due date",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "string",
+            "description": "The card's id, from list_cards or get_card"
+          },
+          "card_name": {
+            "type": "string",
+            "description": "The card's exact current name, from the same result. Shown on the confirmation card and re-checked before anything changes"
+          },
+          "new_name": {
+            "type": "string",
+            "description": "The new name. Leave out to keep it"
+          },
+          "description": {
+            "type": "string",
+            "description": "The whole new description: it replaces the old one, so to add a line, pass the old text plus the line. \"none\" clears it. Leave out to keep it"
+          },
+          "due": {
+            "type": "string",
+            "description": "New due date in local time: YYYY-MM-DD (keeps the card's current time of day), YYYY-MM-DDTHH:MM in 24-hour time, or \"none\" to clear it. Leave out to keep it"
+          }
+        },
+        "required": [
+          "card_id",
+          "card_name"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Update card",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "{{card_name}}",
+                  "variant": "title",
+                  "maxLines": 2
+                },
+                {
+                  "type": "text",
+                  "text": "Blank fields stay as they are.",
+                  "color": "muted"
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{new_name}}",
+                  "label": "New name",
+                  "placeholder": "Keep the current name"
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{description}}",
+                  "label": "New description (replaces the current one)",
+                  "placeholder": "Keep the current description, or type none to clear it",
+                  "multiline": true
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{due}}",
+                  "label": "Due (your local time)",
+                  "placeholder": "Keep the current date, or type none to clear it"
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Save changes",
+                  "role": "confirm"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "add_comment",
+      "title": "Add comment",
+      "description": "Comment on a Trello card",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "string",
+            "description": "The card's id, from list_cards or get_card"
+          },
+          "card_name": {
+            "type": "string",
+            "description": "The card's exact current name, from the same result. Shown on the confirmation card and re-checked before anything changes"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The comment, plain text. @username mentions notify that person"
+          }
+        },
+        "required": [
+          "card_id",
+          "card_name",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Add comment",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "stack",
+                  "direction": "vertical",
+                  "gap": "xs",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "On",
+                      "variant": "caption"
+                    },
+                    {
+                      "type": "text",
+                      "text": "{{card_name}}",
+                      "variant": "subtitle",
+                      "maxLines": 2
+                    }
+                  ]
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{text}}",
+                  "label": "Comment",
+                  "placeholder": "Write a comment",
+                  "multiline": true,
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Add comment",
+                  "role": "confirm"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "create_list",
+      "title": "Create list",
+      "description": "Add a list to one of your Trello boards",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "board_name": {
+            "type": "string",
+            "description": "The board's exact name (shown on the confirmation card and checked)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The new list's name"
+          }
+        },
+        "required": [
+          "board_name",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "New list",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "stack",
+                  "direction": "vertical",
+                  "gap": "xs",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "On board",
+                      "variant": "caption"
+                    },
+                    {
+                      "type": "text",
+                      "text": "{{board_name}}",
+                      "variant": "subtitle",
+                      "maxLines": 2
+                    }
+                  ]
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{name}}",
+                  "label": "Name",
+                  "placeholder": "List name",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Create list",
+                  "role": "confirm"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "create_board",
+      "title": "Create board",
+      "description": "Create a new Trello board",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The new board's name"
+          },
+          "description": {
+            "type": "string",
+            "description": "The board's description. Leave out unless the user gave one"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "New board",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "textField",
+                  "bind": "{{name}}",
+                  "label": "Name",
+                  "placeholder": "Board name",
+                  "required": true
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{description}}",
+                  "label": "Description",
+                  "placeholder": "Optional",
+                  "multiline": true
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Create board",
+                  "role": "confirm"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "connect_account",
+      "title": "Connect Trello",
+      "description": "Connect your Trello account to VoiceOS",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "connection_status",
+      "title": "Trello connection status",
+      "description": "Check whether your Trello account is connected",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "disconnect_account",
+      "title": "Disconnect Trello",
+      "description": "Disconnect your Trello account from VoiceOS",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Disconnect Trello",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "VoiceOS will stop working with your Trello boards and cards.",
+                  "color": "danger"
+                },
+                {
+                  "type": "text",
+                  "text": "Nothing in Trello is changed. You can connect again any time.",
+                  "color": "muted"
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Disconnect",
+                  "role": "confirm"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
