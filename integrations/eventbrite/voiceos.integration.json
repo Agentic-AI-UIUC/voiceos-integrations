@@ -1,0 +1,611 @@
+{
+  "schemaVersion": 1,
+  "id": "com.voiceos.generated.composio-eventbrite",
+  "version": "1.0.2",
+  "name": "Eventbrite",
+  "summary": "Connect and manage your Eventbrite account link through Composio OAuth.",
+  "icon": "icon.svg",
+  "categories": ["Productivity"],
+  "supportedPlatforms": ["darwin", "win32"],
+  "publisher": { "id": "pub_user", "name": "Made in VoiceOS" },
+  "runtime": { "kind": "local-mcp", "command": "/bin/zsh", "args": ["run.sh"] },
+  "permissions": [
+    { "kind": "network", "domains": ["backend.composio.dev"] },
+    { "kind": "background" },
+    { "kind": "notify" }
+  ],
+  "preferences": [
+    {
+      "name": "COMPOSIO_API_KEY",
+      "title": "Composio API key",
+      "description": "Your project API key from the Composio dashboard.",
+      "type": "password",
+      "required": true
+    }
+  ],
+  "setupGuide": {
+    "title": "Eventbrite account",
+    "blocks": [
+      { "type": "text", "text": "Save your Composio API key, then say ‘connect me to Eventbrite’ to authorize in your browser. Say ‘show my Eventbrite connection’ to check its status." }
+    ]
+  },
+  "tools": [
+    {
+      "name": "connect_account",
+      "title": "Connect Eventbrite",
+      "description": "Connect your Eventbrite account",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "execution": { "mode": "background", "estimatedDurationMs": 12000 },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Connect Eventbrite",
+          "children": [
+            { "type": "text", "text": "Continue in your browser to link Eventbrite through Composio. If you already have an active connection, VoiceOS will verify it.", "color": "muted" }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Continue", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "connection_status",
+      "title": "Eventbrite account",
+      "description": "Check whether Eventbrite is connected",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+    },
+    {
+      "name": "disconnect_account",
+      "title": "Disconnect Eventbrite",
+      "description": "Disconnect your Eventbrite account",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Disconnect Eventbrite",
+          "children": [
+            { "type": "text", "text": "Unlink Eventbrite from this installation. You can connect again later.", "color": "muted" }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Disconnect Eventbrite", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "list_events",
+      "title": "List Eventbrite events",
+      "description": "Browse your Eventbrite events",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "enum": ["live", "draft", "started", "ended", "canceled", "all"], "default": "all" },
+          "time_filter": { "type": "string", "enum": ["current_future", "past", "all"], "default": "current_future" },
+          "change_organization": { "type": "boolean" },
+          "organization_id": { "type": "string", "minLength": 1 },
+          "continuation": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "find_event",
+      "title": "Find Eventbrite event",
+      "description": "Find an event by name",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "change_organization": { "type": "boolean" },
+          "organization_id": { "type": "string", "minLength": 1 }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_event",
+      "title": "Get Eventbrite event",
+      "description": "Show an event's details",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 }
+        },
+        "required": ["event_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_attendees",
+      "title": "Get Eventbrite attendees",
+      "description": "Count an event's attendees and check-ins",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "status": { "type": "string", "enum": ["attending", "not_attending", "all"] }
+        },
+        "required": ["event_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_ticket_classes",
+      "title": "List Eventbrite ticket classes",
+      "description": "List an event's ticket types",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_name": { "type": "string", "minLength": 1 }
+        },
+        "required": ["event_id", "event_name"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_orders",
+      "title": "Get Eventbrite orders",
+      "description": "Count an event's orders and total sales",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "status": { "type": "string", "enum": ["active", "inactive", "all"], "default": "active" }
+        },
+        "required": ["event_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "create_event",
+      "title": "Prepare Eventbrite draft",
+      "description": "Prepare a new draft event",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "start": { "type": "string", "minLength": 1 },
+          "end": { "type": "string", "minLength": 1 },
+          "timezone": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" },
+          "online_event": { "type": "boolean", "default": false },
+          "currency": { "type": "string", "pattern": "^[A-Z]{3}$", "default": "USD" },
+          "listed": { "type": "boolean", "default": true },
+          "change_organization": { "type": "boolean" },
+          "organization_id": { "type": "string", "minLength": 1 }
+        },
+        "required": ["name", "start", "end", "timezone"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "confirm_event_create",
+      "title": "Create Eventbrite draft",
+      "description": "Create the draft event after you confirm",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": { "type": "string", "minLength": 1 },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "when": { "type": "string" },
+              "format": { "type": "string" },
+              "visibility": { "type": "string" },
+              "currency": { "type": "string" }
+            },
+            "additionalProperties": true
+          },
+          "name": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" }
+        },
+        "required": ["draft_id", "preview", "name"],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Create Eventbrite draft",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                { "type": "textField", "bind": "{{name}}", "label": "Name", "required": true },
+                { "type": "textField", "bind": "{{description}}", "label": "Description", "multiline": true },
+                { "type": "keyValue", "rows": [
+                  { "label": "When", "value": "{{preview.when}}" },
+                  { "label": "Format", "value": "{{preview.format}}" },
+                  { "label": "Visibility", "value": "{{preview.visibility}}" },
+                  { "label": "Currency", "value": "{{preview.currency}}" }
+                ] }
+              ]
+            }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Create draft", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "update_event",
+      "title": "Prepare Eventbrite event update",
+      "description": "Prepare changes to an event",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "replaces_draft_id": { "type": "string", "minLength": 1 },
+          "start_fresh": { "type": "boolean" },
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_name": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "start": { "type": "string", "minLength": 1 },
+          "end": { "type": "string", "minLength": 1 },
+          "timezone": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" },
+          "online_event": { "type": "boolean" },
+          "listed": { "type": "boolean" },
+          "capacity": { "type": "integer", "minimum": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "confirm_event_update",
+      "title": "Update Eventbrite event",
+      "description": "Save the event changes after you confirm",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": { "type": "string", "minLength": 1 },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "event": { "type": "string" },
+              "name": { "type": "string" },
+              "description": { "type": "string" },
+              "when": { "type": "string" },
+              "format": { "type": "string" },
+              "visibility": { "type": "string" },
+              "capacityWarning": { "type": "string" },
+              "timeWarning": { "type": "string" },
+              "capacity": { "type": "string" },
+              "previousWhen": { "type": "string" }
+            },
+            "additionalProperties": true
+          }
+        },
+        "required": ["draft_id", "preview"],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Update Eventbrite event",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                { "type": "text", "text": "Only the changes below are applied. Say more changes to get an updated card.", "color": "muted" },
+                { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{preview.event}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.name}}", "rows": [{ "label": "New name", "value": "{{preview.name}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.description}}", "rows": [{ "label": "New description", "value": "{{preview.description}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.previousWhen}}", "rows": [{ "label": "Current time", "value": "{{preview.previousWhen}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.when}}", "rows": [{ "label": "New time", "value": "{{preview.when}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.format}}", "rows": [{ "label": "Format", "value": "{{preview.format}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.visibility}}", "rows": [{ "label": "Visibility", "value": "{{preview.visibility}}" }] },
+                { "type": "text", "color": "warning", "visibleIf": "{{preview.capacityWarning}}", "text": "{{preview.capacityWarning}}" },
+                { "type": "text", "color": "warning", "visibleIf": "{{preview.timeWarning}}", "text": "{{preview.timeWarning}}" },
+                { "type": "keyValue", "visibleIf": "{{preview.capacity}}", "rows": [{ "label": "Capacity", "value": "{{preview.capacity}}" }] }
+              ]
+            }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Update event", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "create_ticket_class",
+      "title": "Prepare Eventbrite ticket class",
+      "description": "Add a free or paid ticket type to an event",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_name": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "price": { "type": "number", "minimum": 0 },
+          "type": { "type": "string", "enum": ["Free", "Paid", "Donation"] },
+          "quantity_total": { "type": "integer", "exclusiveMinimum": 0 },
+          "description": { "type": "string" },
+          "sales_start": { "type": "string", "minLength": 1 },
+          "sales_end": { "type": "string", "minLength": 1 },
+          "minimum_quantity": { "type": "integer", "exclusiveMinimum": 0 },
+          "maximum_quantity": { "type": "integer", "exclusiveMinimum": 0 }
+        },
+        "required": ["event_id", "event_name", "name", "quantity_total", "type"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "confirm_ticket_create",
+      "title": "Create Eventbrite ticket class",
+      "description": "Create the ticket class after you confirm",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": { "type": "string", "minLength": 1 },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "event": { "type": "string" },
+              "type": { "type": "string" },
+              "quantity": { "type": "string" },
+              "price": { "type": "string" },
+              "sales_start": { "type": "string" },
+              "sales_end": { "type": "string" },
+              "minimum_quantity": { "type": "string" },
+              "maximum_quantity": { "type": "string" }
+            },
+            "additionalProperties": true
+          },
+          "name": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" }
+        },
+        "required": ["draft_id", "preview", "name"],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Create Eventbrite ticket class",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                { "type": "textField", "bind": "{{name}}", "label": "Name", "required": true },
+                { "type": "textField", "bind": "{{description}}", "label": "Description", "multiline": true },
+                { "type": "keyValue", "rows": [
+                  { "label": "Event", "value": "{{preview.event}}" },
+                  { "label": "Type", "value": "{{preview.type}}" },
+                  { "label": "Quantity", "value": "{{preview.quantity}}" }
+                ] },
+                { "type": "keyValue", "visibleIf": "{{preview.price}}", "rows": [{ "label": "Price", "value": "{{preview.price}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.sales_start}}", "rows": [{ "label": "Sales start", "value": "{{preview.sales_start}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.sales_end}}", "rows": [{ "label": "Sales end", "value": "{{preview.sales_end}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.minimum_quantity}}", "rows": [{ "label": "Min per order", "value": "{{preview.minimum_quantity}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.maximum_quantity}}", "rows": [{ "label": "Max per order", "value": "{{preview.maximum_quantity}}" }] }
+              ]
+            }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Create ticket class", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "update_ticket_class",
+      "title": "Prepare Eventbrite ticket class update",
+      "description": "Change or hide a ticket type",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_name": { "type": "string", "minLength": 1 },
+          "ticket_class_id": { "type": "string", "pattern": "^\\d+$" },
+          "ticket_class_name": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "price": { "type": "number", "minimum": 0 },
+          "type": { "type": "string", "enum": ["Free", "Paid", "Donation"] },
+          "quantity_total": { "type": "integer", "exclusiveMinimum": 0 },
+          "description": { "type": "string", "minLength": 1 },
+          "sales_start": { "type": "string", "minLength": 1 },
+          "sales_end": { "type": "string", "minLength": 1 },
+          "minimum_quantity": { "type": "integer", "exclusiveMinimum": 0 },
+          "maximum_quantity": { "type": "integer", "exclusiveMinimum": 0 },
+          "visibility": { "type": "string", "enum": ["Visible", "Hidden"] }
+        },
+        "required": ["event_id", "event_name", "ticket_class_id", "ticket_class_name"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "confirm_ticket_update",
+      "title": "Update Eventbrite ticket class",
+      "description": "Save the ticket changes after you confirm",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": { "type": "string", "minLength": 1 },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "event": { "type": "string" },
+              "ticket": { "type": "string" },
+              "name": { "type": "string" },
+              "description": { "type": "string" },
+              "type": { "type": "string" },
+              "price": { "type": "string" },
+              "quantity": { "type": "string" },
+              "sales_start": { "type": "string" },
+              "sales_end": { "type": "string" },
+              "minimum_quantity": { "type": "string" },
+              "maximum_quantity": { "type": "string" },
+              "visibility": { "type": "string" },
+              "sold": { "type": "string" }
+            },
+            "additionalProperties": true
+          }
+        },
+        "required": ["draft_id", "preview"],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Update Eventbrite ticket class",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                { "type": "keyValue", "rows": [
+                  { "label": "Event", "value": "{{preview.event}}" },
+                  { "label": "Ticket", "value": "{{preview.ticket}}" }
+                ] },
+                { "type": "keyValue", "visibleIf": "{{preview.name}}", "rows": [{ "label": "Name", "value": "{{preview.name}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.description}}", "rows": [{ "label": "New description", "value": "{{preview.description}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.type}}", "rows": [{ "label": "Type", "value": "{{preview.type}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.price}}", "rows": [{ "label": "Price", "value": "{{preview.price}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.quantity}}", "rows": [{ "label": "Quantity", "value": "{{preview.quantity}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.sales_start}}", "rows": [{ "label": "Sales start", "value": "{{preview.sales_start}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.sales_end}}", "rows": [{ "label": "Sales end", "value": "{{preview.sales_end}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.minimum_quantity}}", "rows": [{ "label": "Min per order", "value": "{{preview.minimum_quantity}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.maximum_quantity}}", "rows": [{ "label": "Max per order", "value": "{{preview.maximum_quantity}}" }] },
+                { "type": "keyValue", "visibleIf": "{{preview.visibility}}", "rows": [{ "label": "Visibility", "value": "{{preview.visibility}}" }] },
+                { "type": "text", "visibleIf": "{{preview.sold}}", "text": "{{preview.sold}} already sold. Existing buyers keep their tickets and the price they paid." }
+              ]
+            }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Update ticket class", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "publish_event",
+      "title": "Publish Eventbrite event",
+      "description": "Publish a draft event",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_name": { "type": "string", "minLength": 1 }
+        },
+        "required": ["event_id", "event_name"],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Publish Eventbrite event",
+          "children": [
+            { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{event_name}}" }] },
+            { "type": "text", "text": "This event will go live publicly, and attendees will be able to buy tickets.", "color": "warning" }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Publish", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "unpublish_event",
+      "title": "Unpublish Eventbrite event",
+      "description": "Unpublish an event with no orders",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_name": { "type": "string", "minLength": 1 }
+        },
+        "required": ["event_id", "event_name"],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Unpublish Eventbrite event",
+          "children": [
+            { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{event_name}}" }] },
+            { "type": "text", "text": "The event goes back to draft and stops selling tickets.", "color": "warning" }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Cancel", "role": "cancel" },
+            { "label": "Unpublish", "role": "confirm", "color": "accent" }
+          ] }]
+        }
+      }
+    },
+    {
+      "name": "cancel_event",
+      "title": "Prepare Eventbrite cancellation",
+      "description": "Prepare to cancel an event",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string", "minLength": 1 },
+          "event_name": { "type": "string", "minLength": 1 }
+        },
+        "required": ["event_id", "event_name"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "confirm_event_cancel",
+      "title": "Cancel Eventbrite event",
+      "description": "Cancel the event after you confirm",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": { "type": "string", "minLength": 1 },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "event": { "type": "string", "minLength": 1 },
+              "when": { "type": "string", "minLength": 1 }
+            },
+            "required": ["event", "when"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["draft_id", "preview"],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Cancel Eventbrite event",
+          "children": [
+            { "type": "keyValue", "rows": [{ "label": "Event", "value": "{{preview.event}}" }, { "label": "When", "value": "{{preview.when}}" }] },
+            { "type": "text", "text": "This cancels the event and can't be undone", "color": "danger" }
+          ],
+          "footer": [{ "type": "actions", "items": [
+            { "label": "Keep event", "role": "cancel" },
+            { "label": "Cancel event", "role": "confirm", "color": "danger" }
+          ] }]
+        }
+      }
+    }
+  ]
+}
