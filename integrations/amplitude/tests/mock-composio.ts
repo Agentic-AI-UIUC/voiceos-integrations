@@ -55,6 +55,35 @@ globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
       return success({ data: [{ events: args.events.map((e: any) => e.event_type), cumulativeRaw: [6, 5, 3].slice(0, args.events.length), avgTransTimes: [0, 93720000, 86400000] }] });
     case "AMPLITUDE_GET_RETENTION":
       if (args.rm === "n-day") return failure(400, '{"error": {"code": 400, "message": "Invalid retention method."}}');
+      // Users who all arrived today: their cohort is still filling, so Amplitude leaves it out of combined.
+      if (JSON.parse(args.se).event_type === "arrived_today") {
+        return success({
+          data: {
+            series: [
+              {
+                combined: [{ count: 0, outof: 0 }, { count: 0, outof: 0, incomplete: true }],
+                values: {
+                  "Dec 17, 2026": [{ count: 0, outof: 0 }, { count: 0, outof: 0, incomplete: true }],
+                  "Dec 18, 2026": [{ count: 2, outof: 2, incomplete: true }, { count: 2, outof: 2, incomplete: true }],
+                },
+              },
+            ],
+          },
+        });
+      }
+      // Every event sent today: Day 1 is still in progress, and Amplitude marks it incomplete.
+      if (JSON.parse(args.se).event_type === "same_day_event") {
+        return success({
+          data: {
+            series: [
+              {
+                combined: [{ count: 2, outof: 2 }, { count: 2, outof: 2, incomplete: true }],
+                values: { "Dec 04, 2026": [{ count: 2, outof: 2 }, { count: 2, outof: 2, incomplete: true }] },
+              },
+            ],
+          },
+        });
+      }
       return success({
         data: {
           series: [
