@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { renderCustom, renderWidget, vHeader, vList, vSpark, markHtml, esc, clip, textEms } from "./widgetKit.ts";
 import type { Block, RowItem } from "./widgetKit.ts";
 
-const server = new McpServer({ name: "amplitude", version: "1.0.0" });
+const server = new McpServer({ name: "amplitude", version: "1.0.1" });
 const ACCENT = "#1e61f0"; // Amplitude brand blue
 
 // --- Config ---
@@ -627,14 +627,21 @@ server.registerTool(
         const row = Array.isArray(values[date]) ? values[date] : [];
         const size = Number(row[0]?.outof ?? row[0]?.count ?? 0);
         const back = row[1] && !row[1].incomplete ? Number(row[1].count ?? 0) : null;
-        return { cohort: date, users: size, [`${unit.toLowerCase()}_1_retained_pct`]: back === null ? null : pct(back, size) };
+        // A cohort whose own period hasn't ended yet (users arriving today) is still filling up.
+        const filling = Boolean(row[0]?.incomplete);
+        return { cohort: date, users: size, [`${unit.toLowerCase()}_1_retained_pct`]: back === null ? null : pct(back, size), ...(filling ? { still_filling: true } : {}) };
       })
       .filter((c) => c.users > 0)
       .sort((a, b) => Date.parse(a.cohort) - Date.parse(b.cohort))
       .slice(-MAX_PERIODS);
 
+    // Amplitude's combined totals leave out cohorts that are still filling, so report those users separately.
     const cohortUsers = periods[0]?.out_of ?? 0;
-    const p1 = periods.find((p) => p.period === `${unit} 1`);
+    const fillingUsers = cohorts.filter((c) => c.still_filling).reduce((n, c) => n + c.users, 0);
+    // Period 1 is the headline only once it has finished; Amplitude marks a period still in progress as
+    // incomplete, and its count so far is not a retention rate.
+    const firstPeriod = periods.find((p) => p.period === `${unit} 1`);
+    const p1 = firstPeriod && !firstPeriod.incomplete ? firstPeriod : undefined;
     const payload = {
       start_event: startEvent,
       return_event: returnEvent,
@@ -643,7 +650,11 @@ server.registerTool(
       start_date: prettyDate(range.start),
       end_date: prettyDate(range.end),
       users_in_cohorts: cohortUsers,
+      ...(fillingUsers ? { users_in_unfinished_cohorts: fillingUsers } : {}),
       [`${unit.toLowerCase()}_1_retention_pct`]: p1 ? p1.retained_pct : null,
+      ...(firstPeriod?.incomplete || (!p1 && fillingUsers)
+        ? { note: `${unit} 1 hasn't finished yet, so there is no ${unit.toLowerCase()} 1 retention rate. Counts so far are in periods and cohorts.` }
+        : {}),
       periods,
       cohorts,
     };
@@ -653,15 +664,16 @@ server.registerTool(
     const who = startEvent === "_new" ? "new users" : startEvent === "_active" ? "active users" : `users who did ${startEvent}`;
     const back = returnEvent === "_all" || returnEvent === "_active" ? "came back" : `did ${returnEvent}`;
     const later = (k: number) => `${k} ${word}${k === 1 ? "" : "s"} later${mode === "rolling" ? " or after" : ""}`;
-    const caption =
-      cohortUsers === 0
-        ? `No ${who} in this date range.`
-        : p1
-          ? `of ${formatNumber(cohortUsers)} ${who} ${back} ${later(1)}.`
-          : `${formatNumber(cohortUsers)} ${who} so far — too recent to measure who ${back}.`;
+    const tooRecent = `Too recent to measure who ${back} ${later(1)}.`;
+    let headline: string;
+    let caption: string;
+    if (p1) [headline, caption] = [`${p1.retained_pct}%`, `of ${formatNumber(cohortUsers)} ${who} ${back} ${later(1)}.`];
+    else if (cohortUsers > 0) [headline, caption] = [formatNumber(cohortUsers), `${who} so far. ${tooRecent}`];
+    else if (fillingUsers > 0) [headline, caption] = [formatNumber(fillingUsers), `${who} so far, from a ${word} that hasn't finished. ${tooRecent}`];
+    else [headline, caption] = ["0 users", `No ${who} in this date range.`];
     return glanceResult(payload, [
       vHeader({ title: "Retention", trailing: shortRange(range.start, range.end) }),
-      vHeadline(cohortUsers === 0 ? "0 users" : p1 ? `${p1.retained_pct}%` : formatNumber(cohortUsers), caption),
+      vHeadline(headline, caption),
       cohortUsers > 0 && periods.length > 1
         ? vList(
             // A glance: the first three periods and the latest one measured; the full curve is in the data.
@@ -670,8 +682,8 @@ server.registerTool(
               .filter((p, i, all) => p.n >= 1 && (p.n <= 3 || i === all.length - 1))
               .map((p) => ({
                 title: `After ${p.n} ${word}${p.n === 1 ? "" : "s"}`,
-                subtitle: `${formatNumber(p.retained)} of ${formatNumber(p.out_of)} users${p.incomplete ? " so far" : ""}`,
-                trailing: `${p.retained_pct}%`,
+                subtitle: `${p.incomplete ? "Not finished: " : ""}${formatNumber(p.retained)} of ${formatNumber(p.out_of)} users${p.incomplete ? " so far" : ""}`,
+                trailing: p.incomplete ? "In progress" : `${p.retained_pct}%`,
               }))
           )
         : null,

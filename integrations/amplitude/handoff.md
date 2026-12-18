@@ -1,6 +1,6 @@
 # Amplitude for VoiceOS: handoff
 
-Version 1.0.0 of a VoiceOS integration that lets the voice agent read Amplitude analytics: event trends, funnels, retention, one user's activity, and cohort exports. All Amplitude access goes through Composio's REST API v3.1, using the user's own Amplitude API key and secret key. Every tool is read-only, so none has a confirmation card.
+Version 1.0.1 of a VoiceOS integration that lets the voice agent read Amplitude analytics: event trends, funnels, retention, one user's activity, and cohort exports. All Amplitude access goes through Composio's REST API v3.1, using the user's own Amplitude API key and secret key. Every tool is read-only, so none has a confirmation card.
 
 Install link: https://api.voiceos.com/integration-share/-5n-i10t59AQ/page
 
@@ -13,6 +13,8 @@ Install link: https://api.voiceos.com/integration-share/-5n-i10t59AQ/page
 | `get_retention` | `AMPLITUDE_GET_RETENTION` | Start and return events sent as JSON strings, e.g. `{"event_type":"_new"}` |
 | `get_user_activity` | `AMPLITUDE_FIND_USER`, then `AMPLITUDE_GET_USER_ACTIVITY` | Finds the Amplitude ID from a user ID or device ID; returns candidates when several users match |
 | `export_cohort` | `AMPLITUDE_LIST_COHORTS`, `AMPLITUDE_GET_COHORT`, `AMPLITUDE_CHECK_COHORT_STATUS`, `AMPLITUDE_DOWNLOAD_COHORT_FILE` | Resolves a name to an ID, polls for up to 15s, downloads at once, returns the member count and a 3-row sample |
+
+The manifest's action descriptions are short lines for the VoiceOS Actions panel, 100 characters or less (UIUC-25). The agent gets the full instructions, including when to use each tool, from the MCP tool descriptions in `server.ts`.
 
 No other Composio action is called anywhere. `tests/server.test.ts` checks this against an allowlist (`APPROVED_SLUGS`).
 
@@ -50,6 +52,7 @@ These were checked against a real Amplitude project, not taken from the docs.
 - **Retention mode.** Composio lists `rm="n-day"`, but Amplitude rejects it ("Invalid retention method"). n-day is Amplitude's default when `rm` is left out, so the tool only sends `rm` for rolling.
 - **Dictated user IDs.** In a VoiceOS test, dictation turned "voiceos-test-1" into "User Voice OS Test 1". When the exact text finds no one, `get_user_activity` drops a leading "user" and tries up to 16 spellings without spaces (most likely first, 4 at a time). Only exact user or device ID hits count, and the card says what it heard. Live, this found `voiceos-test-1` from that phrase.
 - **Unknown events** come back as Amplitude `event_type_not_found`. The tool turns that into "Amplitude has no event named X in this project".
+- **Unfinished retention periods.** Amplitude marks a period still in progress `incomplete: true` and returns its count so far. When every user arrived today, it also leaves their whole cohort out of its combined totals. Since 1.0.1, an unfinished period is never the retention rate: the card says it's too recent to measure and marks the row "In progress", users in a cohort still filling are counted separately (`users_in_unfinished_cohorts`), and `day_1_retention_pct` is `null` with a note.
 - **Lookback limit.** Amplitude rejects dates older than the plan allows ("Date too far back"; one year on the test plan). The error is passed through as is.
 - **Cohorts must be discoverable.** `AMPLITUDE_LIST_COHORTS` only returns cohorts marked discoverable in Amplitude. A private cohort doesn't appear, and the tool says how to make it discoverable.
 - **Cohort download needs a paid plan.** On the free test project, `AMPLITUDE_GET_COHORT` returned Amplitude 403 "Unauthorized Request for Cohort Download", even for a discoverable cohort. Calling Amplitude's `/api/5/cohorts/request` directly with the same keys gave the same 403, so the limit is Amplitude's, not Composio's. Amplitude documents cohort downloads for Growth and Enterprise plans.
@@ -70,7 +73,7 @@ The live run used a test Amplitude project seeded with 46 synthetic events (6 us
 | `get_user_activity` | 12 events, no location or device fields | Unknown user: found false | Limit 0 rejected |
 | `export_cohort` | Discoverable cohort listed and resolved by name; download blocked by the plan's 403, shown as a clear error | No cohorts listed (before one was made discoverable) | Unknown cohort and invalid request ID rejected |
 
-The live run passed 23 of 24 checks, with the cohort download skipped because of the plan limit. `bun test` runs 45 offline checks, which also cover export polling, download, CSV sampling and column filtering.
+The live run passed 23 of 24 checks, with the cohort download skipped because of the plan limit. `bun test` runs 48 offline checks, which also cover export polling, download, CSV sampling and column filtering.
 
 ## How to test
 

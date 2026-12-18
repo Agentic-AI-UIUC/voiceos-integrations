@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "com.voiceos.generated.amplitude-analytics",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Amplitude",
   "summary": "Amplitude by voice: event trends, funnels, retention, user activity, and cohort exports.",
   "icon": "icon.png",
@@ -73,7 +73,7 @@
     {
       "name": "get_event_segmentation",
       "title": "Event segmentation",
-      "description": "Count an Amplitude event over time: unique users, total events, % of daily active users, or average per user, bucketed by day, week, month, or 5-minute realtime, optionally grouped by a property. Use when the user asks how many times an event happened, how many users did something, or for an event's trend in Amplitude.",
+      "description": "Counts an Amplitude event over time, as users or totals, by day, week or month.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -126,7 +126,7 @@
     {
       "name": "get_funnel",
       "title": "Get funnel",
-      "description": "Run an Amplitude conversion funnel over 2 to 4 events in order and return how many users reached each step, the conversion rates, and the average time between steps. Use when the user asks about conversion, drop-off, or a funnel between events in Amplitude.",
+      "description": "Shows how many users got through 2 to 4 events in order, with the conversion at each step.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -171,7 +171,7 @@
     {
       "name": "get_retention",
       "title": "Get retention",
-      "description": "Calculate Amplitude retention: of the users who did a starting event, how many came back and did a return event in each later day, week, or month. Use when the user asks about retention, churn, stickiness, or whether users come back.",
+      "description": "Shows how many users came back after a starting event, by day, week or month.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -218,7 +218,7 @@
     {
       "name": "get_user_activity",
       "title": "Get user activity",
-      "description": "Look up one Amplitude user by their user ID or device ID (not email, unless email is their user ID) and return their profile summary and most recent events. Location and device details are left out. Use when the user asks what a specific user did or when they were last seen.",
+      "description": "Finds a user by user ID or device ID and shows their recent events, without location data.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -239,7 +239,7 @@
     {
       "name": "export_cohort",
       "title": "Export cohort",
-      "description": "Export an Amplitude cohort by name or ID and return its size and a short sample of members. Only cohorts marked discoverable in Amplitude can be exported. Use when the user asks who is in a cohort, how big a cohort is, or to export or pull a cohort's members.",
+      "description": "Shows a cohort's size and a few members. Exporting needs an Amplitude Growth plan or higher.",
       "inputSchema": {
         "type": "object",
         "properties": {

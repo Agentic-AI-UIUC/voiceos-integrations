@@ -80,11 +80,19 @@ afterAll(async () => {
 describe("manifest", () => {
   test("follows VoiceOS's limits", () => {
     expect(manifest.summary.length).toBeLessThanOrEqual(140);
-    expect(manifest.version).toBe("1.0.0");
+    expect(manifest.version).toBe("1.0.1");
     expect(manifest.id).toBe("com.voiceos.generated.amplitude-analytics");
     expect(manifest.supportedPlatforms).toEqual(["darwin", "win32"]);
     expect(manifest.tools.map((t: any) => t.name).sort()).toEqual(TOOLS);
-    for (const tool of manifest.tools) expect(tool.description).toContain("Use when");
+  });
+
+  // The Actions panel cuts descriptions off after about 100 characters, and CI rejects longer ones
+  // (UIUC-25). The agent gets the full instructions from the MCP tool descriptions in server.ts.
+  test("keeps every action description to 100 characters or less", () => {
+    for (const tool of manifest.tools) {
+      expect(tool.description.trim().length).toBeGreaterThan(0);
+      expect(tool.description.length).toBeLessThanOrEqual(100);
+    }
   });
 
   test("allows only the Composio domain", () => {
@@ -104,12 +112,13 @@ describe("manifest", () => {
 });
 
 describe("server", () => {
-  test("matches the manifest tool for tool", async () => {
+  test("matches the manifest tool for tool, with fuller descriptions for the agent", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(TOOLS);
     for (const expected of manifest.tools) {
       const actual: any = tools.find((t) => t.name === expected.name);
-      expect(actual.description).toBe(expected.description);
+      expect(actual.description).toContain("Use when");
+      expect(actual.description.length).toBeGreaterThan(expected.description.length);
       expect(Object.keys(actual.inputSchema.properties).sort()).toEqual(Object.keys(expected.inputSchema.properties).sort());
       expect([...(actual.inputSchema.required ?? [])].sort()).toEqual([...(expected.inputSchema.required ?? [])].sort());
     }
@@ -231,6 +240,30 @@ describe("get_funnel", () => {
 });
 
 describe("get_retention", () => {
+  test("counts users whose cohort is still filling, without a retention rate", async () => {
+    const { isError, body, html } = await run("get_retention", { start_event: "arrived_today" });
+    expect(isError).toBe(false);
+    expect(body).toMatchObject({ users_in_cohorts: 0, users_in_unfinished_cohorts: 2, day_1_retention_pct: null });
+    expect(body.note).toContain("Day 1 hasn't finished yet");
+    expect(body.cohorts).toEqual([{ cohort: "Dec 18, 2026", users: 2, day_1_retained_pct: null, still_filling: true }]);
+    expect(html).toContain("users who did arrived_today so far, from a day that hasn&#39;t finished. Too recent to measure who came back 1 day later.");
+    expect(html).not.toContain("No users who did arrived_today");
+  });
+
+  test("never reports an unfinished day 1 as retention", async () => {
+    const { isError, body, html } = await run("get_retention", { start_event: "same_day_event" });
+    expect(isError).toBe(false);
+    expect(body.users_in_cohorts).toBe(2);
+    expect(body.day_1_retention_pct).toBeNull();
+    expect(body.note).toContain("Day 1 hasn't finished yet");
+    expect(body.periods[1]).toMatchObject({ period: "Day 1", retained: 2, out_of: 2, incomplete: true });
+    expect(body.cohorts[0].day_1_retained_pct).toBeNull();
+    expect(html).toContain("Too recent to measure who came back 1 day later.");
+    expect(html).toContain("Not finished: 2 of 2 users so far");
+    expect(html).toContain('<span class="k-num">In progress</span>');
+    expect(html).not.toContain('<span class="k-num">100%</span>');
+  });
+
   test("sends se/re as JSON strings and omits rm for n-day", async () => {
     const { isError, body } = await run("get_retention", {});
     expect(isError).toBe(false);

@@ -114,7 +114,11 @@ await check("get_funnel", "bad: 1 step", { steps: [firstEvent] }, (r) => r.isErr
 await check("get_funnel", "bad: 5 steps", { steps: ["a", "b", "c", "d", "e"] }, (r) => r.isError && /2 to 4/.test(r.body.error) && "rejected");
 
 // Retention
-await check("get_retention", "new users → any event", { days: 14 }, (r) => !r.isError && r.body.users_in_cohorts > 0 && `${r.body.users_in_cohorts} users, day 1 ${r.body.day_1_retention_pct}%`);
+await check("get_retention", "new users → any event", { days: 14 }, (r) =>
+  !r.isError &&
+  (r.body.users_in_cohorts > 0
+    ? `${r.body.users_in_cohorts} users, day 1 ${r.body.day_1_retention_pct === null ? "not finished" : `${r.body.day_1_retention_pct}%`}`
+    : r.body.users_in_unfinished_cohorts > 0 && r.body.day_1_retention_pct === null && `${r.body.users_in_unfinished_cohorts} users so far, too recent to measure`));
 await check("get_retention", "event → same event, weekly", { start_event: firstEvent, return_event: firstEvent, interval: "weekly", days: 28 }, (r) => !r.isError && `${r.body.users_in_cohorts} users, ${r.body.periods.length} periods`);
 await check("get_retention", "empty: no data in range", { ...EMPTY_RANGE }, (r) => !r.isError && r.body.users_in_cohorts === 0 && "0 users");
 await check("get_retention", "bad: start after end", { start_date: "2026-05-10", end_date: "2026-05-01" }, rejected);
