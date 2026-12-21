@@ -642,6 +642,14 @@ server.registerTool(
     // incomplete, and its count so far is not a retention rate.
     const firstPeriod = periods.find((p) => p.period === `${unit} 1`);
     const p1 = firstPeriod && !firstPeriod.incomplete ? firstPeriod : undefined;
+    // A range ending today always has a cohort whose period 1 is still running, which can mark the combined
+    // period 1 incomplete. Then rate only the cohorts whose period 1 has finished.
+    const rows = Object.values(values).filter((r: any): r is any[] => Array.isArray(r) && !r[0]?.incomplete);
+    const doneRows = firstPeriod?.incomplete ? rows.filter((r) => r[1] && !r[1].incomplete) : [];
+    const doneOutOf = doneRows.reduce((n, r) => n + Number(r[1].outof ?? r[0]?.outof ?? r[0]?.count ?? 0), 0);
+    const doneBack = doneRows.reduce((n, r) => n + Number(r[1].count ?? 0), 0);
+    const partial = doneOutOf > 0 ? { retained: doneBack, out_of: doneOutOf, retained_pct: pct(doneBack, doneOutOf) } : undefined;
+    const tooRecentUsers = partial ? Math.max(0, cohortUsers + fillingUsers - doneOutOf) : 0;
     const payload = {
       start_event: startEvent,
       return_event: returnEvent,
@@ -651,8 +659,13 @@ server.registerTool(
       end_date: prettyDate(range.end),
       users_in_cohorts: cohortUsers,
       ...(fillingUsers ? { users_in_unfinished_cohorts: fillingUsers } : {}),
-      [`${unit.toLowerCase()}_1_retention_pct`]: p1 ? p1.retained_pct : null,
-      ...(firstPeriod?.incomplete || (!p1 && fillingUsers)
+      [`${unit.toLowerCase()}_1_retention_pct`]: p1 ? p1.retained_pct : partial ? partial.retained_pct : null,
+      ...(partial
+        ? {
+            [`${unit.toLowerCase()}_1_measured_users`]: partial.out_of,
+            note: `${unit} 1 retention counts only the ${partial.out_of} users whose ${unit.toLowerCase()} 1 has finished; ${tooRecentUsers} joined too recently to tell.`,
+          }
+        : firstPeriod?.incomplete || (!p1 && fillingUsers)
         ? { note: `${unit} 1 hasn't finished yet, so there is no ${unit.toLowerCase()} 1 retention rate. Counts so far are in periods and cohorts.` }
         : {}),
       periods,
@@ -668,6 +681,11 @@ server.registerTool(
     let headline: string;
     let caption: string;
     if (p1) [headline, caption] = [`${p1.retained_pct}%`, `of ${formatNumber(cohortUsers)} ${who} ${back} ${later(1)}.`];
+    else if (partial)
+      [headline, caption] = [
+        `${partial.retained_pct}%`,
+        `of ${formatNumber(partial.out_of)} ${who} ${back} ${later(1)}.${tooRecentUsers ? ` ${formatNumber(tooRecentUsers)} more joined too recently to tell.` : ""}`,
+      ];
     else if (cohortUsers > 0) [headline, caption] = [formatNumber(cohortUsers), `${who} so far. ${tooRecent}`];
     else if (fillingUsers > 0) [headline, caption] = [formatNumber(fillingUsers), `${who} so far, from a ${word} that hasn't finished. ${tooRecent}`];
     else [headline, caption] = ["0 users", `No ${who} in this date range.`];
@@ -680,6 +698,7 @@ server.registerTool(
             periods
               .map((p) => ({ ...p, n: Number(p.period.split(" ")[1]) }))
               .filter((p, i, all) => p.n >= 1 && (p.n <= 3 || i === all.length - 1))
+              .map((p) => (p.n === 1 && partial ? { ...p, ...partial, incomplete: false } : p))
               .map((p) => ({
                 title: `After ${p.n} ${word}${p.n === 1 ? "" : "s"}`,
                 subtitle: `${p.incomplete ? "Not finished: " : ""}${formatNumber(p.retained)} of ${formatNumber(p.out_of)} users${p.incomplete ? " so far" : ""}`,

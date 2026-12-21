@@ -264,6 +264,18 @@ describe("get_retention", () => {
     expect(html).not.toContain('<span class="k-num">100%</span>');
   });
 
+  test("rates day 1 from finished cohorts when a range ends today", async () => {
+    const { isError, body, html } = await run("get_retention", { start_event: "mixed_finish" });
+    expect(isError).toBe(false);
+    expect(body).toMatchObject({ users_in_cohorts: 9, users_in_unfinished_cohorts: 1, day_1_retention_pct: 66.7, day_1_measured_users: 6 });
+    expect(body.note).toContain("only the 6 users whose day 1 has finished; 4 joined too recently");
+    expect(body.periods[1]).toMatchObject({ retained: 5, out_of: 9, incomplete: true });
+    expect(html).toContain("66.7%");
+    expect(html).toContain("of 6 users who did mixed_finish came back 1 day later. 4 more joined too recently to tell.");
+    expect(html).toContain("4 of 6 users");
+    expect(html).not.toContain("In progress");
+  });
+
   test("sends se/re as JSON strings and omits rm for n-day", async () => {
     const { isError, body } = await run("get_retention", {});
     expect(isError).toBe(false);

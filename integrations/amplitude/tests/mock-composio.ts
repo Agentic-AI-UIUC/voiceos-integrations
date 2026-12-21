@@ -71,6 +71,24 @@ globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
           },
         });
       }
+      // A range ending today: older cohorts have a finished Day 1, yesterday's is still running, today's is filling.
+      if (JSON.parse(args.se).event_type === "mixed_finish") {
+        return success({
+          data: {
+            series: [
+              {
+                combined: [{ count: 9, outof: 9 }, { count: 5, outof: 9, incomplete: true }],
+                values: {
+                  "Dec 15, 2026": [{ count: 4, outof: 4 }, { count: 3, outof: 4 }],
+                  "Dec 16, 2026": [{ count: 2, outof: 2 }, { count: 1, outof: 2 }],
+                  "Dec 17, 2026": [{ count: 3, outof: 3 }, { count: 1, outof: 3, incomplete: true }],
+                  "Dec 18, 2026": [{ count: 1, outof: 1, incomplete: true }, { count: 0, outof: 1, incomplete: true }],
+                },
+              },
+            ],
+          },
+        });
+      }
       // Every event sent today: Day 1 is still in progress, and Amplitude marks it incomplete.
       if (JSON.parse(args.se).event_type === "same_day_event") {
         return success({
