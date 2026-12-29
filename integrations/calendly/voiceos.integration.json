@@ -1,0 +1,336 @@
+{
+  "schemaVersion": 1,
+  "id": "com.voiceos.generated.calendly",
+  "version": "2.1.1",
+  "name": "Calendly",
+  "summary": "See your Calendly meetings, event types and invitees, cancel meetings and share booking links by voice.",
+  "description": "VoiceOS integration for Calendly, connected through Composio (OAuth2): connect or disconnect Calendly by voice, and Composio keeps the sign-in fresh. List upcoming or past meetings with every invitee, open a meeting or one invitee's details and answers, list your event types and their booking links, create single-use scheduling links, and cancel meetings with an optional reason. Cancelling and disconnecting show a confirmation card first, with Cancel.",
+  "supportedPlatforms": [
+    "darwin",
+    "win32"
+  ],
+  "publisher": {
+    "id": "pub_user",
+    "name": "Made in VoiceOS"
+  },
+  "runtime": {
+    "kind": "local-mcp",
+    "command": "/bin/zsh",
+    "args": [
+      "run.sh"
+    ]
+  },
+  "permissions": [
+    {
+      "kind": "network",
+      "domains": [
+        "backend.composio.dev"
+      ]
+    }
+  ],
+  "preferences": [
+    {
+      "name": "COMPOSIO_API_KEY",
+      "title": "Composio API key",
+      "description": "API key from API Keys in your Composio dashboard at platform.composio.dev (Platform workspace, not For You).",
+      "type": "password",
+      "required": true
+    }
+  ],
+  "icon": "icon.png",
+  "tools": [
+    {
+      "name": "list_event_types",
+      "title": "List event types",
+      "description": "See your Calendly event types and their booking links",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "active_only": {
+            "type": "boolean",
+            "description": "Only active event types (default true)"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_events",
+      "title": "List events",
+      "description": "See your upcoming or past Calendly meetings and who's on them",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "when": {
+            "type": "string",
+            "enum": [
+              "upcoming",
+              "past"
+            ],
+            "description": "\"upcoming\" (default): meetings that haven't started. \"past\": meetings that already started, most recent first."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "Most meetings to return (default 5, max 10)"
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60,
+            "description": "How many days ahead (upcoming) or back (past) to look. Default: no limit ahead, 7 days back."
+          },
+          "invitee_email": {
+            "type": "string",
+            "description": "Only meetings with this invitee's email address"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_event",
+      "title": "Get event",
+      "description": "Open one Calendly meeting: time, location, invitees and their answers",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_uuid": {
+            "type": "string",
+            "description": "The meeting's uuid (or URI), from list_events"
+          }
+        },
+        "required": [
+          "event_uuid"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_invitees",
+      "title": "List invitees",
+      "description": "See everyone invited to a Calendly meeting",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_uuid": {
+            "type": "string",
+            "description": "The meeting's uuid (or URI), from list_events"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "canceled"
+            ],
+            "description": "Only invitees with this status (default: all)"
+          }
+        },
+        "required": [
+          "event_uuid"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_invitee",
+      "title": "Get invitee",
+      "description": "See one invitee's details and answers on a Calendly meeting",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_uuid": {
+            "type": "string",
+            "description": "The meeting's uuid (or URI), from list_events"
+          },
+          "invitee": {
+            "type": "string",
+            "description": "The invitee's uuid, email or name, from list_events or list_invitees. Omit when the meeting has one invitee."
+          }
+        },
+        "required": [
+          "event_uuid"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "cancel_event",
+      "title": "Cancel event",
+      "description": "Cancel a Calendly meeting, with an optional reason",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_uuid": {
+            "type": "string",
+            "description": "The meeting's uuid (or URI), from list_events or get_event"
+          },
+          "event_name": {
+            "type": "string",
+            "description": "The meeting's exact name, from list_events or get_event"
+          },
+          "when": {
+            "type": "string",
+            "description": "The meeting's \"when\", exactly as list_events or get_event returned it"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Reason sent to the invitees. Leave out unless the user gave one."
+          }
+        },
+        "required": [
+          "event_uuid",
+          "event_name",
+          "when"
+        ],
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Cancel this meeting?",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "stack",
+                  "direction": "vertical",
+                  "gap": "xs",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "{{event_name}}",
+                      "variant": "title",
+                      "maxLines": 2
+                    },
+                    {
+                      "type": "text",
+                      "text": "{{when}}",
+                      "variant": "subtitle",
+                      "maxLines": 2
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "Calendly cancels it and emails the invitees. This can't be undone.",
+                  "color": "danger"
+                },
+                {
+                  "type": "textField",
+                  "bind": "{{reason}}",
+                  "label": "Reason (sent to the invitees)",
+                  "placeholder": "Optional",
+                  "multiline": true
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Yes, cancel it",
+                  "role": "confirm"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "create_scheduling_link",
+      "title": "Create scheduling link",
+      "description": "Create a single-use link someone can use to book time with you",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_type": {
+            "type": "string",
+            "description": "Event type name, slug, uuid or booking URL, from list_event_types. Omit if the user has only one."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "connect_account",
+      "title": "Connect Calendly",
+      "description": "Connect your Calendly account to VoiceOS",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "connection_status",
+      "title": "Calendly connection status",
+      "description": "Check whether your Calendly account is connected",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "disconnect_account",
+      "title": "Disconnect Calendly",
+      "description": "Disconnect your Calendly account from VoiceOS",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Disconnect Calendly",
+          "children": [
+            {
+              "type": "stack",
+              "direction": "vertical",
+              "gap": "md",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "VoiceOS will stop working with your Calendly.",
+                  "color": "danger"
+                },
+                {
+                  "type": "text",
+                  "text": "Your meetings in Calendly don't change. You can connect again any time.",
+                  "color": "muted"
+                }
+              ]
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Disconnect",
+                  "role": "confirm"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
